@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { instantiateLuxCore, LuxIndex } from "./luxcore";
+import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
 import { buildSeed, KINDS, type Document, type FailureType, type Kind } from "./seed";
 
 export interface SearchHit {
@@ -10,6 +10,15 @@ export interface SearchHit {
 	title: string;
 	score: number;
 	snippet: string;
+}
+
+export interface DebugStats {
+	/** Documents in the LuxCore index; byKind counts SQLite rows, so the two disagree if the index drifts. */
+	docCount: number;
+	byKind: Record<Kind, number>;
+	hydrateMs: number;
+	heapBytes: number;
+	hydratedAt: string;
 }
 
 const MAX_QUERY_LENGTH = 256;
@@ -60,11 +69,14 @@ ON CONFLICT (id) DO UPDATE SET
 
 export class MyDurableObject extends DurableObject<Env> {
 	private index!: LuxIndex;
+	private lux!: LuxCoreModule;
+	private hydration!: { hydrateMs: number; hydratedAt: string };
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
 		// If this throws, the runtime resets the object and the next request tries again.
 		ctx.blockConcurrencyWhile(async () => {
+			const started = performance.now();
 			const sql = ctx.storage.sql;
 			sql.exec(SCHEMA);
 			const seeded = ctx.storage.transactionSync(() => {
@@ -85,7 +97,9 @@ export class MyDurableObject extends DurableObject<Env> {
 				throw error;
 			}
 			this.index = index;
-			console.log(JSON.stringify({ event: "luxcore_hydrated", seeded, documents: index.size(), heapBytes: lux.HEAPU8.length }));
+			this.lux = lux;
+			this.hydration = { hydrateMs: performance.now() - started, hydratedAt: new Date().toISOString() };
+			console.log(JSON.stringify({ event: "luxcore_hydrated", seeded, documents: index.size(), heapBytes: lux.HEAPU8.length, ...this.hydration }));
 		});
 	}
 
@@ -127,6 +141,14 @@ export class MyDurableObject extends DurableObject<Env> {
 			snippet: this.index.snippet(row.id, "body", query, { length: 160, startMarker: "**", endMarker: "**" }) ?? "",
 		}));
 	}
+
+	debugStats(): DebugStats {
+		const byKind = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<Kind, number>;
+		for (const row of this.ctx.storage.sql.exec<{ kind: Kind; n: number }>("SELECT kind, COUNT(*) AS n FROM documents GROUP BY kind")) {
+			byKind[row.kind] = row.n;
+		}
+		return { docCount: this.index.size(), byKind, heapBytes: this.lux.HEAPU8.length, ...this.hydration };
+	}
 }
 
 function writeDocument(sql: SqlStorage, doc: Document): void {
@@ -136,13 +158,16 @@ function writeDocument(sql: SqlStorage, doc: Document): void {
 export default {
 	async fetch(request, env): Promise<Response> {
 		const url = new URL(request.url);
-		if (url.pathname === "/api/search") {
-			if (request.method !== "GET") {
-				return json({ error: "method not allowed" }, 405, { Allow: "GET" });
-			}
-			return search(url, env);
+		if (url.pathname !== "/api/search" && url.pathname !== "/api/debug/stats") {
+			return json({ error: "not found" }, 404);
 		}
-		return json({ error: "not found" }, 404);
+		if (request.method !== "GET") {
+			return json({ error: "method not allowed" }, 405, { Allow: "GET" });
+		}
+		if (url.pathname === "/api/debug/stats") {
+			return json(await triage(env).debugStats());
+		}
+		return search(url, env);
 	},
 } satisfies ExportedHandler<Env>;
 
@@ -166,9 +191,12 @@ async function search(url: URL, env: Env): Promise<Response> {
 		return json({ error: `kind must be one of ${KINDS.join(", ")}` }, 400);
 	}
 
-	const stub = env.MY_DURABLE_OBJECT.getByName("triage");
-	const results = await stub.search(query, limit, kindParam as Kind | null);
+	const results = await triage(env).search(query, limit, kindParam as Kind | null);
 	return json({ query, kind: kindParam, count: results.length, results });
+}
+
+function triage(env: Env) {
+	return env.MY_DURABLE_OBJECT.getByName("triage");
 }
 
 function json(body: unknown, status = 200, headers: HeadersInit = {}): Response {
