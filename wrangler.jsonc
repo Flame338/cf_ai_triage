@@ -35,7 +35,22 @@
 	"observability": {
 		"enabled": true
 	},
-	"upload_source_maps": true
+	"upload_source_maps": true,
+	// PR previews (Workers Builds runs `wrangler preview`) don't inherit top-level bindings.
+	// Each preview gets its own isolated Durable Object storage; the class and migration stay above.
+	"previews": {
+		"durable_objects": {
+			"bindings": [
+				{
+					"class_name": "MyDurableObject",
+					"name": "MY_DURABLE_OBJECT"
+				}
+			]
+		},
+		"ai": {
+			"binding": "AI"
+		}
+	}
 	/**
 	 * Smart Placement
 	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
