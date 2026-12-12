@@ -6,6 +6,8 @@
 import wasmModule from "./luxcore.wasm";
 import createLuxCore, { type LuxCoreModule } from "./luxcore.mjs";
 
+export type { LuxCoreModule };
+
 export const LuxStatus = {
 	OK: 0,
 	INVALID_ARGUMENT: 1,
@@ -46,18 +48,25 @@ export interface SnippetOptions {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-let loading: Promise<LuxCoreModule> | undefined;
-
-/** Instantiates the module once per isolate, from the WebAssembly.Module Wrangler compiled at upload. */
-export function loadLuxCore(): Promise<LuxCoreModule> {
-	loading ??= createLuxCore({
+/**
+ * Instantiates a fresh LuxCore module, with its own linear memory, from the WebAssembly.Module
+ * Wrangler compiled at upload. Callers own the result: nothing here is shared between callers.
+ */
+export function instantiateLuxCore(): Promise<LuxCoreModule> {
+	return createLuxCore({
 		instantiateWasm(imports, receiveInstance) {
 			const instance = new WebAssembly.Instance(wasmModule, imports);
 			receiveInstance(instance, wasmModule);
 			return instance.exports;
 		},
 	});
-	return loading;
+}
+
+/** Linear memory in use: the heap size, and how far the allocator has handed out memory. */
+export function heapStats(m: LuxCoreModule): { heapBytes: number; probe: number } {
+	const probe = m._malloc(64);
+	m._free(probe);
+	return { heapBytes: m.HEAPU8.length, probe };
 }
 
 /** The allocations of one call into the module, all released together. */
@@ -116,8 +125,7 @@ export class LuxIndex {
 		this.ptr = ptr;
 	}
 
-	static async create(options: { positions?: boolean } = {}): Promise<LuxIndex> {
-		const m = await loadLuxCore();
+	static create(m: LuxCoreModule, options: { positions?: boolean } = {}): LuxIndex {
 		const out = withFrame(m, (f) => {
 			const config = f.slot();
 			m.HEAPU32[config >>> 2] = options.positions === false ? 0 : 1;

@@ -1,65 +1,95 @@
 import { DurableObject } from "cloudflare:workers";
+import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
+import { SAMPLE_RUNBOOKS, type Runbook } from "./runbooks";
+
+export interface RunbookHit {
+	rank: number;
+	id: string;
+	title: string;
+	score: number;
+	snippet: string;
+}
+
+const MAX_QUERY_LENGTH = 256;
+const DEFAULT_LIMIT = 5;
+const MAX_LIMIT = 20;
 
 /**
- * Welcome to Cloudflare Workers! This is your first Durable Objects application.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your Durable Object in action
- * - Run `npm run deploy` to publish your application
- *
- * Bind resources to your worker in `wrangler.jsonc`. After adding bindings, a type definition for the
- * `Env` object can be regenerated with `npm run cf-typegen`.
- *
- * Learn more at https://developers.cloudflare.com/durable-objects
+ * Holds a LuxCore index of the sample runbooks. The WebAssembly.Module is compiled once at upload
+ * (the static import in ./luxcore); each Durable Object instance gets its own WebAssembly.Instance,
+ * linear memory and index, so no mutable state lives at module scope.
  */
+export class MyDurableObject extends DurableObject<Env> {
+	private lux!: LuxCoreModule;
+	private index!: LuxIndex;
+	private readonly runbooks = new Map<string, Runbook>();
 
-
-/** A Durable Object's behavior is defined in an exported Javascript class */
-export class MyDurableObject extends DurableObject {
-	/**
-	 * The constructor is invoked once upon creation of the Durable Object, i.e. the first call to
-	 * 	`DurableObjectStub::get` for a given identifier (no-op constructors can be omitted)
-	 *
-	 * @param ctx - The interface for interacting with Durable Object state
-	 * @param env - The interface to reference bindings declared in wrangler.jsonc
-	 */
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
+		// No request reaches the object until LuxCore is instantiated and the runbooks are indexed.
+		// If this throws, the runtime resets the object and the next request tries again.
+		ctx.blockConcurrencyWhile(async () => {
+			const lux = await instantiateLuxCore();
+			const index = LuxIndex.create(lux);
+			try {
+				for (const runbook of SAMPLE_RUNBOOKS) {
+					index.add(runbook.id, runbook.title, runbook.body);
+					this.runbooks.set(runbook.id, runbook);
+				}
+			} catch (error) {
+				index.free();
+				throw error;
+			}
+			this.lux = lux;
+			this.index = index;
+		});
 	}
 
-	/**
-	 * The Durable Object exposes an RPC method sayHello which will be invoked when a Durable
-	 *  Object instance receives a request from a Worker via the same method invocation on the stub
-	 *
-	 * @param name - The name provided to a Durable Object instance from a Worker
-	 * @returns The greeting to be sent back to the Worker
-	 */
-	async sayHello(name: string): Promise<string> {
-		return `Hello, ${name}!`;
+	/** Runbooks matching the query's terms, best first. */
+	searchRunbooks(query: string, limit: number): RunbookHit[] {
+		return this.index.search(query, limit).map((hit, i) => ({
+			rank: i + 1,
+			id: hit.key,
+			title: this.runbooks.get(hit.key)?.title ?? hit.key,
+			score: hit.score,
+			snippet: this.index.snippet(hit.key, "body", query, { length: 160, startMarker: "**", endMarker: "**" }) ?? "",
+		}));
 	}
 }
 
 export default {
-	/**
-	 * This is the standard fetch handler for a Cloudflare Worker
-	 *
-	 * @param request - The request submitted to the Worker from the client
-	 * @param env - The interface to reference bindings declared in wrangler.jsonc
-	 * @param ctx - The execution context of the Worker
-	 * @returns The response to be sent back to the client
-	 */
-	async fetch(request, env, ctx): Promise<Response> {
-		// Create a stub to open a communication channel with the Durable Object
-		// instance named "foo".
-		//
-		// Requests from all Workers to the Durable Object instance named "foo"
-		// will go to a single remote Durable Object instance.
-		const stub = env.MY_DURABLE_OBJECT.getByName("foo");
-
-		// Call the `sayHello()` RPC method on the stub to invoke the method on
-		// the remote Durable Object instance.
-		const greeting = await stub.sayHello("world");
-
-		return new Response(greeting);
+	async fetch(request, env): Promise<Response> {
+		const url = new URL(request.url);
+		if (url.pathname === "/api/runbooks/search") {
+			if (request.method !== "GET") {
+				return json({ error: "method not allowed" }, 405, { Allow: "GET" });
+			}
+			return searchRunbooks(url, env);
+		}
+		return json({ error: "not found" }, 404);
 	},
 } satisfies ExportedHandler<Env>;
+
+async function searchRunbooks(url: URL, env: Env): Promise<Response> {
+	const query = (url.searchParams.get("q") ?? "").trim();
+	if (query === "") {
+		return json({ error: "q is required" }, 400);
+	}
+	if (query.length > MAX_QUERY_LENGTH) {
+		return json({ error: `q is longer than ${MAX_QUERY_LENGTH} characters` }, 400);
+	}
+
+	const limitParam = url.searchParams.get("limit");
+	const limit = limitParam === null ? DEFAULT_LIMIT : Number(limitParam);
+	if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
+		return json({ error: `limit must be an integer from 1 to ${MAX_LIMIT}` }, 400);
+	}
+
+	const stub = env.MY_DURABLE_OBJECT.getByName("runbooks");
+	const results = await stub.searchRunbooks(query, limit);
+	return json({ query, count: results.length, results });
+}
+
+function json(body: unknown, status = 200, headers: HeadersInit = {}): Response {
+	return Response.json(body, { status, headers });
+}

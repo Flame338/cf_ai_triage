@@ -57,11 +57,36 @@ Goal M1: Compile LuxCore (F:\LuxCore) into a Workers-compatible WASM reactor mod
 
 I consider the task done when `.wasm` + wrapper build cleanly in `F:\cf_ai_tirage` with `-sFILESYSTEM=0` & no Node/FS dependencies. Raw + gzipped `.wasm` sizes are recorded
 ```
+## 2026-12-13 01:24:30 +05:30
 
-## 2026-12-13 01:17:51 +05:30
-
-Session `c3853767-1133-442b-9134-258c0815d82c` · commit `6e322e2`
+Session `c3853767-1133-442b-9134-258c0815d82c` · commit `e6ec758`
 
 ```text
-Remove the duplicate prompt, then commit the changes. It looks good
+Now, let's integrate the LuxCore WASM wrapper into `MyDurableObject` & expose a ranked runbook search route. 
+
+* Keep the static `WebAssembly.Module` import at module scope, but instantiate LuxCore and hold mutable index state per DO instance only
+* Gate WASM instantiation & sample runbook indexing inside `ctx.blockConcurrencyWhile()`
+* Add a search route on the Worker/DO that queries LuxCore & returns ranked runbook as JSON
+* Verify with wrangler dev
+
+
+I'll consider it done when hitting the local search route returns correctly ranked sample runbooks with no memory leaks or runtime errors
+```
+
+## 2026-12-13 01:37:16 +05:30
+
+Session `c3853767-1133-442b-9134-258c0815d82c` · commit `e6ec758`
+
+```text
+Commit it as M1, this is part of the first step imo. 
+
+Now, for the final step of this goal, deploy `cf-ai-tirage` & measure whether LuxCore in a Durable Object fits the Cloudflare Workers free plan. Here are the requirements:
+
+* Deploy to Cloudflare
+* Measure the deployed active CPU time via Workers Observability logs instead of local wall time
+* Record two separate numbers. Cold-start hydration (WASM instantiation + indexing after DO eviction) vs warm search query
+* Verify in practice whether the DO enforces the 10ms `Free Worker CPU` cap or the 30s DO default, and check memory headroom against the 128 MB isolate limit
+
+
+Done when the `.wasm` size (raw/gzipped) and deployed cold vs warm active CPU times are written down with a clear yes/no on Free-plan viability
 ```
