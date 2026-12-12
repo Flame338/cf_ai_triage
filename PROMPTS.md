@@ -41,3 +41,212 @@ The format for the repo
 * `PROMPTS.md`, written by me: a table of milestones M0 to M8, then per milestone its goal, the key prompts, what I changed or decided myself, and its commits
 * Commit trailers: AI-assisted commits end with `Prompt: M6` and `AI-Tool: Claude Code`, so `git log --grep "Prompt: M6"` pulls up one milestone, like Cloudflare's commit-history approach
 ```
+
+## 2026-12-13 01:07:25 +05:30
+
+Session `c3853767-1133-442b-9134-258c0815d82c` · commit `6e322e2`
+
+```text
+Goal M1: Compile LuxCore (F:\LuxCore) into a Workers-compatible WASM reactor module & wrap it in a thin Typescript FFI layer. Here are a few requirements that come to mind:
+
+* Base the build on LuxCore's existing WASM flags, dropping `sNODERAWFS=1` & using `-sFILESYSTEM=0`. Only export the in-memory C API, ommitting `lux_index_save` / `lux_index_load` so `MappedFile` / `SaveFile` are dead-code-eliminated
+* Compile with `-sMODULARIZE=1`& shrink with `wasm-opt -0z`
+* Load the binary via static `WebAssembly.Module` ES import as Workers reject runtime `WebAssembly.compile()` iirc
+* Write a minimal TS wrapper over the in-memory `luxcore_c.h` functions that marshals UTF-8 strings across linear memory (_malloc / free, HEAPU8) & frees every allocation in `finally`
+
+
+I consider the task done when `.wasm` + wrapper build cleanly in `F:\cf_ai_tirage` with `-sFILESYSTEM=0` & no Node/FS dependencies. Raw + gzipped `.wasm` sizes are recorded
+```
+## 2026-12-13 01:24:30 +05:30
+
+Session `c3853767-1133-442b-9134-258c0815d82c` · commit `e6ec758`
+
+```text
+Now, let's integrate the LuxCore WASM wrapper into `MyDurableObject` & expose a ranked runbook search route. 
+
+* Keep the static `WebAssembly.Module` import at module scope, but instantiate LuxCore and hold mutable index state per DO instance only
+* Gate WASM instantiation & sample runbook indexing inside `ctx.blockConcurrencyWhile()`
+* Add a search route on the Worker/DO that queries LuxCore & returns ranked runbook as JSON
+* Verify with wrangler dev
+
+
+I'll consider it done when hitting the local search route returns correctly ranked sample runbooks with no memory leaks or runtime errors
+```
+
+## 2026-12-13 01:37:16 +05:30
+
+Session `c3853767-1133-442b-9134-258c0815d82c` · commit `e6ec758`
+
+```text
+Commit it as M1, this is part of the first step imo. 
+
+Now, for the final step of this goal, deploy `cf-ai-tirage` & measure whether LuxCore in a Durable Object fits the Cloudflare Workers free plan. Here are the requirements:
+
+* Deploy to Cloudflare
+* Measure the deployed active CPU time via Workers Observability logs instead of local wall time
+* Record two separate numbers. Cold-start hydration (WASM instantiation + indexing after DO eviction) vs warm search query
+* Verify in practice whether the DO enforces the 10ms `Free Worker CPU` cap or the 30s DO default, and check memory headroom against the 128 MB isolate limit
+
+
+Done when the `.wasm` size (raw/gzipped) and deployed cold vs warm active CPU times are written down with a clear yes/no on Free-plan viability
+```
+
+## 2026-12-13 01:56:15 +05:30
+
+Session `ebc8594d-8fcf-4a5c-abbc-45268f423755` · commit `71028a6`
+
+```text
+why is this step taking so much time?
+```
+
+## 2026-12-13 02:29:03 +05:30
+
+Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `71028a6`
+
+````text
+/pstack:poteto-mode Goal M2: Make Durable Object SQLite the canonical write store in @src/index.ts & rebuild `LuxIndex` as a disposable derived read model on cold start. Here are the requirements:
+
+* Schema setup: Inside `ctx.blockConcurrencyWhile()`, run idempotent `CREATE TABLE IF NOT EXISTS` DDL for `documents`, `incidents`, `messages` and `guard_checks`
+* Deterministic seed: Create a seed module using a seeded PRNG producing ~8 runbooks, ~20 past postmortems, and ~250 realistic log lines across 3 concrete failure types (e.g., DB connection pool exhaustion, upstream 502/timeout cascade, OOM/memory leak). Seed atomically inside `ctx.storage.transactionSync()` only when `documents` is empty
+* Hydration & write-through: Remove the hardcoded `SAMPLE_RUNBOOKS` loop and in-memory `this.runbooks` map. Hydrate `LuxIndex` synchronously from `SELECT id, title, body FROM documents` inside `ctx.blockConcurrencyWhile()`, and add a write-through `upsertDocument()` helper
+* Search: Look up `title`, `kind`, and `failure_type` for the top limit` hits directly from SQLite. Support an optional `kind` query filter so short log lines don't crowd out runbooks under BM25 `avgdl`. Rename the DO singleton key from "runbooks" to "tirage" or something
+
+
+Done when `wrangler dev` seeds SQLite once in a single transaction, hydrates LuxCore from SQLite on restart with zero duplicate rows, and search returns ranked hits with `kind`, `failure_type` and snippets
+
+I've added a PCG32 algo below in ts for reference
+
+
+```
+
+<pasted_content id="9520">
+const MASK64 = 0xffffffffffffffffn;
+const MULT = 6364136223846793005n;
+
+export class Pcg32 {
+	private state = 0n;
+	private inc: bigint;
+
+	constructor(initState: bigint, initSeq: bigint) {
+		this.inc = ((initSeq << 1n) | 1n) & MASK64;
+		this.nextU32();
+		this.state = (this.state + initState) & MASK64;
+		this.nextU32();
+	}
+
+	nextU32(): number {
+		const oldstate = this.state;
+		this.state = (oldstate * MULT + this.inc) & MASK64;
+		const xorshifted = Number(((oldstate >> 18n) ^ oldstate) >> 27n) >>> 0;
+		const rot = Number(oldstate >> 59n) >>> 0;
+		return ((xorshifted >>> rot) | (xorshifted << ((-rot) & 31))) >>> 0;
+	}
+
+	nextBound(bound: number): number {
+		const threshold = (-bound >>> 0) % bound;
+		while (true) {
+			const r = this.nextU32();
+			if (r >= threshold) return r % bound;
+		}
+	}
+}
+</pasted_content id="9520">
+
+```
+````
+
+## 2026-12-13 02:42:06 +05:30
+
+Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `71028a6`
+
+```text
+I read through the choices you pick and I say you keep it for now. At ~300–1,000 docs, ranking all matches in LuxCore is sub-millisecond, and passing hit IDs as one JSON array into SQLite json_each(?) cleanly sidesteps SQLite's bind-parameter limit while preserving rank order.
+
+One thing to double-check. Make sure filtered queries pass this.index.size() (not the caller's limit) to LuxCore, so LuxCore doesn't truncate to top 5 log lines before SQLite filters for kind = 'runbook'.
+
+Shared avgdl is fine for M2. Among documents of the same kind (e.g., comparing two runbooks to each other), a smaller shared avgdl just scales their length penalties uniformly, it rarely flips which runbook wins. If per-kind avgdl is needed later, you can create three LuxIndex handles inside the same Wasm instance.
+
+Also, make sure the SQLite write commits before index.add() runs (i.e. outside or after transactionSync()). If ctx.abort() fires inside an open transactionSync(), Cloudflare rolls back the SQLite transaction too
+```
+
+## 2026-12-13 02:51:06 +05:30
+
+Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `71028a6`
+
+```text
+Commit the changes after running /pstack:no-comments , then run the following
+
+Expose hydration diagnostics via `debugStats()`, render a live document-count + hydrate-time badge in `public/index.html`, and verify cold-start rebuild after DO eviction.
+
+* Add a debugStats() RPC method on MyDurableObject and `GET /api/debug/stats` returning `{ docCount, byKind, hydrateMs, heapBytes, hydratedAt }`. Note that `hydrateMs` reflects local wall time in wrangler dev but can read 0 in deployed Workers due to Spectre-frozen timers during pure CPU.
+* Replace the dead `/message` fetch in `public/index.html` with a minimal status badge that fetches `/api/debug/stats` and displays `N docs · X ms hydrate` (plus per-kind counts).
+* Verify locally that restarting `wrangler dev` (persisted SQLite, fresh DO memory) rebuilds LuxCore from SQLite without duplicating rows.
+Once I approve deployment, deploy, wait past eviction (>150 s idle), hit the Worker, and record the deployed cold-start `$workers.cpuTimeMs` from Workers Observability logs.
+
+
+I consider it done when cold start rebuilds the index from SQLite with zero duplicate rows, the badge displays a few hundred documents and hydrate time, and deployed cold-start active CPU time is recorded
+```
+
+## 2026-12-13 02:56:48 +05:30
+
+Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `f962746`
+
+```text
+Yes, deploy
+```
+
+## 2026-12-13 03:06:45 +05:30
+
+Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `f962746`
+
+```text
+M2
+```
+
+## 2026-12-13 03:31:40 +05:30
+
+Session `f84da33c-5b6c-438c-bd3a-1643cd6d92ab` · commit `bcedbe7`
+
+```text
+I have refactored the codebase to be tidier to read & manage along with some behaviour pins. Then, raise a PR so that we can set up CI with cloudflare from Github merges to main. Cool?
+```
+
+## 2026-12-13 03:36:00 +05:30
+
+Session `f84da33c-5b6c-438c-bd3a-1643cd6d92ab` · commit `132cf6b`
+
+```text
+Workers Builds
+```
+
+## 2026-12-13 03:37:53 +05:30
+
+Session `86e8f23d-e8d6-4480-b2a1-93e1f866c8ff` · commit `132cf6b`
+
+```text
+GitHub Actions
+```
+
+## 2026-12-13 03:38:53 +05:30
+
+Session `86e8f23d-e8d6-4480-b2a1-93e1f866c8ff` · commit `6eb46ab`
+
+```text
+Yes, Auto-fix
+```
+
+## 2026-12-13 03:39:07 +05:30
+
+Session `86e8f23d-e8d6-4480-b2a1-93e1f866c8ff` · commit `6eb46ab`
+
+```text
+Permission granted for this exact call only, as one whole string: "{\"tool\":\"mcp__ccd_pr__set_monitor\",\"input\":{\"auto_fix\":true,\"address_comments\":true,\"url\":\"https://github.com/Flame338/cf_ai_triage/pull/1\"}}". This does not approve any other call, any part of this one, or running it with added options such as turning off the sandbox, extra network access, or running in the background. You may now retry this exact call if you would like. This covers one run.
+```
+
+## 2026-12-13 03:40:19 +05:30
+
+Session `86e8f23d-e8d6-4480-b2a1-93e1f866c8ff` · commit `6eb46ab`
+
+```text
+I've set up work builds then
+```

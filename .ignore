@@ -1,0 +1,7 @@
+# Exclude generated, binary, and append-only artifacts from ripgrep / agent search.
+worker-configuration.d.ts
+src/luxcore/luxcore.mjs
+src/luxcore/luxcore.wasm
+package-lock.json
+PROMPTS.md
+o.json

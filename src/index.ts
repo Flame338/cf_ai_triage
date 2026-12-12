@@ -1,65 +1,35 @@
-import { DurableObject } from "cloudflare:workers";
+import { parseSearchQuery } from "./boundaries";
+import { MyDurableObject, type DebugStats, type SearchHit } from "./triage-do";
 
-/**
- * Welcome to Cloudflare Workers! This is your first Durable Objects application.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your Durable Object in action
- * - Run `npm run deploy` to publish your application
- *
- * Bind resources to your worker in `wrangler.jsonc`. After adding bindings, a type definition for the
- * `Env` object can be regenerated with `npm run cf-typegen`.
- *
- * Learn more at https://developers.cloudflare.com/durable-objects
- */
-
-
-/** A Durable Object's behavior is defined in an exported Javascript class */
-export class MyDurableObject extends DurableObject {
-	/**
-	 * The constructor is invoked once upon creation of the Durable Object, i.e. the first call to
-	 * 	`DurableObjectStub::get` for a given identifier (no-op constructors can be omitted)
-	 *
-	 * @param ctx - The interface for interacting with Durable Object state
-	 * @param env - The interface to reference bindings declared in wrangler.jsonc
-	 */
-	constructor(ctx: DurableObjectState, env: Env) {
-		super(ctx, env);
-	}
-
-	/**
-	 * The Durable Object exposes an RPC method sayHello which will be invoked when a Durable
-	 *  Object instance receives a request from a Worker via the same method invocation on the stub
-	 *
-	 * @param name - The name provided to a Durable Object instance from a Worker
-	 * @returns The greeting to be sent back to the Worker
-	 */
-	async sayHello(name: string): Promise<string> {
-		return `Hello, ${name}!`;
-	}
-}
+export { MyDurableObject, type DebugStats, type SearchHit };
 
 export default {
-	/**
-	 * This is the standard fetch handler for a Cloudflare Worker
-	 *
-	 * @param request - The request submitted to the Worker from the client
-	 * @param env - The interface to reference bindings declared in wrangler.jsonc
-	 * @param ctx - The execution context of the Worker
-	 * @returns The response to be sent back to the client
-	 */
-	async fetch(request, env, ctx): Promise<Response> {
-		// Create a stub to open a communication channel with the Durable Object
-		// instance named "foo".
-		//
-		// Requests from all Workers to the Durable Object instance named "foo"
-		// will go to a single remote Durable Object instance.
-		const stub = env.MY_DURABLE_OBJECT.getByName("foo");
+	async fetch(request, env): Promise<Response> {
+		const url = new URL(request.url);
+		if (url.pathname !== "/api/search" && url.pathname !== "/api/debug/stats") {
+			return json({ error: "not found" }, 404);
+		}
+		if (request.method !== "GET") {
+			return json({ error: "method not allowed" }, 405, { Allow: "GET" });
+		}
+		if (url.pathname === "/api/debug/stats") {
+			return json(await triage(env).debugStats());
+		}
 
-		// Call the `sayHello()` RPC method on the stub to invoke the method on
-		// the remote Durable Object instance.
-		const greeting = await stub.sayHello("world");
-
-		return new Response(greeting);
+		const parsed = parseSearchQuery(url.searchParams);
+		if (!parsed.ok) {
+			return json({ error: parsed.error }, 400);
+		}
+		const { query, limit, kind } = parsed.value;
+		const results = await triage(env).search(query, limit, kind);
+		return json({ query, kind, count: results.length, results });
 	},
 } satisfies ExportedHandler<Env>;
+
+function triage(env: Env) {
+	return env.MY_DURABLE_OBJECT.getByName("triage");
+}
+
+function json(body: unknown, status = 200, headers: HeadersInit = {}): Response {
+	return Response.json(body, { status, headers });
+}

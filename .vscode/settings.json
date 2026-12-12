@@ -1,5 +1,12 @@
 {
 	"files.associations": {
 		"wrangler.json": "jsonc"
+	},
+	"search.exclude": {
+		"worker-configuration.d.ts": true,
+		"src/luxcore/luxcore.mjs": true,
+		"src/luxcore/luxcore.wasm": true,
+		"package-lock.json": true,
+		"PROMPTS.md": true
 	}
 }

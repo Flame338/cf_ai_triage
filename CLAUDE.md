@@ -13,3 +13,4 @@ The job application this project belongs to asks for prompt history.
   ```
 
   Replace `M6` with the milestone the work belongs to, from `M0` (project setup) to `M8`. Ask if it is not clear. The `Co-Authored-By` line is what marks a commit as AI-assisted, so do not leave it out.
+- Exception: chores (subject starting `chore:` or `chore(scope):`) take neither trailer.
