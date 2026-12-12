@@ -168,3 +168,6 @@ dist
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# LuxCore wasm intermediates (scripts/build-luxcore.sh); the outputs in src/luxcore are committed
+/build/

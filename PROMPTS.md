@@ -41,3 +41,27 @@ The format for the repo
 * `PROMPTS.md`, written by me: a table of milestones M0 to M8, then per milestone its goal, the key prompts, what I changed or decided myself, and its commits
 * Commit trailers: AI-assisted commits end with `Prompt: M6` and `AI-Tool: Claude Code`, so `git log --grep "Prompt: M6"` pulls up one milestone, like Cloudflare's commit-history approach
 ```
+
+## 2026-12-13 01:07:25 +05:30
+
+Session `c3853767-1133-442b-9134-258c0815d82c` · commit `6e322e2`
+
+```text
+Goal M1: Compile LuxCore (F:\LuxCore) into a Workers-compatible WASM reactor module & wrap it in a thin Typescript FFI layer. Here are a few requirements that come to mind:
+
+* Base the build on LuxCore's existing WASM flags, dropping `sNODERAWFS=1` & using `-sFILESYSTEM=0`. Only export the in-memory C API, ommitting `lux_index_save` / `lux_index_load` so `MappedFile` / `SaveFile` are dead-code-eliminated
+* Compile with `-sMODULARIZE=1`& shrink with `wasm-opt -0z`
+* Load the binary via static `WebAssembly.Module` ES import as Workers reject runtime `WebAssembly.compile()` iirc
+* Write a minimal TS wrapper over the in-memory `luxcore_c.h` functions that marshals UTF-8 strings across linear memory (_malloc / free, HEAPU8) & frees every allocation in `finally`
+
+
+I consider the task done when `.wasm` + wrapper build cleanly in `F:\cf_ai_tirage` with `-sFILESYSTEM=0` & no Node/FS dependencies. Raw + gzipped `.wasm` sizes are recorded
+```
+
+## 2026-12-13 01:17:51 +05:30
+
+Session `c3853767-1133-442b-9134-258c0815d82c` · commit `6e322e2`
+
+```text
+Remove the duplicate prompt, then commit the changes. It looks good
+```
