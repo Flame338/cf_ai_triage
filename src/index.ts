@@ -1,10 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
-import { SAMPLE_RUNBOOKS, type Runbook } from "./runbooks";
+import { instantiateLuxCore, LuxIndex } from "./luxcore";
+import { buildSeed, KINDS, type Document, type FailureType, type Kind } from "./seed";
 
-export interface RunbookHit {
+export interface SearchHit {
 	rank: number;
 	id: string;
+	kind: Kind;
+	failure_type: FailureType | null;
 	title: string;
 	score: number;
 	snippet: string;
@@ -14,63 +16,137 @@ const MAX_QUERY_LENGTH = 256;
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 20;
 
-/**
- * Holds a LuxCore index of the sample runbooks. The WebAssembly.Module is compiled once at upload
- * (the static import in ./luxcore); each Durable Object instance gets its own WebAssembly.Instance,
- * linear memory and index, so no mutable state lives at module scope.
- */
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS documents (
+	id           TEXT PRIMARY KEY,
+	kind         TEXT NOT NULL CHECK (kind IN (${KINDS.map((k) => `'${k}'`).join(", ")})),
+	failure_type TEXT,
+	title        TEXT NOT NULL,
+	body         TEXT NOT NULL,
+	created_at   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS incidents (
+	id           TEXT PRIMARY KEY,
+	status       TEXT NOT NULL,
+	failure_type TEXT,
+	summary      TEXT NOT NULL,
+	opened_at    INTEGER NOT NULL,
+	resolved_at  INTEGER
+);
+CREATE TABLE IF NOT EXISTS messages (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	incident_id TEXT NOT NULL REFERENCES incidents (id),
+	role        TEXT NOT NULL,
+	content     TEXT NOT NULL,
+	created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_by_incident ON messages (incident_id, id);
+CREATE TABLE IF NOT EXISTS guard_checks (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	incident_id TEXT REFERENCES incidents (id),
+	message_id  INTEGER REFERENCES messages (id),
+	check_name  TEXT NOT NULL,
+	passed      INTEGER NOT NULL CHECK (passed IN (0, 1)),
+	detail      TEXT,
+	created_at  INTEGER NOT NULL
+);
+`;
+
+const UPSERT_DOCUMENT = `
+INSERT INTO documents (id, kind, failure_type, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET
+	kind = excluded.kind, failure_type = excluded.failure_type, title = excluded.title,
+	body = excluded.body, created_at = excluded.created_at`;
+
 export class MyDurableObject extends DurableObject<Env> {
-	private lux!: LuxCoreModule;
 	private index!: LuxIndex;
-	private readonly runbooks = new Map<string, Runbook>();
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
-		// No request reaches the object until LuxCore is instantiated and the runbooks are indexed.
 		// If this throws, the runtime resets the object and the next request tries again.
 		ctx.blockConcurrencyWhile(async () => {
+			const sql = ctx.storage.sql;
+			sql.exec(SCHEMA);
+			const seeded = ctx.storage.transactionSync(() => {
+				if (sql.exec("SELECT 1 FROM documents LIMIT 1").toArray().length > 0) return 0;
+				const docs = buildSeed();
+				for (const doc of docs) writeDocument(sql, doc);
+				return docs.length;
+			});
+
 			const lux = await instantiateLuxCore();
 			const index = LuxIndex.create(lux);
 			try {
-				for (const runbook of SAMPLE_RUNBOOKS) {
-					index.add(runbook.id, runbook.title, runbook.body);
-					this.runbooks.set(runbook.id, runbook);
+				for (const row of sql.exec<{ id: string; title: string; body: string }>("SELECT id, title, body FROM documents")) {
+					index.add(row.id, row.title, row.body);
 				}
 			} catch (error) {
 				index.free();
 				throw error;
 			}
-			this.lux = lux;
 			this.index = index;
+			console.log(JSON.stringify({ event: "luxcore_hydrated", seeded, documents: index.size(), heapBytes: lux.HEAPU8.length }));
 		});
 	}
 
-	/** Runbooks matching the query's terms, best first. */
-	searchRunbooks(query: string, limit: number): RunbookHit[] {
-		return this.index.search(query, limit).map((hit, i) => ({
+	async upsertDocument(doc: Document): Promise<void> {
+		writeDocument(this.ctx.storage.sql, doc);
+		// Writes with no await between them commit as one implicit transaction; flush so abort() below cannot share it.
+		await this.ctx.storage.sync();
+		try {
+			this.index.remove(doc.id);
+			this.index.add(doc.id, doc.title, doc.body);
+		} catch (error) {
+			this.ctx.abort(`index update failed for ${doc.id}: ${error}`);
+			throw error;
+		}
+	}
+
+	search(query: string, limit: number, kind: Kind | null): SearchHit[] {
+		// The index cannot filter by kind, so a filtered search ranks every match and lets SQLite keep the top `limit` of that kind.
+		const hits = this.index.search(query, kind === null ? limit : this.index.size());
+		if (hits.length === 0) return [];
+		const rows = this.ctx.storage.sql
+			.exec<{ id: string; kind: Kind; failure_type: FailureType | null; title: string; rank: number }>(
+				`SELECT d.id, d.kind, d.failure_type, d.title, CAST(h.key AS INTEGER) + 1 AS rank
+				 FROM json_each(?1) AS h JOIN documents AS d ON d.id = h.value
+				 WHERE ?2 IS NULL OR d.kind = ?2
+				 ORDER BY CAST(h.key AS INTEGER) LIMIT ?3`,
+				JSON.stringify(hits.map((h) => h.key)),
+				kind,
+				limit,
+			)
+			.toArray();
+		return rows.map((row, i) => ({
 			rank: i + 1,
-			id: hit.key,
-			title: this.runbooks.get(hit.key)?.title ?? hit.key,
-			score: hit.score,
-			snippet: this.index.snippet(hit.key, "body", query, { length: 160, startMarker: "**", endMarker: "**" }) ?? "",
+			id: row.id,
+			kind: row.kind,
+			failure_type: row.failure_type,
+			title: row.title,
+			score: hits[row.rank - 1].score,
+			snippet: this.index.snippet(row.id, "body", query, { length: 160, startMarker: "**", endMarker: "**" }) ?? "",
 		}));
 	}
+}
+
+function writeDocument(sql: SqlStorage, doc: Document): void {
+	sql.exec(UPSERT_DOCUMENT, doc.id, doc.kind, doc.failureType, doc.title, doc.body, doc.createdAtMs);
 }
 
 export default {
 	async fetch(request, env): Promise<Response> {
 		const url = new URL(request.url);
-		if (url.pathname === "/api/runbooks/search") {
+		if (url.pathname === "/api/search") {
 			if (request.method !== "GET") {
 				return json({ error: "method not allowed" }, 405, { Allow: "GET" });
 			}
-			return searchRunbooks(url, env);
+			return search(url, env);
 		}
 		return json({ error: "not found" }, 404);
 	},
 } satisfies ExportedHandler<Env>;
 
-async function searchRunbooks(url: URL, env: Env): Promise<Response> {
+async function search(url: URL, env: Env): Promise<Response> {
 	const query = (url.searchParams.get("q") ?? "").trim();
 	if (query === "") {
 		return json({ error: "q is required" }, 400);
@@ -85,9 +161,14 @@ async function searchRunbooks(url: URL, env: Env): Promise<Response> {
 		return json({ error: `limit must be an integer from 1 to ${MAX_LIMIT}` }, 400);
 	}
 
-	const stub = env.MY_DURABLE_OBJECT.getByName("runbooks");
-	const results = await stub.searchRunbooks(query, limit);
-	return json({ query, count: results.length, results });
+	const kindParam = url.searchParams.get("kind");
+	if (kindParam !== null && !(KINDS as readonly string[]).includes(kindParam)) {
+		return json({ error: `kind must be one of ${KINDS.join(", ")}` }, 400);
+	}
+
+	const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+	const results = await stub.search(query, limit, kindParam as Kind | null);
+	return json({ query, kind: kindParam, count: results.length, results });
 }
 
 function json(body: unknown, status = 200, headers: HeadersInit = {}): Response {

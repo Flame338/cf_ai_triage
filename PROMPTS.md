@@ -90,3 +90,99 @@ Now, for the final step of this goal, deploy `cf-ai-tirage` & measure whether Lu
 
 Done when the `.wasm` size (raw/gzipped) and deployed cold vs warm active CPU times are written down with a clear yes/no on Free-plan viability
 ```
+
+## 2026-12-13 01:56:15 +05:30
+
+Session `ebc8594d-8fcf-4a5c-abbc-45268f423755` · commit `71028a6`
+
+```text
+why is this step taking so much time?
+```
+
+## 2026-12-13 02:29:03 +05:30
+
+Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `71028a6`
+
+````text
+/pstack:poteto-mode Goal M2: Make Durable Object SQLite the canonical write store in @src/index.ts & rebuild `LuxIndex` as a disposable derived read model on cold start. Here are the requirements:
+
+* Schema setup: Inside `ctx.blockConcurrencyWhile()`, run idempotent `CREATE TABLE IF NOT EXISTS` DDL for `documents`, `incidents`, `messages` and `guard_checks`
+* Deterministic seed: Create a seed module using a seeded PRNG producing ~8 runbooks, ~20 past postmortems, and ~250 realistic log lines across 3 concrete failure types (e.g., DB connection pool exhaustion, upstream 502/timeout cascade, OOM/memory leak). Seed atomically inside `ctx.storage.transactionSync()` only when `documents` is empty
+* Hydration & write-through: Remove the hardcoded `SAMPLE_RUNBOOKS` loop and in-memory `this.runbooks` map. Hydrate `LuxIndex` synchronously from `SELECT id, title, body FROM documents` inside `ctx.blockConcurrencyWhile()`, and add a write-through `upsertDocument()` helper
+* Search: Look up `title`, `kind`, and `failure_type` for the top limit` hits directly from SQLite. Support an optional `kind` query filter so short log lines don't crowd out runbooks under BM25 `avgdl`. Rename the DO singleton key from "runbooks" to "tirage" or something
+
+
+Done when `wrangler dev` seeds SQLite once in a single transaction, hydrates LuxCore from SQLite on restart with zero duplicate rows, and search returns ranked hits with `kind`, `failure_type` and snippets
+
+I've added a PCG32 algo below in ts for reference
+
+
+```
+
+<pasted_content id="9520">
+const MASK64 = 0xffffffffffffffffn;
+const MULT = 6364136223846793005n;
+
+export class Pcg32 {
+	private state = 0n;
+	private inc: bigint;
+
+	constructor(initState: bigint, initSeq: bigint) {
+		this.inc = ((initSeq << 1n) | 1n) & MASK64;
+		this.nextU32();
+		this.state = (this.state + initState) & MASK64;
+		this.nextU32();
+	}
+
+	nextU32(): number {
+		const oldstate = this.state;
+		this.state = (oldstate * MULT + this.inc) & MASK64;
+		const xorshifted = Number(((oldstate >> 18n) ^ oldstate) >> 27n) >>> 0;
+		const rot = Number(oldstate >> 59n) >>> 0;
+		return ((xorshifted >>> rot) | (xorshifted << ((-rot) & 31))) >>> 0;
+	}
+
+	nextBound(bound: number): number {
+		const threshold = (-bound >>> 0) % bound;
+		while (true) {
+			const r = this.nextU32();
+			if (r >= threshold) return r % bound;
+		}
+	}
+}
+</pasted_content id="9520">
+
+```
+````
+
+## 2026-12-13 02:42:06 +05:30
+
+Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `71028a6`
+
+```text
+I read through the choices you pick and I say you keep it for now. At ~300–1,000 docs, ranking all matches in LuxCore is sub-millisecond, and passing hit IDs as one JSON array into SQLite json_each(?) cleanly sidesteps SQLite's bind-parameter limit while preserving rank order.
+
+One thing to double-check. Make sure filtered queries pass this.index.size() (not the caller's limit) to LuxCore, so LuxCore doesn't truncate to top 5 log lines before SQLite filters for kind = 'runbook'.
+
+Shared avgdl is fine for M2. Among documents of the same kind (e.g., comparing two runbooks to each other), a smaller shared avgdl just scales their length penalties uniformly, it rarely flips which runbook wins. If per-kind avgdl is needed later, you can create three LuxIndex handles inside the same Wasm instance.
+
+Also, make sure the SQLite write commits before index.add() runs (i.e. outside or after transactionSync()). If ctx.abort() fires inside an open transactionSync(), Cloudflare rolls back the SQLite transaction too
+```
+
+## 2026-12-13 02:51:06 +05:30
+
+Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `71028a6`
+
+```text
+Commit the changes after running /pstack:no-comments , then run the following
+
+Expose hydration diagnostics via `debugStats()`, render a live document-count + hydrate-time badge in `public/index.html`, and verify cold-start rebuild after DO eviction.
+
+* Add a debugStats() RPC method on MyDurableObject and `GET /api/debug/stats` returning `{ docCount, byKind, hydrateMs, heapBytes, hydratedAt }`. Note that `hydrateMs` reflects local wall time in wrangler dev but can read 0 in deployed Workers due to Spectre-frozen timers during pure CPU.
+* Replace the dead `/message` fetch in `public/index.html` with a minimal status badge that fetches `/api/debug/stats` and displays `N docs · X ms hydrate` (plus per-kind counts).
+* Verify locally that restarting `wrangler dev` (persisted SQLite, fresh DO memory) rebuilds LuxCore from SQLite without duplicating rows.
+Once I approve deployment, deploy, wait past eviction (>150 s idle), hit the Worker, and record the deployed cold-start `$workers.cpuTimeMs` from Workers Observability logs.
+
+
+I consider it done when cold start rebuilds the index from SQLite with zero duplicate rows, the badge displays a few hundred documents and hydrate time, and deployed cold-start active CPU time is recorded
+```
