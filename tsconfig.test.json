@@ -1,0 +1,8 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"types": ["./worker-configuration.d.ts", "./node_modules/@cloudflare/vitest-plugin/types/cloudflare-test.d.ts", "node"]
+	},
+	"include": ["src/**/*.ts", "src/**/*.d.mts", "test/**/*.ts", "vitest.config.mts", "worker-configuration.d.ts"],
+	"exclude": ["src/luxcore/luxcore.mjs"]
+}

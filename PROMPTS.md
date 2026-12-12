@@ -202,3 +202,11 @@ Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `f962746`
 ```text
 M2
 ```
+
+## 2026-12-13 03:31:40 +05:30
+
+Session `f84da33c-5b6c-438c-bd3a-1643cd6d92ab` · commit `bcedbe7`
+
+```text
+I have refactored the codebase to be tidier to read & manage along with some behaviour pins. Then, raise a PR so that we can set up CI with cloudflare from Github merges to main. Cool?
+```
