@@ -10,7 +10,7 @@ Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCor
 | `npm run repomap` | Print live exported symbols, DO RPC methods, and HTTP routes across `src/`. |
 | `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` after changing bindings in `wrangler.jsonc`. |
 | `npm run dev` | Local Wrangler dev server (`Local Explorer` at `/cdn-cgi/local/explorer/api/...`). |
-| `npm run deploy` | Deploy to Cloudflare Workers by hand. CI (`.github/workflows/ci.yml`) runs `npm run check` on every PR and deploys each push to `main` using the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets. |
+| `npm run deploy` | Deploy to Cloudflare Workers by hand. Workers Builds (Cloudflare's Git integration) deploys each push to `main`; GitHub Actions (`.github/workflows/ci.yml`) runs `npm run check` on every PR and push. |
 
 ## Codebase Map
 
