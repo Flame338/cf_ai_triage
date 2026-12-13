@@ -23,7 +23,7 @@ export interface ChatEntry {
 	createdAtMs: number;
 }
 
-/** The newest applied remediation and, once verify-healing has run, its verdict. */
+/** The newest incident's latest applied remediation and, once verify-healing has run, its verdict. */
 export interface RunOutcome {
 	runId: string;
 	actionId: string;
