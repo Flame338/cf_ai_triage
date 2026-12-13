@@ -45,7 +45,8 @@ function signatureOf(node, source) {
 		for (const m of node.members) {
 			const isPrivate = m.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.PrivateKeyword);
 			if (isPrivate || !ts.isMethodDeclaration(m) || !m.name) continue;
-			members.push(`.${head(m).replace(/^(public|async)\s+/, (s) => (s.startsWith("async") ? s : ""))}`);
+			const sig = head(m).replace(/^(public\s+)?(async\s+)?/, "");
+			members.push(sig.startsWith("static ") ? `static .${sig.replace(/^static\s+(async\s+)?/, "")}` : `.${sig}`);
 		}
 		return { head: `class ${node.name?.text ?? "default"}`, members };
 	}
