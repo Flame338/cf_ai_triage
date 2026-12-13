@@ -97,7 +97,26 @@ describe("POST /api/chat", () => {
 		expect(followUp.prompts[0].slice(-3, -1)).toEqual(body.messages.map((m) => ({ role: m.role, content: m.content })));
 	});
 
-	it("strips a citation the retrieval never returned", async () => {
+	it("tells the model about the current incident's remediation, not the previous one's", async () => {
+		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+		await runInDurableObject(stub, (_instance, state) => {
+			const sql = state.storage.sql;
+			const { id } = sql.exec<{ id: string }>("SELECT id FROM incidents WHERE resolved_at IS NULL").one();
+			insertRemediation(sql, { runId: "run-earlier", incidentId: id, actionId: "terminate_idle_transactions", appliedAtMs: Date.now(), approvedBy: "policy" });
+		});
+		const stateBlock = async () => {
+			const model = fakeModel(() => "ok");
+			expect((await ask(model, { message: "Did the fix work?" })).status).toBe(200);
+			return model.prompts[0].at(-1)?.content.match(/<state>\n([\s\S]*?)\n<\/state>/)?.[1];
+		};
+		expect(await stateBlock()).toContain("latest remediation: run-earlier applied terminate_idle_transactions, verdict pending");
+
+		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		expect((await SELF.fetch(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
+		expect(await stateBlock()).toBe("health: DEGRADED (upstream_502_cascade)\nlatest remediation: none");
+	});
+
+		it("strips a citation the retrieval never returned", async () => {
 		const model = fakeModel((prompt) => `Restart pgbouncer [rb-invented-fix] and drain sessions [${shownIds(prompt)[0]}].`);
 		const res = await ask(model, { message: "How do I fix the database pool exhaustion?" });
 		expect(res.status).toBe(200);
@@ -161,7 +180,7 @@ describe("POST /api/chat", () => {
 });
 
 describe("selectLatestRunOutcome", () => {
-	it("returns the newest applied run with its verdict, or pending", async () => {
+	it("returns the newest incident's latest run with its verdict, or pending, and nothing for a new incident", async () => {
 		await runInDurableObject(env.MY_DURABLE_OBJECT.getByName("chat-outcome"), (_instance, state) => {
 			const sql = state.storage.sql;
 			expect(selectLatestRunOutcome(sql)).toBeNull();
@@ -171,6 +190,8 @@ describe("selectLatestRunOutcome", () => {
 			expect(selectLatestRunOutcome(sql)).toEqual({ runId: "run-a", actionId: "rollback_last_deploy", appliedAtMs: 10, verdict: "verified" });
 			insertRemediation(sql, { runId: "run-b", incidentId: "inc-1", actionId: "restart_pods", approvedBy: "ops", appliedAtMs: 20 });
 			expect(selectLatestRunOutcome(sql)).toEqual({ runId: "run-b", actionId: "restart_pods", appliedAtMs: 20, verdict: null });
+			sql.exec("INSERT INTO incidents (id, status, summary, opened_at) VALUES ('inc-2', 'open', 'next', 30)");
+			expect(selectLatestRunOutcome(sql)).toBeNull();
 		});
 	});
 });

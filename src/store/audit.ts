@@ -73,11 +73,16 @@ export function insertRemediation(sql: SqlStorage, row: RemediationRow): void {
 	);
 }
 
-/** The newest applied remediation, with its verdict once verify-healing has judged it. */
+/**
+ * The newest remediation applied to the newest incident, open or resolved, with its verdict once verify-healing
+ * has judged it. A new incident has none until its own run applies, rather than showing the previous incident's.
+ */
 export function selectLatestRunOutcome(sql: SqlStorage): RunOutcome | null {
 	const rows = sql
 		.exec<{ run_id: string; action_id: string; applied_at: number; verdict: string | null }>(
-			"SELECT r.run_id, r.action_id, r.applied_at, v.verdict FROM remediations r LEFT JOIN verifications v ON v.run_id = r.run_id ORDER BY r.applied_at DESC, r.rowid DESC LIMIT 1",
+			`SELECT r.run_id, r.action_id, r.applied_at, v.verdict FROM remediations r LEFT JOIN verifications v ON v.run_id = r.run_id
+			 WHERE r.incident_id = (SELECT id FROM incidents ORDER BY opened_at DESC, rowid DESC LIMIT 1)
+			 ORDER BY r.applied_at DESC, r.rowid DESC LIMIT 1`,
 		)
 		.toArray();
 	if (rows.length === 0) return null;
