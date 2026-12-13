@@ -552,3 +552,11 @@ Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `2c32269`
 ```text
 yes, fix the state citations
 ```
+
+## 2026-12-13 09:23:30 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `0e83dfa`
+
+```text
+open a PR, merge when CI is green, then retest prod
+```
