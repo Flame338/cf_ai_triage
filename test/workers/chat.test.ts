@@ -295,6 +295,8 @@ describe("approving a run from chat", () => {
 
 		const sent = await say({ message: "confirm", approver: "oncall-ada" });
 		expect(sent.reply).toContain("Sent the rejection for run chat-run-2");
+		expect(sent).toMatchObject({ sent: true });
+		expect(await say({ message: "confirm", approver: "oncall-ada" })).toMatchObject({ sent: false });
 		expect(sent.messages[1].held).toBeNull();
 		await instance.waitForStatus("complete");
 		expect(await instance.getOutput()).toMatchObject({ approval: { status: "rejected", by: "oncall-ada" } });

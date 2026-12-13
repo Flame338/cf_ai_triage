@@ -130,7 +130,11 @@ async function chat(env: Env, run: ModelRunner, message: string, approver: strin
 	const stub = triage(env);
 	// Taken by every message, so a held command can only be sent by the message right after it.
 	const pending = await stub.takeChatCommand();
-	if (isConfirm(message)) return commandReply(env, message, pending === null ? NOTHING_TO_CONFIRM : await sendHeld(env, pending, approver ?? CHAT_APPROVER));
+	if (isConfirm(message)) {
+		if (pending === null) return commandReply(env, message, NOTHING_TO_CONFIRM);
+		const sent = await sendApproval(env, pending.runId, { approved: pending.approved, by: approver ?? CHAT_APPROVER });
+		return commandReply(env, message, sent.ok ? sentReply(pending) : `Nothing was sent: ${sent.error}.`, null, sent.ok);
+	}
 	const command = parseChatCommand(message);
 	if (command.kind === "malformed") return commandReply(env, message, command.reply);
 	if (command.kind === "command") {
@@ -157,16 +161,13 @@ async function chat(env: Env, run: ModelRunner, message: string, approver: strin
 }
 
 /** Sends a confirmed chat command the same way as POST /api/remediations/:id/approval. */
-async function sendHeld(env: Env, pending: PendingCommand, by: string): Promise<string> {
-	const sent = await sendApproval(env, pending.runId, { approved: pending.approved, by });
-	return sent.ok ? sentReply(pending) : `Nothing was sent: ${sent.error}.`;
-}
 
 /** A chat turn the model took no part in: stored and pushed like any other, with nothing to cite. */
-async function commandReply(env: Env, message: string, reply: string, held: PendingCommand | null = null): Promise<Response> {
+/** `sent` says whether this message delivered an approval answer to a run. */
+async function commandReply(env: Env, message: string, reply: string, held: PendingCommand | null = null, sent = false): Promise<Response> {
 	const answer = { reply, citedIds: [], droppedIds: [] };
 	const messages = await triage(env).recordChat(message, { answer, sources: [], held });
-	return json({ ...answer, sources: [], messages });
+	return json({ ...answer, sources: [], messages, sent });
 }
 
 /** The recent runs paused for a human, which a chat command may answer. */
