@@ -1,19 +1,26 @@
 import { DurableObject } from "cloudflare:workers";
+import type { ActionId } from "./actions";
+import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, type ApprovalRecord, type RecordedDecision } from "./guard";
 import { buildBurst, MAX_CHAOS_ROWS, type Health } from "./chaos";
 import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
-import { summarizeTelemetry, type Telemetry } from "./remediation";
+import { summarizeTelemetry, type DiagnoseOutcome, type Telemetry } from "./remediation";
 import {
 	countDocumentsByKind,
 	deleteChaosLogs,
-	ensureHealthRow,
+	ensureOpenIncident,
+	migrate,
 	nextBurstNumber,
 	readHealth,
-	SCHEMA,
+	readKillSwitch,
+	resolveOpenIncidents,
+	selectGuardChecks,
 	selectRankedDocuments,
 	selectRecentChaosLogs,
 	trimChaosLogs,
 	writeDocument,
 	writeHealth,
+	writeKillSwitch,
+	type GuardCheckRow,
 	type LogLine,
 } from "./schema";
 import { buildSeed, type Document, type FailureType, type Kind } from "./seed";
@@ -70,9 +77,8 @@ export class MyDurableObject extends DurableObject<Env> {
 		ctx.blockConcurrencyWhile(async () => {
 			const started = performance.now();
 			const sql = ctx.storage.sql;
-			sql.exec(SCHEMA);
 			const seeded = ctx.storage.transactionSync(() => {
-				ensureHealthRow(sql, Date.now());
+				migrate(sql, Date.now());
 				if (sql.exec("SELECT 1 FROM documents LIMIT 1").toArray().length > 0) return 0;
 				const docs = buildSeed();
 				for (const doc of docs) writeDocument(sql, doc);
@@ -126,7 +132,9 @@ export class MyDurableObject extends DurableObject<Env> {
 			const docs = buildBurst(failureType, burst, now);
 			for (const doc of docs) writeDocument(sql, doc);
 			const trimmed = trimChaosLogs(sql, MAX_CHAOS_ROWS);
-			writeHealth(sql, { status: "DEGRADED", failureType, startedAtMs: now });
+			const degraded: Health = { status: "DEGRADED", failureType, startedAtMs: now };
+			writeHealth(sql, degraded);
+			ensureOpenIncident(sql, degraded);
 			return { ok: true as const, burst, docs, trimmed };
 		});
 		if (!outcome.ok) return outcome;
@@ -146,12 +154,14 @@ export class MyDurableObject extends DurableObject<Env> {
 		return { ok: true, burst, lines: docs.length, state };
 	}
 
-	/** Deletes every chaos row, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
+	/** Deletes every chaos row, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
 	reset(): ConsoleState {
 		const sql = this.ctx.storage.sql;
 		this.ctx.storage.transactionSync(() => {
+			const now = Date.now();
 			deleteChaosLogs(sql);
-			writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: Date.now() });
+			resolveOpenIncidents(sql, now);
+			writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: now });
 		});
 		this.rebuildIndex();
 		const state = this.state();
@@ -174,6 +184,42 @@ export class MyDurableObject extends DurableObject<Env> {
 	collectTelemetry(): Telemetry {
 		const sql = this.ctx.storage.sql;
 		return summarizeTelemetry(readHealth(sql), selectRecentChaosLogs(sql, TELEMETRY_LOG_LINES));
+	}
+
+	/** Runs the approval policy against live state and records every check under the run's "decide" phase. */
+	decideApproval(runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"]): RecordedDecision {
+		const sql = this.ctx.storage.sql;
+		return this.ctx.storage.transactionSync(() => decideNow(sql, runId, action, outcome, Date.now()));
+	}
+
+	recordApproval(runId: string, record: ApprovalRecord): void {
+		const sql = this.ctx.storage.sql;
+		this.ctx.storage.transactionSync(() => recordApproval(sql, runId, record, Date.now()));
+	}
+
+	/** Re-checks the policy against live health and applies the action at most once per run. */
+	applyRemediation(runId: string, action: ActionId, approval: Approval): ApplyResult {
+		const sql = this.ctx.storage.sql;
+		const result = this.ctx.storage.transactionSync(() => applyNow(sql, runId, action, approval, Date.now()));
+		if (result.status === "applied" && !result.replayed) {
+			const state = this.state();
+			this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
+		}
+		return result;
+	}
+
+	guardChecks(runId: string): GuardCheckRow[] {
+		return selectGuardChecks(this.ctx.storage.sql, runId);
+	}
+
+	killSwitch(): boolean {
+		return readKillSwitch(this.ctx.storage.sql);
+	}
+
+	/** While on, every action needs a human, whatever its risk attributes. */
+	setKillSwitch(on: boolean): boolean {
+		writeKillSwitch(this.ctx.storage.sql, on);
+		return on;
 	}
 
 	search(query: string, limit: number, kind: Kind | null): SearchHit[] {

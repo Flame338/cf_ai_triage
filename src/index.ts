@@ -1,12 +1,13 @@
-import { isFailureType, parseSearchQuery } from "./boundaries";
+import { decodeApprovalAnswer, decodeKillSwitch, isFailureType, parseSearchQuery, type ParseResult } from "./boundaries";
 import { MyDurableObject, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type SearchHit } from "./triage-do";
 
-import { RemediationWorkflow, type RemediationResult } from "./workflow";
+import { APPROVAL_EVENT, RemediationWorkflow, type RemediationResult } from "./workflow";
 
 export { MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RemediationResult, type SearchHit };
 
 const CHAOS_PREFIX = "/api/chaos/";
 const REMEDIATIONS = "/api/remediations";
+const APPROVAL_SUFFIX = "/approval";
 
 export default {
 	async fetch(request, env): Promise<Response> {
@@ -42,12 +43,29 @@ export default {
 			const instance = await env.REMEDIATION_WORKFLOW.create({ params: {} });
 			return json({ id: instance.id, status: await instance.status() }, 202);
 		}
+		if (pathname === "/api/kill-switch") {
+			if (method === "GET") return json({ enabled: await triage(env).killSwitch() });
+			if (method !== "POST") return methodNotAllowed("GET, POST");
+			const body = await readJson(request, decodeKillSwitch);
+			if (!body.ok) return json({ error: body.error }, 400);
+			return json({ enabled: await triage(env).setKillSwitch(body.value.enabled) });
+		}
+		if (pathname.startsWith(`${REMEDIATIONS}/`) && pathname.endsWith(APPROVAL_SUFFIX)) {
+			if (method !== "POST") return methodNotAllowed("POST");
+			const id = pathname.slice(REMEDIATIONS.length + 1, -APPROVAL_SUFFIX.length);
+			const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
+			if (instance === null) return json({ error: `unknown remediation: ${id}` }, 404);
+			const answer = await readJson(request, decodeApprovalAnswer);
+			if (!answer.ok) return json({ error: answer.error }, 400);
+			await instance.sendEvent({ type: APPROVAL_EVENT, payload: answer.value });
+			return json({ id, sent: answer.value }, 202);
+		}
 		if (pathname.startsWith(`${REMEDIATIONS}/`)) {
 			if (method !== "GET") return methodNotAllowed("GET");
 			const id = pathname.slice(REMEDIATIONS.length + 1);
 			const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
 			if (instance === null) return json({ error: `unknown remediation: ${id}` }, 404);
-			return json({ id, ...(await instance.status()) });
+			return json({ id, ...(await instance.status()), guardChecks: await triage(env).guardChecks(id) });
 		}
 		if (pathname.startsWith(CHAOS_PREFIX)) {
 			const failureType = pathname.slice(CHAOS_PREFIX.length);
@@ -65,6 +83,16 @@ export default {
 
 function triage(env: Env) {
 	return env.MY_DURABLE_OBJECT.getByName("triage");
+}
+
+async function readJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>): Promise<ParseResult<T>> {
+	let body: unknown;
+	try {
+		body = await request.json();
+	} catch {
+		return { ok: false, error: "body must be JSON" };
+	}
+	return decode(body);
 }
 
 function methodNotAllowed(allow: string): Response {
