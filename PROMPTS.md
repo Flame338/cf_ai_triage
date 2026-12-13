@@ -584,3 +584,11 @@ Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `e71f792`
 ```text
 reset the demo and retest on a clean history
 ```
+
+## 2026-12-13 09:52:05 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `62a9b21`
+
+```text
+add the example exchange and citation rule, then open a PR
+```
