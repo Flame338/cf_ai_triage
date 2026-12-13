@@ -103,18 +103,23 @@ export function buildChatPrompt(context: ChatContext, message: string): ChatMess
 	];
 }
 
-/** Strips every [id] that is neither a retrieved document nor [state], so a citation always points at something the model was shown. */
+/** Strips every cited id, alone or in a group like [a, b], that is neither a retrieved document nor [state], so a citation always points at something the model was shown. */
 export function verifyCitations(text: string, citable: readonly string[]): VerifiedReply {
 	const allowed = new Set(citable);
 	const citedIds: string[] = [];
 	const droppedIds: string[] = [];
-	const stripped = text.replace(/\[([A-Za-z0-9][\w.-]*)\]/g, (token, id: string) => {
-		if (allowed.has(id)) {
-			if (!citedIds.includes(id)) citedIds.push(id);
-			return token;
+	// A bracket may group ids, like [a, b]; each is checked on its own and kept ones are written [a] [b].
+	const stripped = text.replace(/\[([A-Za-z0-9][\w.-]*(?:\s*,\s*[A-Za-z0-9][\w.-]*)*)\]/g, (_token, group: string) => {
+		const kept: string[] = [];
+		for (const id of group.split(",").map((part) => part.trim())) {
+			if (allowed.has(id)) {
+				if (!citedIds.includes(id)) citedIds.push(id);
+				kept.push(`[${id}]`);
+			} else if (!droppedIds.includes(id)) {
+				droppedIds.push(id);
+			}
 		}
-		if (!droppedIds.includes(id)) droppedIds.push(id);
-		return "";
+		return kept.join(" ");
 	});
 	const reply = stripped
 		.replace(/\s+/g, " ")

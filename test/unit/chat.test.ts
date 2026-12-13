@@ -99,6 +99,14 @@ describe("citation verification", () => {
 		});
 	});
 
+	it("checks each id in a grouped citation and splits the kept ones", () => {
+		expect(verifyCitations("Terminate idle transactions [pm-2024-03-db, pm-invented,rb-db-pool-exhaustion]. Or [pm-fake, rb-fake].", ids)).toEqual({
+			reply: "Terminate idle transactions [pm-2024-03-db] [rb-db-pool-exhaustion]. Or.",
+			citedIds: ["pm-2024-03-db", "rb-db-pool-exhaustion"],
+			droppedIds: ["pm-invented", "pm-fake", "rb-fake"],
+		});
+	});
+
 	it("abstains when nothing is left after stripping", () => {
 		const verified = verifyCitations(" [rb-made-up] ", ids);
 		expect(verified.reply).toMatch(/can't answer/);
