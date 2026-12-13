@@ -189,7 +189,7 @@ describe("console WebSocket", () => {
 
 		await post("/api/chaos/db_pool_exhaustion");
 		await waitFor(3);
-		expect(events[1]).toMatchObject({ type: "health", health: { status: "DEGRADED", failureType: "db_pool_exhaustion" }, docCount: 278 + BURST_SIZE });
+		expect(events[1]).toMatchObject({ type: "health", health: { status: "DEGRADED", failureType: "db_pool_exhaustion" }, docCount: 278 + BURST_SIZE, byKind: { log: 250 + BURST_SIZE } });
 		const logs = events[2];
 		if (logs.type !== "logs") throw new Error(`expected logs, got ${logs.type}`);
 		expect(logs.replace).toBe(false);

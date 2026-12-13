@@ -123,7 +123,7 @@ export class MyDurableObject extends DurableObject<Env> {
 		});
 		this.index.rebuild();
 		const state = this.state();
-		this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
+		this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
 		this.broadcast({ type: "logs", replace: true, lines: state.logs });
 		return state;
 	}
@@ -209,7 +209,7 @@ export class MyDurableObject extends DurableObject<Env> {
 		const result = this.ctx.storage.transactionSync(() => applyNow(sql, runId, action, approval, Date.now()));
 		if (result.status === "applied" && !result.replayed) {
 			const state = this.state();
-			this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
+			this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
 		}
 		this.broadcast({ type: "run", runId });
 		return result;
@@ -246,7 +246,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	/** Pushes health, and any new log lines, to every console. */
 	private announce(lines: Document[]): ConsoleState {
 		const state = this.state();
-		this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
+		this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
 		if (lines.length > 0) {
 			this.broadcast({ type: "logs", replace: false, lines: lines.map(({ id, failureType, title, body, createdAtMs }) => ({ id, failureType, title, body, createdAtMs })) });
 		}

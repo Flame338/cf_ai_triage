@@ -15,6 +15,7 @@
 				--warn: #d29922;
 				--bad: #f85149;
 				--heal: #58a6ff;
+				--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 			}
 			* {
 				box-sizing: border-box;
@@ -27,10 +28,13 @@
 			body {
 				display: grid;
 				grid-template-rows: auto 1fr;
-				grid-template-columns: 17rem 1fr;
+				grid-template-columns: 18rem 1fr;
 				background: var(--bg);
 				color: var(--text);
 				font: 14px/1.4 system-ui, sans-serif;
+			}
+			[hidden] {
+				display: none !important;
 			}
 			header {
 				grid-column: 1 / -1;
@@ -44,8 +48,15 @@
 				margin: 0;
 				font-size: 1.1rem;
 			}
-			#health {
-				display: flex;
+			h2 {
+				margin: 0 0 0.25rem;
+				font-size: 0.75rem;
+				letter-spacing: 0.05em;
+				text-transform: uppercase;
+				color: var(--muted);
+			}
+			.pill {
+				display: inline-flex;
 				align-items: center;
 				gap: 0.5rem;
 				padding: 0.25rem 0.75rem;
@@ -53,7 +64,7 @@
 				border-radius: 999px;
 				font-weight: 600;
 			}
-			#health::before {
+			.pill::before {
 				content: "";
 				width: 0.6rem;
 				height: 0.6rem;
@@ -78,9 +89,22 @@
 				background: var(--heal);
 			}
 			#health small,
-			header .meta {
+			header .meta,
+			.muted {
 				color: var(--muted);
 				font-weight: 400;
+			}
+			#kill-switch {
+				border-radius: 999px;
+				padding: 0.25rem 0.75rem;
+				font-weight: 600;
+			}
+			#kill-switch[aria-checked="true"] {
+				border-color: var(--warn);
+				color: var(--warn);
+			}
+			#kill-switch[aria-checked="true"]::before {
+				background: var(--warn);
 			}
 			header .meta {
 				margin-left: auto;
@@ -98,16 +122,16 @@
 				gap: 0.5rem;
 				padding: 1rem;
 				border-right: 1px solid var(--line);
+				overflow-y: auto;
 			}
-			aside h2 {
-				margin: 0 0 0.25rem;
-				font-size: 0.75rem;
-				letter-spacing: 0.05em;
-				text-transform: uppercase;
-				color: var(--muted);
+			aside section {
+				display: flex;
+				flex-direction: column;
+				gap: 0.4rem;
+				margin-bottom: 0.75rem;
 			}
 			button {
-				padding: 0.55rem 0.75rem;
+				padding: 0.5rem 0.75rem;
 				border: 1px solid var(--line);
 				border-radius: 6px;
 				background: var(--panel);
@@ -123,15 +147,65 @@
 				opacity: 0.45;
 				cursor: not-allowed;
 			}
-			button.chaos small {
+			button small,
+			.sub {
 				display: block;
 				color: var(--muted);
-				font-family: ui-monospace, monospace;
+				font-weight: 400;
 				font-size: 0.75rem;
 			}
-			#reset {
-				margin-top: 1rem;
-				text-align: center;
+			button.chaos small {
+				font-family: var(--mono);
+			}
+			button.primary {
+				border-color: var(--heal);
+				color: var(--heal);
+				font-weight: 600;
+			}
+			button.danger {
+				border-color: color-mix(in srgb, var(--bad) 60%, var(--line));
+				color: var(--bad);
+			}
+			details > summary {
+				cursor: pointer;
+				color: var(--muted);
+				font-size: 0.85rem;
+			}
+			details[open] > summary {
+				margin-bottom: 0.4rem;
+			}
+			label.choice {
+				display: block;
+				padding: 0.3rem 0;
+				cursor: pointer;
+			}
+			label.choice .sub {
+				margin-left: 1.4rem;
+			}
+			input[type="text"],
+			input[type="search"] {
+				padding: 0.45rem 0.6rem;
+				border: 1px solid var(--line);
+				border-radius: 6px;
+				background: var(--bg);
+				color: var(--text);
+				font: inherit;
+			}
+			#runs {
+				display: flex;
+				flex-direction: column;
+				gap: 0.25rem;
+				margin: 0;
+				padding: 0;
+				list-style: none;
+			}
+			#runs button {
+				width: 100%;
+				font-family: var(--mono);
+				font-size: 0.75rem;
+			}
+			#runs button[aria-current="true"] {
+				border-color: var(--heal);
 			}
 			#message {
 				min-height: 2.5rem;
@@ -145,21 +219,173 @@
 				display: flex;
 				flex-direction: column;
 				min-height: 0;
+				min-width: 0;
 			}
-			main .bar {
-				display: flex;
-				justify-content: space-between;
-				padding: 0.5rem 1rem;
+			#overview {
+				display: grid;
+				grid-template-columns: repeat(4, 1fr);
+				gap: 0.75rem;
+				padding: 0.75rem 1rem;
 				border-bottom: 1px solid var(--line);
+			}
+			.tile {
+				display: block;
+				padding: 0.6rem 0.75rem;
+				font-variant-numeric: tabular-nums;
+			}
+			.tile b {
+				display: block;
+				font-size: 1.05rem;
+			}
+			[role="tablist"] {
+				display: flex;
+				gap: 0.25rem;
+				padding: 0.5rem 1rem 0;
+				border-bottom: 1px solid var(--line);
+			}
+			[role="tab"] {
+				border-bottom: none;
+				border-radius: 6px 6px 0 0;
+				background: transparent;
+				color: var(--muted);
+			}
+			[role="tab"][aria-selected="true"] {
+				background: var(--panel);
+				color: var(--text);
+			}
+			[role="tabpanel"] {
+				flex: 1;
+				display: flex;
+				flex-direction: column;
+				gap: 0.75rem;
+				min-height: 0;
+				padding: 0.75rem 1rem;
+				overflow-y: auto;
+			}
+			.card {
+				padding: 0.75rem 1rem;
+				border: 1px solid var(--line);
+				border-radius: 8px;
+				background: var(--panel);
+			}
+			#gate {
+				border-color: var(--warn);
+			}
+			#gate h3 {
+				margin: 0 0 0.4rem;
+				color: var(--warn);
+				font-size: 1rem;
+			}
+			#gate ul {
+				margin: 0.25rem 0 0.75rem;
+				padding-left: 1.2rem;
+			}
+			.row {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 0.5rem;
+			}
+			.badge {
+				display: inline-block;
+				padding: 0.1rem 0.5rem;
+				border: 1px solid var(--line);
+				border-radius: 999px;
+				font-size: 0.75rem;
+				color: var(--muted);
+			}
+			.badge.kedb {
+				border-color: var(--ok);
+				color: var(--ok);
+			}
+			.badge.llama {
+				border-color: var(--heal);
+				color: var(--heal);
+			}
+			#stages {
+				display: grid;
+				grid-template-columns: repeat(8, 1fr);
+				gap: 0.35rem;
+				margin: 0.6rem 0 0;
+				padding: 0;
+				list-style: none;
+			}
+			#stages li {
+				padding: 0.4rem 0.5rem;
+				border: 1px solid var(--line);
+				border-top-width: 3px;
+				border-radius: 6px;
+				font-size: 0.8rem;
+			}
+			#stages li small {
+				display: block;
+				color: var(--muted);
+				font-variant-numeric: tabular-nums;
+			}
+			#stages .done {
+				border-top-color: var(--ok);
+			}
+			#stages .failed {
+				border-top-color: var(--bad);
+			}
+			#stages .active {
+				border-top-color: var(--heal);
+				background: color-mix(in srgb, var(--heal) 10%, transparent);
+			}
+			#stages .skipped {
+				opacity: 0.45;
+				border-style: dashed;
+			}
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				font-size: 0.82rem;
+			}
+			th,
+			td {
+				padding: 0.35rem 0.5rem;
+				border-bottom: 1px solid var(--line);
+				text-align: left;
+				vertical-align: top;
+			}
+			th {
+				color: var(--muted);
+				font-weight: 500;
+			}
+			td.num {
+				font-variant-numeric: tabular-nums;
+				text-align: right;
+			}
+			.pass {
+				color: var(--ok);
+			}
+			.fail {
+				color: var(--bad);
+			}
+			code,
+			.mono {
+				font-family: var(--mono);
+				font-size: 0.8rem;
+			}
+			#log-panel {
+				flex: 1;
+				display: flex;
+				flex-direction: column;
+				min-height: 12rem;
+			}
+			#log-panel .row {
+				justify-content: space-between;
 				color: var(--muted);
 			}
 			#logs {
 				flex: 1;
-				margin: 0;
-				padding: 0.5rem 1rem;
+				margin: 0.25rem 0 0;
+				padding: 0.5rem;
 				overflow-y: auto;
 				list-style: none;
-				font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+				border: 1px solid var(--line);
+				border-radius: 6px;
+				font: 12.5px/1.55 var(--mono);
 			}
 			#logs li {
 				white-space: pre-wrap;
@@ -174,141 +400,656 @@
 			#logs .INFO {
 				color: var(--muted);
 			}
-			#logs .empty {
+			.empty {
 				color: var(--muted);
 				font-family: system-ui, sans-serif;
+			}
+			.facets button[aria-pressed="true"] {
+				border-color: var(--heal);
+				color: var(--heal);
+			}
+			.facets button {
+				padding: 0.25rem 0.6rem;
+				border-radius: 999px;
+				font-size: 0.8rem;
+			}
+			#hits {
+				display: flex;
+				flex-direction: column;
+				gap: 0.5rem;
+				margin: 0;
+				padding: 0;
+				list-style: none;
+			}
+			#hits .snippet {
+				margin: 0.3rem 0 0;
+				color: var(--muted);
+				font-size: 0.85rem;
+			}
+			mark {
+				background: color-mix(in srgb, var(--warn) 35%, transparent);
+				color: var(--text);
+				border-radius: 2px;
+			}
+			#stats {
+				margin: 0;
+				font: 0.8rem/1.5 var(--mono);
+				color: var(--muted);
 			}
 		</style>
 	</head>
 	<body>
 		<header>
 			<h1>Triage</h1>
-			<div id="health" data-status="" role="status" aria-live="polite">
+			<div id="health" class="pill" data-status="" role="status" aria-live="polite">
 				<span id="health-status">Loading…</span>
 				<small id="health-detail"></small>
 			</div>
+			<button id="kill-switch" class="pill" role="switch" aria-checked="false">Kill switch: off</button>
 			<span class="meta"><span id="docs">–</span> · <span id="conn" data-state="connecting">connecting</span></span>
 		</header>
 		<aside>
-			<h2>Inject a failure</h2>
-			<button class="chaos" data-type="db_pool_exhaustion">DB pool exhaustion<small>db_pool_exhaustion</small></button>
-			<button class="chaos" data-type="upstream_502_cascade">Upstream 502 cascade<small>upstream_502_cascade</small></button>
-			<button class="chaos" data-type="oom_memory_leak">OOM memory leak<small>oom_memory_leak</small></button>
-			<button id="reset">Reset Demo</button>
+			<section>
+				<h2>1 · Inject a failure</h2>
+				<button class="chaos" data-type="db_pool_exhaustion">DB pool exhaustion<small>db_pool_exhaustion</small></button>
+				<button class="chaos" data-type="upstream_502_cascade">Upstream 502 cascade<small>upstream_502_cascade</small></button>
+				<button class="chaos" data-type="oom_memory_leak">OOM memory leak<small>oom_memory_leak</small></button>
+			</section>
+			<section>
+				<h2>2 · Remediate</h2>
+				<button id="remediate" class="primary">Remediate<small id="remediate-hint">Starts a workflow run</small></button>
+				<details id="scenario-box">
+					<summary>After the fix, the system <b id="scenario-label">heals</b></summary>
+					<label class="choice"><input type="radio" name="scenario" value="heals" checked /> heals<span class="sub">Clean logs after the fix; verify passes and the KEDB keeps it.</span></label>
+					<label class="choice"><input type="radio" name="scenario" value="persists" /> persists<span class="sub">Errors continue; verify fails and the fix is not kept.</span></label>
+					<label class="choice"><input type="radio" name="scenario" value="silent" /> silent<span class="sub">No logs after the fix; verify is inconclusive and escalates.</span></label>
+				</details>
+			</section>
+			<section>
+				<h2>Runs</h2>
+				<ol id="runs"><li class="empty">No runs yet.</li></ol>
+			</section>
+			<section>
+				<h2>Demo</h2>
+				<button id="reset">Reset Demo<small>Clears incident logs; keeps the KEDB and learned postmortems</small></button>
+			</section>
 			<div id="message" aria-live="polite"></div>
 		</aside>
 		<main>
-			<div class="bar"><span>Live logs</span><span id="log-count">0 lines</span></div>
-			<ol id="logs"></ol>
+			<div id="overview">
+				<button class="tile" data-tab="incident">Health<b id="ov-health">–</b><small id="ov-health-sub"></small></button>
+				<button class="tile" data-tab="incident">Run<b id="ov-run">none</b><small id="ov-run-sub"></small></button>
+				<button class="tile" data-tab="kedb">Known errors<b id="ov-kedb">–</b><small id="ov-kedb-sub"></small></button>
+				<button class="tile" data-tab="search">Index<b id="ov-docs">–</b><small id="ov-docs-sub"></small></button>
+			</div>
+			<div role="tablist" aria-label="Views">
+				<button role="tab" id="tab-incident" aria-controls="panel-incident" aria-selected="true">Incident</button>
+				<button role="tab" id="tab-kedb" aria-controls="panel-kedb" aria-selected="false">KEDB</button>
+				<button role="tab" id="tab-search" aria-controls="panel-search" aria-selected="false">Search</button>
+			</div>
+
+			<section role="tabpanel" id="panel-incident" aria-labelledby="tab-incident">
+				<div id="gate" class="card" hidden role="alert">
+					<h3>Approval needed</h3>
+					<div id="gate-proposal"></div>
+					<div class="muted">Held by:</div>
+					<ul id="gate-reasons"></ul>
+					<div class="row">
+						<input id="approver" type="text" aria-label="Approver" placeholder="Your name" />
+						<button id="approve" class="primary">Approve</button>
+						<button id="reject" class="danger">Reject</button>
+					</div>
+				</div>
+				<div id="run-card" class="card">
+					<div class="row">
+						<strong>Workflow run</strong>
+						<span id="run-id" class="mono muted">none selected</span>
+						<span id="run-status" class="badge"></span>
+						<span id="run-path" class="badge" hidden></span>
+					</div>
+					<ol id="stages"></ol>
+					<p id="run-outcome" class="muted" hidden></p>
+					<details id="decision-log" hidden>
+						<summary id="decision-summary">Decision log</summary>
+						<label class="choice"><input type="checkbox" id="failed-only" /> Failed checks only</label>
+						<table>
+							<thead><tr><th>Phase</th><th>Check</th><th>Result</th><th>Detail</th><th>Time</th></tr></thead>
+							<tbody id="checks"></tbody>
+						</table>
+					</details>
+				</div>
+				<div id="log-panel">
+					<div class="row"><span>Live logs</span><span id="log-count">0 lines</span></div>
+					<ol id="logs"></ol>
+				</div>
+			</section>
+
+			<section role="tabpanel" id="panel-kedb" aria-labelledby="tab-kedb" hidden>
+				<div class="row">
+					<div class="facets row" id="kedb-facets"></div>
+					<button id="clear-kedb" class="danger" style="margin-left: auto">Clear KEDB<small>Deletes every known error; the next incident takes the slow path</small></button>
+				</div>
+				<table>
+					<thead><tr><th>Known error</th><th>Failure</th><th>Action</th><th>Status</th><th class="num">Verified</th><th class="num">Failed</th><th>Templates</th></tr></thead>
+					<tbody id="kedb-rows"></tbody>
+				</table>
+			</section>
+
+			<section role="tabpanel" id="panel-search" aria-labelledby="tab-search" hidden>
+				<form id="search-form" class="row">
+					<input id="q" type="search" placeholder="Search runbooks, postmortems and logs" aria-label="Query" style="flex: 1" maxlength="256" />
+					<button type="submit" class="primary">Search</button>
+				</form>
+				<div class="facets row" id="kind-facets"></div>
+				<p id="search-summary" class="muted"></p>
+				<ol id="hits"></ol>
+				<details id="stats-box">
+					<summary>Index stats</summary>
+					<pre id="stats">Loading…</pre>
+				</details>
+			</section>
 		</main>
 		<script>
 			const MAX_LINES = 300;
+			const LIVE = new Set(['queued', 'running', 'waiting', 'paused', 'waitingForPause', 'rollingBack']);
+			const STAGE_LABELS = {
+				telemetry: 'Telemetry',
+				kedb: 'KEDB lookup',
+				diagnose: 'LuxCore + Llama',
+				decide: 'Decide',
+				approval: 'Approval',
+				apply: 'Apply',
+				stabilize: 'Stabilize',
+				verify: 'Verify',
+			};
 			const el = (id) => document.getElementById(id);
-			const healthBox = el('health');
-			const logList = el('logs');
-			const chaosButtons = [...document.querySelectorAll('button.chaos')];
-			let currentHealth = null;
-			let busy = false;
-
-			function renderHealth(health, docCount) {
-				currentHealth = health;
-				healthBox.dataset.status = health.status;
-				el('health-status').textContent = health.status;
-				const since = new Date(health.startedAtMs).toLocaleTimeString();
-				el('health-detail').textContent = health.failureType ? `${health.failureType} since ${since}` : `since ${since}`;
-				if (docCount !== undefined) el('docs').textContent = `${docCount} docs indexed`;
-				updateButtons();
+			function make(tag, props = {}, ...children) {
+				const node = Object.assign(document.createElement(tag), props);
+				for (const c of children) if (c !== null) node.append(c);
+				return node;
 			}
 
-			function updateButtons() {
-				const healthy = currentHealth?.status === 'HEALTHY';
-				for (const b of chaosButtons) b.disabled = busy || !healthy;
-				el('reset').disabled = busy;
-			}
+			const ui = {
+				health: null,
+				docCount: 0,
+				byKind: {},
+				killSwitch: false,
+				runs: new Map(),
+				selected: null,
+				knownErrors: [],
+				kedbFilter: 'all',
+				kind: null,
+				busy: false,
+			};
 
-			function renderLogs(lines, replace) {
-				if (replace) logList.replaceChildren();
-				logList.querySelector('.empty')?.remove();
-				const pinned = logList.scrollHeight - logList.scrollTop - logList.clientHeight < 40;
-				for (const line of lines) {
-					const li = document.createElement('li');
-					li.className = line.title.split(' ').pop();
-					li.dataset.id = line.id;
-					li.textContent = line.body;
-					logList.append(li);
-				}
-				while (logList.children.length > MAX_LINES) logList.firstElementChild.remove();
-				if (logList.children.length === 0) {
-					const li = document.createElement('li');
-					li.className = 'empty';
-					li.textContent = 'No incident logs. Inject a failure to start a burst.';
-					logList.append(li);
-				}
-				if (pinned || replace) logList.scrollTop = logList.scrollHeight;
-				const n = logList.querySelectorAll('li:not(.empty)').length;
-				el('log-count').textContent = `${n} line${n === 1 ? '' : 's'}`;
-			}
-
-			function renderState(state) {
-				renderHealth(state.health, state.docCount);
-				renderLogs(state.logs, true);
-			}
+			// ---------- helpers ----------
 
 			function say(text, isError = false) {
 				el('message').textContent = text;
 				el('message').classList.toggle('error', isError);
 			}
 
-			async function refreshState() {
-				const resp = await fetch('/api/state');
-				if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-				renderState(await resp.json());
+			async function call(method, path, body) {
+				const init = { method };
+				if (body !== undefined) init.body = JSON.stringify(body);
+				const resp = await fetch(path, init);
+				const data = await resp.json().catch(() => ({}));
+				if (!resp.ok) throw Object.assign(new Error(data.error ?? `HTTP ${resp.status}`), { data });
+				return data;
 			}
 
-			async function act(path, label) {
-				busy = true;
-				updateButtons();
+			async function act(label, fn) {
+				ui.busy = true;
+				renderControls();
 				say(`${label}…`);
 				try {
-					const resp = await fetch(path, { method: 'POST' });
-					const body = await resp.json();
-					if (!resp.ok) {
-						say(body.error ?? `HTTP ${resp.status}`, true);
-						if (body.health) renderHealth(body.health);
-						return;
-					}
-					// The socket delivers the same update; render now so the page works while it reconnects.
-					renderState(body.state ?? body);
-					say(body.burst ? `Burst #${body.burst}: ${body.lines} log lines.` : 'Reset to the seed corpus.');
+					say((await fn()) ?? '');
 				} catch (error) {
 					say(`${label} failed: ${error.message}`, true);
+					if (error.data?.health) renderHealth(error.data.health);
 				} finally {
-					busy = false;
-					updateButtons();
+					ui.busy = false;
+					renderControls();
 				}
 			}
 
-			for (const b of chaosButtons) b.addEventListener('click', () => act(`/api/chaos/${b.dataset.type}`, `Injecting ${b.dataset.type}`));
-			el('reset').addEventListener('click', () => act('/api/reset', 'Resetting'));
+			const time = (ms) => new Date(ms).toLocaleTimeString();
+			const isLive = (run) => LIVE.has(run.status);
+			const shortId = (id) => (id.length > 14 ? `${id.slice(0, 8)}…` : id);
 
-			let socket = null;
+			/** LuxCore marks matches with **…**; escape by building text nodes, never innerHTML. */
+			function highlight(snippet) {
+				const parts = snippet.split('**');
+				return parts.map((part, i) => (i % 2 === 1 ? make('mark', { textContent: part }) : document.createTextNode(part)));
+			}
+
+			// ---------- overview, health, controls ----------
+
+			function renderHealth(health, docCount) {
+				ui.health = health;
+				el('health').dataset.status = health.status;
+				el('health-status').textContent = health.status;
+				const since = time(health.startedAtMs);
+				el('health-detail').textContent = health.failureType ? `${health.failureType} since ${since}` : `since ${since}`;
+				if (docCount !== undefined) ui.docCount = docCount;
+				el('docs').textContent = `${ui.docCount} docs indexed`;
+				el('ov-health').textContent = health.status;
+				el('ov-health-sub').textContent = health.failureType ?? 'no open incident';
+				el('ov-docs').textContent = `${ui.docCount} docs`;
+				el('ov-docs-sub').textContent = Object.entries(ui.byKind)
+					.map(([k, n]) => `${n} ${k}`)
+					.join(' · ');
+				renderControls();
+			}
+
+			function renderKillSwitch(enabled) {
+				ui.killSwitch = enabled;
+				const b = el('kill-switch');
+				b.setAttribute('aria-checked', String(enabled));
+				b.textContent = enabled ? 'Kill switch: on · every action needs a human' : 'Kill switch: off';
+			}
+
+			function renderControls() {
+				const status = ui.health?.status;
+				for (const b of document.querySelectorAll('button.chaos')) b.disabled = ui.busy || status !== 'HEALTHY';
+				const live = [...ui.runs.values()].some(isLive);
+				el('remediate').disabled = ui.busy || status !== 'DEGRADED' || live;
+				el('remediate-hint').textContent =
+					status === 'HEALTHY' ? 'Nothing to fix: inject a failure first' : live ? 'A run is in progress' : status === 'HEALING' ? 'A fix is being verified' : 'Starts a workflow run';
+				el('reset').disabled = ui.busy;
+				el('clear-kedb').disabled = ui.busy || ui.knownErrors.length === 0;
+			}
+
+			function renderState(state) {
+				ui.byKind = state.byKind;
+				renderHealth(state.health, state.docCount);
+				renderKillSwitch(state.killSwitch);
+				renderLogs(state.logs, true);
+				renderKindFacets();
+			}
+
+			// ---------- logs ----------
+
+			function renderLogs(lines, replace) {
+				const list = el('logs');
+				if (replace) list.replaceChildren();
+				list.querySelector('.empty')?.remove();
+				const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+				for (const line of lines) {
+					const li = make('li', { className: line.title.split(' ').pop(), textContent: line.body });
+					li.dataset.id = line.id;
+					list.append(li);
+				}
+				while (list.children.length > MAX_LINES) list.firstElementChild.remove();
+				if (list.children.length === 0) list.append(make('li', { className: 'empty', textContent: 'No incident logs. Inject a failure to start a burst.' }));
+				if (pinned || replace) list.scrollTop = list.scrollHeight;
+				const n = list.querySelectorAll('li:not(.empty)').length;
+				el('log-count').textContent = `${n} line${n === 1 ? '' : 's'}`;
+			}
+
+			// ---------- runs ----------
+
+			function upsertRun(run) {
+				ui.runs.set(run.id, run);
+				const selected = ui.runs.get(ui.selected);
+				// Follow the run that needs attention: one waiting for a human, else the newest live one.
+				if (run.awaitingApproval || !selected || (!isLive(selected) && isLive(run))) ui.selected = run.id;
+				renderRuns();
+			}
+
+			async function loadRuns() {
+				const { runs } = await call('GET', '/api/remediations');
+				ui.runs = new Map(runs.map((r) => [r.id, r]));
+				const pick = runs.find((r) => r.awaitingApproval) ?? runs.find(isLive) ?? runs[0];
+				if (!ui.runs.has(ui.selected)) ui.selected = pick?.id ?? null;
+				else if (pick?.awaitingApproval) ui.selected = pick.id;
+				renderRuns();
+			}
+
+			async function refreshRun(id) {
+				try {
+					upsertRun(await call('GET', `/api/remediations/${encodeURIComponent(id)}`));
+				} catch (error) {
+					// The instance may be gone from the Workflows binding; keep what we had.
+				}
+			}
+
+			function renderRuns() {
+				const list = el('runs');
+				list.replaceChildren();
+				if (ui.runs.size === 0) list.append(make('li', { className: 'empty', textContent: 'No runs yet.' }));
+				for (const run of ui.runs.values()) {
+					const label = `${shortId(run.id)} · ${run.awaitingApproval ? 'needs approval' : run.status}${run.path ? ` · ${run.path}` : ''}`;
+					const b = make('button', { textContent: label, title: run.id });
+					if (run.id === ui.selected) b.setAttribute('aria-current', 'true');
+					b.addEventListener('click', () => {
+						ui.selected = run.id;
+						renderRuns();
+						refreshRun(run.id);
+					});
+					list.append(make('li', {}, b));
+				}
+				renderRun();
+				renderControls();
+			}
+
+			function renderRun() {
+				const run = ui.runs.get(ui.selected);
+				el('run-id').textContent = run ? run.id : 'none selected';
+				el('run-status').textContent = run ? (run.awaitingApproval ? 'needs approval' : run.status) : '';
+				el('run-status').hidden = !run;
+				const path = el('run-path');
+				path.hidden = !run?.path;
+				if (run?.path) {
+					path.className = `badge ${run.path}`;
+					path.textContent = run.path === 'kedb' ? 'KEDB fast path' : 'LuxCore + Llama slow path';
+				}
+				el('ov-run').textContent = run ? (run.awaitingApproval ? 'needs approval' : run.status) : 'none';
+				el('ov-run-sub').textContent = run ? `${shortId(run.id)}${run.path ? ` · ${run.path} path` : ''}` : 'press Remediate';
+				renderStages(run);
+				renderOutcome(run);
+				renderGate(run);
+				renderChecks(run);
+			}
+
+			function renderStages(run) {
+				const list = el('stages');
+				list.replaceChildren();
+				if (!run) return;
+				for (const { stage, state } of run.stages) {
+					let note = state;
+					if (stage === 'stabilize' && run.stabilizeEndsAtMs !== null) note = `${Math.max(0, Math.ceil((run.stabilizeEndsAtMs - Date.now()) / 1000))}s left`;
+					if (stage === 'approval' && run.awaitingApproval) note = 'waiting for you';
+					list.append(make('li', { className: state, title: `${STAGE_LABELS[stage]}: ${state}` }, STAGE_LABELS[stage], make('small', { textContent: note })));
+				}
+			}
+
+			function renderOutcome(run) {
+				const p = el('run-outcome');
+				const out = run?.output;
+				let text = run?.error ? `Errored: ${run.error}` : null;
+				if (out?.status === 'no_incident') text = 'No incident: the system was healthy when the run started.';
+				else if (out?.status === 'diagnosed') {
+					if (out.verification) text = `Verification ${out.verification.verdict}${out.verification.postmortemId ? `; learned ${out.verification.postmortemId}` : ''}.`;
+					else if (out.applied) text = `Apply ${out.applied.status}${out.applied.reason ? `: ${out.applied.reason}` : ''}.`;
+					else if (out.approval?.status && out.approval.status !== 'not_needed') text = `Approval ${out.approval.status}; no action taken.`;
+					else text = `Decision ${out.decision.verdict}: ${out.decision.reason}`;
+				}
+				p.hidden = !text;
+				p.textContent = text ?? '';
+			}
+
+			function renderGate(run) {
+				const gate = el('gate');
+				gate.hidden = !run?.awaitingApproval;
+				if (gate.hidden) return;
+				const proposed = run.guardChecks.find((c) => c.phase === 'decide' && c.name === 'outcome_proposed');
+				el('gate-proposal').textContent = `Run ${run.id}: ${proposed?.detail ?? 'a proposed action'}.`;
+				el('gate-reasons').replaceChildren(
+					...run.guardChecks.filter((c) => c.phase === 'decide' && !c.passed).map((c) => make('li', {}, make('code', { textContent: c.name }), ` ${c.detail}`)),
+				);
+			}
+
+			function renderChecks(run) {
+				const box = el('decision-log');
+				box.hidden = !run || run.guardChecks.length === 0;
+				if (box.hidden) return;
+				const failed = run.guardChecks.filter((c) => !c.passed).length;
+				el('decision-summary').textContent = `Decision log · ${run.guardChecks.length} checks, ${failed} failed`;
+				const rows = el('failed-only').checked ? run.guardChecks.filter((c) => !c.passed) : run.guardChecks;
+				el('checks').replaceChildren(
+					...rows.map((c) =>
+						make(
+							'tr',
+							{},
+							make('td', { textContent: c.phase }),
+							make('td', {}, make('code', { textContent: c.name })),
+							make('td', { className: c.passed ? 'pass' : 'fail', textContent: c.passed ? 'pass' : 'fail' }),
+							make('td', { textContent: c.detail }),
+							make('td', { className: 'num', textContent: time(c.createdAtMs) }),
+						),
+					),
+				);
+			}
+
+			// ---------- KEDB ----------
+
+			async function loadKnownErrors() {
+				const { knownErrors } = await call('GET', '/api/known-errors');
+				ui.knownErrors = knownErrors;
+				renderKnownErrors();
+			}
+
+			function renderKnownErrors() {
+				const all = ui.knownErrors;
+				const counts = { all: all.length, active: all.filter((k) => k.status === 'active').length, demoted: all.filter((k) => k.status === 'demoted').length };
+				el('ov-kedb').textContent = `${counts.active} active`;
+				el('ov-kedb-sub').textContent = `${counts.demoted} demoted · ${all.reduce((n, k) => n + k.verifiedCount, 0)} verified / ${all.reduce((n, k) => n + k.failedCount, 0)} failed`;
+				el('kedb-facets').replaceChildren(...['all', 'active', 'demoted'].map((f) => facet(`${f} (${counts[f]})`, ui.kedbFilter === f, () => ((ui.kedbFilter = f), renderKnownErrors()))));
+				const rows = all.filter((k) => ui.kedbFilter === 'all' || k.status === ui.kedbFilter);
+				const body = el('kedb-rows');
+				body.replaceChildren();
+				if (rows.length === 0) body.append(make('tr', {}, make('td', { colSpan: 7, className: 'empty', textContent: 'No known errors. A verified fix on the slow path adds one.' })));
+				for (const k of rows) {
+					const templates = make('details', {}, make('summary', { textContent: `${k.templates.length} templates` }), make('ul', {}, ...k.templates.map((t) => make('li', {}, make('code', { textContent: t })))));
+					body.append(
+						make(
+							'tr',
+							{},
+							make('td', {}, make('code', { textContent: k.id }), make('small', { className: 'sub', textContent: `updated ${time(k.updatedAtMs)}` })),
+							make('td', { textContent: k.failureType ?? '–' }),
+							make('td', {}, make('code', { textContent: k.actionId })),
+							make('td', { className: k.status === 'active' ? 'pass' : 'fail', textContent: k.status }),
+							make('td', { className: 'num pass', textContent: k.verifiedCount }),
+							make('td', { className: 'num fail', textContent: k.failedCount }),
+							make('td', {}, templates),
+						),
+					);
+				}
+				renderControls();
+			}
+
+			function facet(label, pressed, onClick) {
+				const b = make('button', { type: 'button', textContent: label });
+				b.setAttribute('aria-pressed', String(pressed));
+				b.addEventListener('click', onClick);
+				return b;
+			}
+
+			// ---------- search ----------
+
+			function renderKindFacets() {
+				const total = Object.values(ui.byKind).reduce((a, b) => a + b, 0);
+				const kinds = [[null, 'all', total], ...Object.entries(ui.byKind).map(([k, n]) => [k, k, n])];
+				el('kind-facets').replaceChildren(
+					...kinds.map(([kind, label, n]) =>
+						facet(`${label} (${n})`, ui.kind === kind, () => {
+							ui.kind = kind;
+							renderKindFacets();
+							if (el('q').value.trim()) runSearch();
+						}),
+					),
+				);
+			}
+
+			async function runSearch() {
+				const q = el('q').value.trim();
+				if (!q) return;
+				const params = new URLSearchParams({ q, limit: '20' });
+				if (ui.kind) params.set('kind', ui.kind);
+				try {
+					const data = await call('GET', `/api/search?${params}`);
+					el('search-summary').textContent = `${data.count} result${data.count === 1 ? '' : 's'} for “${data.query}”${data.kind ? ` in ${data.kind}` : ''}`;
+					const list = el('hits');
+					list.replaceChildren();
+					for (const hit of data.results) {
+						const head = make(
+							'div',
+							{ className: 'row' },
+							make('strong', { textContent: `${hit.rank}. ${hit.title}` }),
+							make('span', { className: 'badge', textContent: hit.kind }),
+							hit.failure_type ? make('span', { className: 'badge', textContent: hit.failure_type }) : null,
+							make('span', { className: 'muted mono', textContent: `${hit.id} · ${hit.score.toFixed(2)}` }),
+						);
+						if (hit.id.startsWith('pm-learned-')) {
+							const del = make('button', { className: 'danger', type: 'button', textContent: 'Delete' });
+							del.style.marginLeft = 'auto';
+							del.addEventListener('click', () => forgetPostmortem(hit.id));
+							head.append(del);
+						}
+						list.append(make('li', { className: 'card' }, head, make('p', { className: 'snippet' }, ...highlight(hit.snippet))));
+					}
+				} catch (error) {
+					el('search-summary').textContent = error.message;
+				}
+			}
+
+			async function forgetPostmortem(id) {
+				if (!confirm(`Delete learned postmortem ${id}? It leaves SQLite and the search index.`)) return;
+				await act(`Deleting ${id}`, async () => {
+					await call('DELETE', `/api/postmortems/${encodeURIComponent(id)}`);
+					await runSearch();
+					return `Deleted ${id}.`;
+				});
+			}
+
+			async function loadStats() {
+				try {
+					const s = await call('GET', '/api/debug/stats');
+					el('stats').textContent = [
+						`docCount   ${s.docCount} in LuxCore`,
+						`byKind     ${Object.entries(s.byKind)
+							.map(([k, n]) => `${k} ${n}`)
+							.join(', ')} in SQLite`,
+						`heap       ${(s.heapBytes / 1024 / 1024).toFixed(1)} MiB`,
+						`hydrate    ${s.hydrateMs.toFixed(1)} ms at ${s.hydratedAt}`,
+					].join('\n');
+				} catch (error) {
+					el('stats').textContent = error.message;
+				}
+			}
+
+			// ---------- tabs ----------
+
+			function showTab(name) {
+				for (const tab of document.querySelectorAll('[role="tab"]')) {
+					const on = tab.id === `tab-${name}`;
+					tab.setAttribute('aria-selected', String(on));
+					el(tab.getAttribute('aria-controls')).hidden = !on;
+				}
+				if (name === 'search') el('q').focus();
+			}
+
+			for (const tab of document.querySelectorAll('[role="tab"]')) tab.addEventListener('click', () => showTab(tab.id.slice(4)));
+			for (const tile of document.querySelectorAll('.tile')) tile.addEventListener('click', () => showTab(tile.dataset.tab));
+
+			// ---------- actions ----------
+
+			for (const b of document.querySelectorAll('button.chaos'))
+				b.addEventListener('click', () =>
+					act(`Injecting ${b.dataset.type}`, async () => {
+						const body = await call('POST', `/api/chaos/${b.dataset.type}`);
+						renderState(body.state);
+						return `Burst #${body.burst}: ${body.lines} log lines. Next: Remediate.`;
+					}),
+				);
+
+			el('reset').addEventListener('click', () =>
+				act('Resetting', async () => {
+					renderState(await call('POST', '/api/reset'));
+					return 'Reset to the seed corpus. The KEDB is kept, so a repeat failure takes the fast path.';
+				}),
+			);
+
+			el('clear-kedb').addEventListener('click', () => {
+				if (!confirm(`Delete all ${ui.knownErrors.length} known errors? The next incident takes the slow path.`)) return;
+				act('Clearing the KEDB', async () => {
+					const { deleted } = await call('DELETE', '/api/known-errors');
+					await loadKnownErrors();
+					return `Deleted ${deleted} known errors.`;
+				});
+			});
+
+			el('kill-switch').addEventListener('click', () =>
+				act('Setting the kill switch', async () => {
+					const { enabled } = await call('POST', '/api/kill-switch', { enabled: !ui.killSwitch });
+					renderKillSwitch(enabled);
+					return enabled ? 'Kill switch on: every action waits for a human.' : 'Kill switch off: low-risk actions may apply on their own.';
+				}),
+			);
+
+			const scenario = () => document.querySelector('input[name="scenario"]:checked').value;
+			for (const r of document.querySelectorAll('input[name="scenario"]')) r.addEventListener('change', () => (el('scenario-label').textContent = scenario()));
+
+			el('remediate').addEventListener('click', () =>
+				act('Starting a remediation', async () => {
+					const { id, status } = await call('POST', '/api/remediations', { scenario: scenario() });
+					ui.selected = id;
+					upsertRun({ id, status: status.status, path: null, stages: [], awaitingApproval: false, stabilizeEndsAtMs: null, guardChecks: [], output: null, error: null });
+					showTab('incident');
+					refreshRun(id);
+					return `Run ${id} started (${scenario()}).`;
+				}),
+			);
+
+			el('approver').value = localStorage.getItem('approver') ?? '';
+			async function answer(approved) {
+				const run = ui.runs.get(ui.selected);
+				const by = el('approver').value.trim();
+				if (!by) {
+					el('approver').focus();
+					return say('Enter your name to sign the decision.', true);
+				}
+				localStorage.setItem('approver', by);
+				await act(approved ? 'Approving' : 'Rejecting', async () => {
+					await call('POST', `/api/remediations/${encodeURIComponent(run.id)}/approval`, { approved, by });
+					await refreshRun(run.id);
+					return `${approved ? 'Approved' : 'Rejected'} by ${by}.`;
+				});
+			}
+			el('approve').addEventListener('click', () => answer(true));
+			el('reject').addEventListener('click', () => answer(false));
+
+			el('failed-only').addEventListener('change', () => renderChecks(ui.runs.get(ui.selected)));
+			el('search-form').addEventListener('submit', (e) => {
+				e.preventDefault();
+				runSearch();
+			});
+			el('stats-box').addEventListener('toggle', () => el('stats-box').open && loadStats());
+
+			// A live run's status changes without an event (it completes after its last write), so poll the selected one.
+			let tick = 0;
+			setInterval(() => {
+				const run = ui.runs.get(ui.selected);
+				if (!run || !isLive(run)) return;
+				renderStages(run);
+				if (++tick % 2 === 0) refreshRun(run.id);
+			}, 1000);
+
+			// ---------- socket ----------
+
 			let retryMs = 500;
 			let connectedOnce = false;
-			let keepalive = null;
 
 			function setConn(state, text) {
 				el('conn').dataset.state = state;
 				el('conn').textContent = text;
 			}
 
+			async function loadAll() {
+				const [state] = await Promise.all([call('GET', '/api/state'), loadRuns(), loadKnownErrors()]);
+				renderState(state);
+			}
+
 			function connect() {
 				const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-				socket = new WebSocket(`${proto}//${location.host}/api/ws`);
+				const socket = new WebSocket(`${proto}//${location.host}/api/ws`);
+				let keepalive = null;
 				socket.addEventListener('open', () => {
 					setConn('open', 'live');
 					retryMs = 500;
-					// The snapshot arrives on connect, but events sent while the socket was down are gone.
-					if (connectedOnce) refreshState().catch((error) => say(`State refresh failed: ${error.message}`, true));
+					// Events sent while the socket was down are gone, so read everything again.
+					if (connectedOnce) loadAll().catch((error) => say(`Refresh failed: ${error.message}`, true));
 					connectedOnce = true;
 					keepalive = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send('ping'), 30000);
 				});
@@ -316,11 +1057,21 @@
 					if (event.data === 'pong') return;
 					const msg = JSON.parse(event.data);
 					if (msg.type === 'snapshot') renderState(msg.state);
-					else if (msg.type === 'health') renderHealth(msg.health, msg.docCount);
+					else if (msg.type === 'health') {
+						ui.byKind = msg.byKind;
+						renderHealth(msg.health, msg.docCount);
+						renderKindFacets();
+					}
+					else if (msg.type === 'killSwitch') renderKillSwitch(msg.enabled);
+					else if (msg.type === 'run') refreshRun(msg.runId);
+					else if (msg.type === 'knownErrors') loadKnownErrors();
 					else if (msg.type === 'logs') {
 						// The POST response may already have rendered this burst.
-						const known = new Set([...logList.children].map((li) => li.dataset.id));
-						renderLogs(msg.lines.filter((l) => !known.has(l.id)), msg.replace);
+						const known = new Set([...el('logs').children].map((li) => li.dataset.id));
+						renderLogs(
+							msg.lines.filter((l) => !known.has(l.id)),
+							msg.replace,
+						);
 					}
 				});
 				socket.addEventListener('close', () => {
@@ -331,7 +1082,7 @@
 				});
 			}
 
-			refreshState().catch((error) => say(`State unavailable: ${error.message}`, true));
+			loadAll().catch((error) => say(`State unavailable: ${error.message}`, true));
 			connect();
 		</script>
 	</body>

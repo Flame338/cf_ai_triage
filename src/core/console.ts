@@ -37,7 +37,7 @@ export interface ConsoleState {
 /** `run` and `knownErrors` say only what changed; the console reads the details over HTTP. */
 export type ConsoleEvent =
 	| { type: "snapshot"; state: ConsoleState }
-	| { type: "health"; health: Health; docCount: number }
+	| { type: "health"; health: Health; docCount: number; byKind: Record<Kind, number> }
 	| { type: "logs"; replace: boolean; lines: LogLine[] }
 	| { type: "killSwitch"; enabled: boolean }
 	| { type: "run"; runId: string }
