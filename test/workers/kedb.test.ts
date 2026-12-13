@@ -216,6 +216,8 @@ describe("KEDB fast path and post-action verification", () => {
 		if (applied.status !== "applied") throw new Error("expected the fix to apply");
 		const verification = await stub.verifyHealing("watermark-1", { appliedAtMs: applied.appliedAtMs, actionId: "reduce_worker_concurrency", templates: [], knownErrorId: null, notes: NOTES });
 		expect(verification).toMatchObject({ verdict: "inconclusive", lines: 0 });
+		const telemetry = (await stub.guardChecks("watermark-1")).find((c) => c.name === "post_action_telemetry");
+		expect(telemetry?.detail).toBe(`0 lines logged after the fix at ${new Date(applied.appliedAtMs).toISOString()}, 0 WARN or ERROR`);
 	});
 
 	it("survives step retries: lookup, emit and verify converge, and verified_count counts each run once", async () => {

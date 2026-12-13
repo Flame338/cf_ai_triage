@@ -133,7 +133,7 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 		"verify",
 		incidentId,
 		[
-			{ name: "post_action_telemetry", passed: lines.length > 0, detail: `${lines.length} lines logged after the fix at ${request.appliedAtMs}, ${failing} WARN or ERROR` },
+			{ name: "post_action_telemetry", passed: lines.length > 0, detail: `${lines.length} lines logged after the fix at ${new Date(request.appliedAtMs).toISOString()}, ${failing} WARN or ERROR` },
 			{ name: "healing_verified", passed: verdict === "verified", detail: `${verdict}: ${transition}` },
 			{ name: "kedb_update", passed: verdict !== "failed", detail: describeKedbUpdate(verdict, request, knownErrorId) },
 			{ name: "escalated_to_human", passed: verdict !== "inconclusive", detail: verdict === "inconclusive" ? "no telemetry after the fix; a human must check whether it worked" : "not needed" },
