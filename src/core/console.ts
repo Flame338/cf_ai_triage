@@ -1,4 +1,5 @@
 import type { Health } from "./chaos";
+import type { ChatEntry } from "./chat";
 import type { LogLine } from "./chaos";
 import type { FailureType, Kind } from "./seed";
 
@@ -41,7 +42,8 @@ export type ConsoleEvent =
 	| { type: "logs"; replace: boolean; lines: LogLine[] }
 	| { type: "killSwitch"; enabled: boolean }
 	| { type: "run"; runId: string }
-	| { type: "knownErrors" };
+	| { type: "knownErrors" }
+	| { type: "chat"; replace: boolean; messages: ChatEntry[] };
 
 export type ChaosResult = { ok: true; burst: number; lines: number; state: ConsoleState } | { ok: false; health: Health };
 

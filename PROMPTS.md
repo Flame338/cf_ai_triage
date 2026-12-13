@@ -463,3 +463,44 @@ Session `5cffd276-2e55-4026-83f2-005f52ed1010` · commit `f182b33`
 ```text
 Test in wrangler then reate a PR, check if CI is green then merge to main
 ```
+
+## 2026-12-13 13:58:57 +05:30
+
+Session `d0c775da-1261-4c1e-9e23-e7677512f6e4` · commit `b452280`
+
+```text
+
+
+<pasted_content id="d678">
+Goal: add attributed conversational RAG (`POST /api/chat`) to Triage inside the existing Functional Core, Imperative Shell architecture.
+
+* Boundary parsing (`src/core/boundaries.ts`) & routing (`src/index.ts`): Add `POST /api/chat` accepting `{ message }` (1–500 chars), decoded via a boundary parser.
+* Functional Core (`src/core/chat.ts`): Keep conversational query rewriting (`chatSearchQuery` bounded to `MAX_QUERY_LENGTH`, blending active `health.failureType` for short follow-ups), RAG prompt construction with explicit instruction–data delimiters (requesting ≤3 sentences citing retrieved `[id]`s, or abstaining if unsupported), and post-hoc citation verification (extracting `[id]` tokens, stripping any ID not in the retrieved set, normalizing whitespace, and returning `{ reply, citedIds, droppedIds }`) pure and unit-tested under `test/unit/chat.test.ts`. Reuse `ChatMessage` and `ModelRunner` from `src/core/diagnosis.ts`.
+* SQLite store (`src/store/schema.ts`, `src/store/chat.ts`, `src/store/audit.ts`): Add `chat_messages (id, role, content, cited_ids, created_at)` (not colliding with `DROPPED_TABLES`), a query for the newest 20 rows, atomic pair insertion + FIFO trim to 20 rows, and a `selectLatestRunOutcome` query over `remediations` + `verifications`.
+* Durable Object & I/O placement (`src/triage/durable-object.ts`, `src/index.ts`): Follow Rules of Durable Objects by keeping `env.AI.run` (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) outside DO storage locks: fetch context (`3` runbooks, `2` postmortems from LuxCore, current health, newest run outcome, newest 20 `chat_messages`) from the DO, invoke Workers AI via an injectable `ModelRunner` test double seam, and only on success atomically persist the `(user, assistant)` turn pair, trim to 20, and broadcast a `chat` `ConsoleEvent` over `/api/ws`. On model failure, leave `chat_messages` untouched and return HTTP 503 with a plain `{ error }` message.
+
+Done when: `test/unit/chat.test.ts` covers query rewriting, prompt building, and citation verification; `test/workers/chat.test.ts` (with a stubbed `ModelRunner` / `env.AI`) covers a grounded answer with persisted history and WebSocket broadcast, an invented `[id]` citation being stripped, and a Workers AI failure returning `503` without writing a partial turn; and `npm run check` passes.
+</pasted_content id="d678">
+
+```
+
+## 2026-12-13 14:05:57 +05:30
+
+Session `d0c775da-1261-4c1e-9e23-e7677512f6e4` · commit `b452280`
+
+```text
+Choices you raised:
+
+1. Good guardrail. Just note what it actually covers: it catches a reply that was only an invented citation, not prose with an invented citation stripped ("Restart Postgres [rb-fake]." still returns "Restart Postgres." with citedIds: []). That's actually fine here because some valid answers come from live health or the newest run rather than a runbook, so don't over-tighten it.
+2. Returning sources and messages in POST /api/chat: Keep this. It matches how POST /api/chaos/:type already returns state so the UI renders immediately without waiting for the WebSocket echo, and sources gives the console everything it needs to render clickable citation cards without extra fetches.
+3. Reset Demo leaving chat history in place: I'd change this. Keeping KEDB across Reset Demo is the whole point of the demo (showing the fast path on the next incident). Chat history is the opposite—it's conversational context from the previous incident, and you feed those 20 turns straight back into Llama on the next prompt. Leaving them around pollutes the next demo run with stale incident Q&A (context rot). Have Reset Demo clear chat_messages alongside chaos logs, or add DELETE /api/chat if you want a separate clear button.
+4. Updating src/core/ and src/store/ rows in AGENTS.md: Right call as it keeps the progressive-disclosure map accurate and in sync with the architecture check.
+```
+
+## 2026-12-13 14:07:02 +05:30
+
+Session `d0c775da-1261-4c1e-9e23-e7677512f6e4` · commit `b452280`
+
+```text
+Commit as M7
+```

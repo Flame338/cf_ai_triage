@@ -179,3 +179,30 @@ export function decodeStabilizationSeconds(value: unknown): ParseResult<number> 
 	}
 	return { ok: true, value: seconds };
 }
+
+const MAX_CHAT_MESSAGE_LENGTH = 500;
+
+/** The body of POST /api/chat. */
+export function decodeChatRequest(value: unknown): ParseResult<{ message: string }> {
+	const message = isRecord(value) && typeof value.message === "string" ? value.message.trim() : "";
+	if (message === "" || message.length > MAX_CHAT_MESSAGE_LENGTH) {
+		return { ok: false, error: `message must be a string of 1 to ${MAX_CHAT_MESSAGE_LENGTH} characters` };
+	}
+	return { ok: true, value: { message } };
+}
+
+/** A text-mode model reply: a non-empty string. */
+export function decodeModelText(raw: unknown): ParseResult<string> {
+	if (typeof raw !== "string" || raw.trim() === "") return { ok: false, error: "the model returned no text" };
+	return { ok: true, value: raw };
+}
+
+/** The cited_ids column: a JSON array of document ids; anything else reads as no citations. */
+export function decodeCitedIds(column: string): string[] {
+	try {
+		const parsed: unknown = JSON.parse(column);
+		return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+	} catch {
+		return [];
+	}
+}

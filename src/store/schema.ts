@@ -72,6 +72,13 @@ CREATE TABLE IF NOT EXISTS health (
 	started_at   INTEGER NOT NULL,
 	bursts       INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS chat_messages (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+	content    TEXT NOT NULL,
+	cited_ids  TEXT NOT NULL DEFAULT '[]',
+	created_at INTEGER NOT NULL
+);
 `;
 
 /** Columns added after a table first shipped; CREATE TABLE IF NOT EXISTS leaves existing tables alone. */

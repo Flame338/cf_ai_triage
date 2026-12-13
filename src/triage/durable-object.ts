@@ -4,12 +4,14 @@ import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, t
 import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type PostActionScenario } from "../core/chaos";
 import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
-import { summarizeTelemetry, type DiagnoseOutcome, type Telemetry } from "../core/diagnosis";
+import { summarizeTelemetry, type DiagnoseOutcome, type Evidence, type Telemetry } from "../core/diagnosis";
 import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, trimChaosLogs, writeDocument } from "../store/documents";
 import { SearchIndex } from "./search-index";
 import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
 import { migrate } from "../store/schema";
-import { selectGuardChecks, selectRecentRunIds } from "../store/audit";
+import { selectGuardChecks, selectLatestRunOutcome, selectRecentRunIds } from "../store/audit";
+import { deleteChatMessages, insertChatTurn, selectChatHistory } from "../store/chat";
+import { CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, type ChatContext, type ChatEntry, type VerifiedReply } from "../core/chat";
 import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, SearchHit } from "../core/console";
 import { buildSeed, type Document, type FailureType, type Kind } from "../core/seed";
 
@@ -112,12 +114,13 @@ export class MyDurableObject extends DurableObject<Env> {
 		return outcome.docs.length;
 	}
 
-	/** Deletes every chaos row, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
+	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
 	reset(): ConsoleState {
 		const sql = this.ctx.storage.sql;
 		this.ctx.storage.transactionSync(() => {
 			const now = Date.now();
 			deleteChaosLogs(sql);
+			deleteChatMessages(sql);
 			resolveOpenIncidents(sql, now);
 			writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: now });
 		});
@@ -125,6 +128,7 @@ export class MyDurableObject extends DurableObject<Env> {
 		const state = this.state();
 		this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
 		this.broadcast({ type: "logs", replace: true, lines: state.logs });
+		this.broadcast({ type: "chat", replace: true, messages: [] });
 		return state;
 	}
 
@@ -228,6 +232,33 @@ export class MyDurableObject extends DurableObject<Env> {
 		writeKillSwitch(this.ctx.storage.sql, on);
 		this.broadcast({ type: "killSwitch", enabled: on });
 		return on;
+	}
+
+	/**
+	 * Everything one chat answer is grounded on. The router calls the model between this and recordChat,
+	 * so no storage work waits on inference.
+	 */
+	chatContext(message: string): ChatContext {
+		const sql = this.ctx.storage.sql;
+		const health = readHealth(sql);
+		const query = chatSearchQuery(message, health);
+		const evidence = (kind: Kind, limit: number): Evidence[] =>
+			query === "" ? [] : this.index.search(query, limit, kind).map((hit) => ({ id: hit.id, kind: hit.kind, failureType: hit.failure_type, title: hit.title, snippet: hit.snippet }));
+		return {
+			health,
+			runbooks: evidence("runbook", CHAT_RUNBOOKS),
+			postmortems: evidence("postmortem", CHAT_POSTMORTEMS),
+			lastRun: selectLatestRunOutcome(sql),
+			history: selectChatHistory(sql, CHAT_HISTORY_ROWS),
+		};
+	}
+
+	/** Stores a question and its verified answer as one pair, keeps the newest rows, and pushes the pair to every console. */
+	recordChat(message: string, answer: VerifiedReply): ChatEntry[] {
+		const sql = this.ctx.storage.sql;
+		const messages = this.ctx.storage.transactionSync(() => insertChatTurn(sql, message, answer, Date.now(), CHAT_HISTORY_ROWS));
+		this.broadcast({ type: "chat", replace: false, messages });
+		return messages;
 	}
 
 	search(query: string, limit: number, kind: Kind | null): SearchHit[] {
