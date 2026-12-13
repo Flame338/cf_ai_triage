@@ -6,6 +6,7 @@
 	import AssistantMessage from "#lib/chat/AssistantMessage.svelte";
 	import ConfirmCard, { type Card } from "#lib/chat/ConfirmCard.svelte";
 	import ContextPanel from "#lib/chat/ContextPanel.svelte";
+	import DocumentDrawer from "#lib/components/DocumentDrawer.svelte";
 	import { fromEntries, groundingOf, messageText, type ChatMessage } from "#lib/chat/grounding.ts";
 
 	const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -141,6 +142,9 @@
 	});
 
 	const promptClass = "w-full p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none text-left font-body text-body-md text-on-surface transition-colors duration-state-change ease-out disabled:opacity-60";
+
+	/** The cited document open in the drawer, or null. */
+	let openDoc = $state<string | null>(null);
 </script>
 
 <svelte:head><title>Chat · Triage</title></svelte:head>
@@ -189,7 +193,7 @@
 						<p class="font-body text-body-md text-on-surface whitespace-pre-wrap">{messageText(message)}</p>
 					</div>
 				{:else}
-					<AssistantMessage {message} streaming={busy && index === chat.messages.length - 1} />
+					<AssistantMessage {message} streaming={busy && index === chat.messages.length - 1} onopen={(id) => (openDoc = id)} />
 				{/if}
 			{/each}
 			{#if chat.status === "submitted" || (chat.status === "streaming" && last?.role === "user")}
@@ -245,3 +249,5 @@
 		</form>
 	</section>
 </div>
+
+<DocumentDrawer id={openDoc} onclose={() => (openDoc = null)} />

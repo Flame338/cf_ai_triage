@@ -19,6 +19,7 @@ const CHAOS_PREFIX = "/api/chaos/";
 const REMEDIATIONS = "/api/remediations";
 const POSTMORTEMS = "/api/postmortems/";
 const DOCUMENTS = "/api/documents/";
+const WORKFLOW_UNAVAILABLE = "remediation runs need a deployed Workflow, and this deployment has none; Worker previews cannot create one, so run them on production or under npm run dev";
 const APPROVAL_SUFFIX = "/approval";
 
 /** The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream. */
@@ -77,7 +78,14 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner, stream
 		if (method !== "POST") return methodNotAllowed("GET, POST");
 		const params = await readOptionalJson(request, decodeRemediationParams);
 		if (!params.ok) return json({ error: params.error }, 400);
-		const instance = await env.REMEDIATION_WORKFLOW.create({ params: params.value });
+		let instance: Awaited<ReturnType<Env["REMEDIATION_WORKFLOW"]["create"]>>;
+		try {
+			instance = await env.REMEDIATION_WORKFLOW.create({ params: params.value });
+		} catch (error) {
+			// Worker previews bind only to a Workflow that already exists and never create one, so there this always fails.
+			console.error(JSON.stringify({ event: "workflow_create_failed", error: error instanceof Error ? error.message : String(error) }));
+			return json({ error: WORKFLOW_UNAVAILABLE }, 503);
+		}
 		return json({ id: instance.id, params: params.value, status: await instance.status() }, 202);
 	}
 	if (pathname.startsWith(DOCUMENTS)) {
