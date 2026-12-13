@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { holdChatCommand, isConfirm, parseChatCommand, sentReply, waitingRunOf, type ChatCommand, type HeldCommand, type WaitingRun } from "../../src/core/command";
+import { projectRun, type GuardCheck, type ProposalView } from "../../src/core/console";
+
+const SCOPE: GuardCheck = { phase: "decide", name: "scope", passed: false, detail: "rollback_last_deploy affects the whole service.", createdAtMs: 1 };
+
+const WAITING: WaitingRun[] = [
+	{ id: "a1b2c3d4-run", actionId: "rollback_last_deploy", failedChecks: [SCOPE] },
+	{ id: "f00d-0001", actionId: "terminate_idle_transactions", failedChecks: [] },
+	{ id: "f00d-0002", actionId: "terminate_idle_transactions", failedChecks: [] },
+];
+
+/** What chat does with a message, with no command held: parse, then match against the waiting runs. */
+function handle(message: string): ChatCommand | HeldCommand {
+	const command = parseChatCommand(message);
+	return command.kind === "command" ? holdChatCommand(command, WAITING) : command;
+}
+
+/** Whether a message would hold anything that a later "confirm" could send. */
+function holds(message: string): boolean {
+	const result = handle(message);
+	return "pending" in result && result.pending !== null;
+}
+
+describe("chat approval commands", () => {
+	it("does nothing for approval said in other words", () => {
+		expect(parseChatCommand("yes approve it")).toEqual({ kind: "none" });
+		expect(parseChatCommand("please approve a1b2")).toEqual({ kind: "none" });
+		expect(holds("yes approve it")).toBe(false);
+	});
+
+	it("does nothing for approve or reject without a run id", () => {
+		expect(parseChatCommand("approve")).toMatchObject({ kind: "malformed" });
+		expect(parseChatCommand("Reject")).toMatchObject({ kind: "malformed" });
+		expect(holds("approve")).toBe(false);
+	});
+
+	it("does nothing when the message says more than the command", () => {
+		expect(parseChatCommand("approve a1b2 now")).toMatchObject({ kind: "malformed" });
+		expect(parseChatCommand("approve it")).toEqual({ kind: "command", approved: true, prefix: "it" });
+		expect(holds("approve it")).toBe(false);
+	});
+
+	it("does nothing for an id no waiting run has", () => {
+		const held = handle("approve zzz");
+		expect(held).toMatchObject({ pending: null, reply: expect.stringContaining("Nothing was held or sent") });
+	});
+
+	it("does nothing when the prefix matches more than one waiting run", () => {
+		expect(handle("approve f00d")).toMatchObject({ pending: null, reply: expect.stringContaining("f00d-0001, f00d-0002") });
+	});
+
+	it("holds a unique match, case-insensitively, and echoes the run, the action and the failed checks", () => {
+		const held = handle("APPROVE A1B2");
+		expect(held).toMatchObject({ pending: { runId: "a1b2c3d4-run", approved: true } });
+		const reply = "reply" in held ? held.reply : "";
+		expect(reply).toContain("a1b2c3d4-run");
+		expect(reply).toContain("rollback_last_deploy");
+		expect(reply).toContain(`scope: ${SCOPE.detail}`);
+		expect(reply).toContain('"confirm"');
+	});
+
+	it("holds a rejection too", () => {
+		expect(handle("reject f00d-0002")).toMatchObject({ pending: { runId: "f00d-0002", approved: false } });
+	});
+
+	it("sends only on the exact word confirm", () => {
+		expect(isConfirm("confirm")).toBe(true);
+		for (const other of ["Confirm", "confirm it", "yes", "ok confirm"]) expect(isConfirm(other)).toBe(false);
+	});
+
+	it("says a sent approval is still re-checked before it applies", () => {
+		expect(sentReply({ runId: "a1b2c3d4-run", approved: true })).toContain("re-checks live health");
+	});
+});
+
+describe("waiting runs", () => {
+	const proposal: ProposalView = { source: "kedb", knownErrorId: "ke-1", actionId: "rollback_last_deploy", overlap: { jaccard: 1, containment: 1 } };
+	const kedb: GuardCheck = { phase: "kedb", name: "source", passed: true, detail: "kedb", createdAtMs: 0 };
+	const passed: GuardCheck = { phase: "decide", name: "reversible", passed: true, detail: "reversible", createdAtMs: 1 };
+
+	it("offers a run paused for a human, with only the checks that failed", () => {
+		const run = projectRun("r-1", "waiting", [kedb, passed, SCOPE], proposal, 30);
+		expect(waitingRunOf(run)).toEqual({ id: "r-1", actionId: "rollback_last_deploy", failedChecks: [SCOPE] });
+	});
+
+	it("offers no run that has already been answered or has ended", () => {
+		const answered: GuardCheck = { phase: "approval", name: "human_approval", passed: true, detail: "oncall", createdAtMs: 2 };
+		expect(waitingRunOf(projectRun("r-2", "running", [kedb, passed, SCOPE, answered], proposal, 30))).toBeNull();
+		expect(waitingRunOf(projectRun("r-3", "complete", [kedb, passed, SCOPE], proposal, 30))).toBeNull();
+	});
+});

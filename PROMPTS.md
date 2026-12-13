@@ -608,3 +608,25 @@ Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `a33155b`
 ```text
 yes, fix it and open a PR. Merge it automatically and let's end this session
 ```
+
+## 2026-12-13 13:00:50 +00:00
+
+Session `a5202498-e22d-59d8-bf37-ab9101fcee2c` · commit `3c6207f`
+
+```text
+The goal is to let chat approve or reject a waiting run, never by accident.
+
+* A pure parser in src/core accepts only whole-message commands: "approve <run id prefix>" or "reject <run id prefix>", case-insensitive. The model never decides this
+* A match returns a confirmation that echoes the run, the action and the policy's failed checks; nothing is sent until the next message is exactly "confirm"
+* Sending goes through the same code as POST /api/remediations/:id/approval, so the apply-time re-check still runs
+
+Done when: unit tests show "yes approve it", "approve" with no id and an unknown id all do nothing, and a workers test approves a paused run through chat and the run applies.
+```
+
+## 2026-12-13 13:06:47 +00:00
+
+Session `a5202498-e22d-59d8-bf37-ab9101fcee2c` · commit `d9550b3`
+
+```text
+Create a pr, look for a green CI then merge to main
+```
