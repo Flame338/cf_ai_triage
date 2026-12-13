@@ -1,3 +1,4 @@
+import { ACTION_IDS, isActionId, type ActionId } from "./actions";
 import { HEALTH_STATUSES, type HealthStatus } from "./chaos";
 import { FAILURE_TYPES, KINDS, type FailureType, type Kind } from "./seed";
 
@@ -70,4 +71,46 @@ export function parseAiJson<T>(raw: unknown, decode: (value: unknown) => ParseRe
 		}
 	}
 	return decode(parsed);
+}
+
+/** Strings from the model are cut to this length so workflow step results stay small. */
+export const MAX_DIAGNOSIS_FIELD = 600;
+
+export interface Diagnosis {
+	actionId: ActionId;
+	/** The model's own estimate, from 0 to 1. */
+	confidence: number;
+	summary: string;
+	rootCause: string;
+	rationale: string;
+}
+
+const DIAGNOSIS_TEXT_FIELDS = ["summary", "rootCause", "rationale"] as const;
+
+/** Validates a parsed llama-diagnose reply: known actionId, confidence from 0 to 1, non-empty text fields. */
+export function decodeDiagnosis(value: unknown): ParseResult<Diagnosis> {
+	if (!isRecord(value)) {
+		return { ok: false, error: "expected a JSON object" };
+	}
+	if (!isActionId(value.actionId)) {
+		return { ok: false, error: `actionId ${JSON.stringify(value.actionId)} is not one of ${ACTION_IDS.join(", ")}` };
+	}
+	const confidence = value.confidence;
+	if (typeof confidence !== "number" || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+		return { ok: false, error: `confidence must be a number from 0 to 1, got ${JSON.stringify(confidence)}` };
+	}
+	const text: Record<(typeof DIAGNOSIS_TEXT_FIELDS)[number], string> = { summary: "", rootCause: "", rationale: "" };
+	for (const field of DIAGNOSIS_TEXT_FIELDS) {
+		const raw = value[field];
+		if (typeof raw !== "string" || raw.trim() === "") {
+			return { ok: false, error: `${field} must be a non-empty string` };
+		}
+		text[field] = raw.trim().slice(0, MAX_DIAGNOSIS_FIELD);
+	}
+	return { ok: true, value: { actionId: value.actionId, confidence, ...text } };
+}
+
+/** Workers AI text models wrap their output as { response }; JSON mode may hand back an object there instead of a string. */
+export function aiResponseField(output: unknown): unknown {
+	return isRecord(output) ? output.response : undefined;
 }

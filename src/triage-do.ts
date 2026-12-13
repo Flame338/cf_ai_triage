@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { buildBurst, MAX_CHAOS_ROWS, type Health } from "./chaos";
 import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
+import { summarizeTelemetry, type Telemetry } from "./remediation";
 import {
 	countDocumentsByKind,
 	deleteChaosLogs,
@@ -52,6 +53,8 @@ export type ConsoleEvent =
 export type ChaosResult = { ok: true; burst: number; lines: number; state: ConsoleState } | { ok: false; health: Health };
 
 const SNAPSHOT_LOG_LINES = 60;
+/** One burst is 30 lines, so this covers the current incident with room to spare. */
+const TELEMETRY_LOG_LINES = 60;
 
 export class MyDurableObject extends DurableObject<Env> {
 	private index!: LuxIndex;
@@ -165,6 +168,12 @@ export class MyDurableObject extends DurableObject<Env> {
 			byKind: countDocumentsByKind(sql),
 			logs: selectRecentChaosLogs(sql, SNAPSHOT_LOG_LINES),
 		};
+	}
+
+	/** Health plus a summary of the newest chaos log lines, for the remediation workflow. */
+	collectTelemetry(): Telemetry {
+		const sql = this.ctx.storage.sql;
+		return summarizeTelemetry(readHealth(sql), selectRecentChaosLogs(sql, TELEMETRY_LOG_LINES));
 	}
 
 	search(query: string, limit: number, kind: Kind | null): SearchHit[] {

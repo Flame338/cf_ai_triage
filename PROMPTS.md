@@ -284,3 +284,40 @@ Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `c313098`
 ```text
 open a PR to main
 ```
+
+## 2026-12-13 04:02:08 +00:00
+
+Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `468ab45`
+
+```text
+yes, watch it, then merge if CI is green
+```
+
+## 2026-12-13 04:04:36 +00:00
+
+Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `d51091b`
+
+```text
+check the production deploy finished
+```
+
+## 2026-12-13 04:07:43 +00:00
+
+Session `d8f73ece-4ddd-4ab5-b6b2-33cdd7fcfab3` · commit `a951300`
+
+```text
+Goal M5.
+
+Workflow steps 1 to 3: collect, search, diagnose
+• Build: RemediationWorkflow with collect-telemetry and luxcore-search as calls into the Durable Object, and llama-diagnose using JSON mode with your schema. Validate the result yourself: known actionId, confidence between 0 and 1, non-empty fields. Retry once with the error; if it still fails, propose no action and ask a human.
+• Learn: each step.do result is saved, so a crash resumes at the last finished step; keep step results small and serializable.
+• Done when: unit tests feed bad model output (unknown action, broken JSON) and get the safe fallback.
+```
+
+## 2026-12-13 04:15:45 +00:00
+
+Session `d8f73ece-4ddd-4ab5-b6b2-33cdd7fcfab3` · commit `e48b080`
+
+```text
+open a PR to main
+```

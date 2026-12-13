@@ -27,6 +27,13 @@
 			}
 		]
 	},
+	"workflows": [
+		{
+			"name": "cf-ai-triage-remediation",
+			"binding": "REMEDIATION_WORKFLOW",
+			"class_name": "RemediationWorkflow"
+		}
+	],
 	// Workers AI has no local emulator, so this always calls your Cloudflare account.
 	"ai": {
 		"binding": "AI",
@@ -47,6 +54,13 @@
 				}
 			]
 		},
+		"workflows": [
+			{
+				"name": "cf-ai-triage-remediation-preview",
+				"binding": "REMEDIATION_WORKFLOW",
+				"class_name": "RemediationWorkflow"
+			}
+		],
 		"ai": {
 			"binding": "AI"
 		}
