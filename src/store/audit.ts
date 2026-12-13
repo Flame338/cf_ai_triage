@@ -1,6 +1,6 @@
-import { isVerdict } from "../core/boundaries";
+import { decodeProposalView, isVerdict } from "../core/boundaries";
 import type { RunOutcome } from "../core/chat";
-import type { GuardCheck } from "../core/console";
+import type { GuardCheck, ProposalView } from "../core/console";
 
 export function writeGuardChecks(sql: SqlStorage, runId: string, phase: string, incidentId: string | null, checks: { name: string; passed: boolean; detail: string }[], nowMs: number): void {
 	for (const c of checks) {
@@ -27,6 +27,25 @@ export function selectGuardChecks(sql: SqlStorage, runId: string): GuardCheck[] 
 		)
 		.toArray()
 		.map((row) => ({ phase: row.phase, name: row.check_name, passed: row.passed === 1, detail: row.detail ?? "", createdAtMs: row.created_at }));
+}
+
+/** Stores why a run proposed its action. One row per run, so a retried decide step overwrites it. */
+export function writeRunProposal(sql: SqlStorage, runId: string, proposal: ProposalView, nowMs: number): void {
+	sql.exec("INSERT OR REPLACE INTO run_proposals (run_id, proposal, created_at) VALUES (?, ?, ?)", runId, JSON.stringify(proposal), nowMs);
+}
+
+/** Null when the run has not reached the decide step, or when the stored row no longer decodes. */
+export function selectRunProposal(sql: SqlStorage, runId: string): ProposalView | null {
+	const rows = sql.exec<{ proposal: string }>("SELECT proposal FROM run_proposals WHERE run_id = ?", runId).toArray();
+	if (rows.length === 0) return null;
+	try {
+		const decoded = decodeProposalView(JSON.parse(rows[0].proposal));
+		if (decoded.ok) return decoded.value;
+		console.error(JSON.stringify({ event: "invalid_run_proposal", runId, error: decoded.error }));
+	} catch (error) {
+		console.error(JSON.stringify({ event: "invalid_run_proposal", runId, error: error instanceof Error ? error.message : String(error) }));
+	}
+	return null;
 }
 
 /** Runs that wrote any audit row, newest activity first. */

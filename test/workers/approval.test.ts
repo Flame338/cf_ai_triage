@@ -1,5 +1,6 @@
 import { SELF, env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { ProposalView } from "../../src/core/console";
 import type { ActionId } from "../../src/core/actions";
 import type { RemediationResult } from "../../src/index";
 import { DISRUPTION_BUDGET } from "../../src/core/policy";
@@ -22,6 +23,11 @@ function proposal(actionId: ActionId): DiagnoseOutcome {
 		diagnosis: { actionId, confidence: 0.99, summary: "Users see errors.", rootCause: "A test fault.", rationale: "Scripted for the test." },
 		attempts: 1,
 	};
+}
+
+/** What a scripted model proposal looks like to the console, for calling decideApproval directly. */
+function viewOf(actionId: ActionId): ProposalView {
+	return { source: "llama", query: "", evidence: [], outcome: { status: "proposed", actionId, summary: "Users see errors.", rootCause: "A test fault.", rationale: "Scripted for the test.", confidence: 0.99, attempts: 1 } };
 }
 
 type Answer = { approved: boolean; by: string } | "timeout" | "none";
@@ -154,7 +160,7 @@ describe("apply step guards", () => {
 	it("re-checks live health at apply time and skips when the incident is gone", async () => {
 		expect((await post("/api/chaos/db_pool_exhaustion")).status).toBe(200);
 		const stub = triage();
-		expect((await stub.decideApproval("toctou-1", "terminate_idle_transactions", "proposed")).verdict).toBe("require_approval");
+		expect((await stub.decideApproval("toctou-1", viewOf("terminate_idle_transactions"))).verdict).toBe("require_approval");
 		expect((await post("/api/reset")).status).toBe(200);
 
 		const result = await stub.applyRemediation("toctou-1", "terminate_idle_transactions", { kind: "human", by: "oncall" });
@@ -166,7 +172,7 @@ describe("apply step guards", () => {
 	it("skips an auto decision once the kill switch is turned on before apply", async () => {
 		expect((await post("/api/chaos/upstream_502_cascade")).status).toBe(200);
 		const stub = triage();
-		expect((await stub.decideApproval("toctou-2", "cap_retries", "proposed")).verdict).toBe("auto");
+		expect((await stub.decideApproval("toctou-2", viewOf("cap_retries"))).verdict).toBe("auto");
 		await stub.setKillSwitch(true);
 		expect(await stub.applyRemediation("toctou-2", "cap_retries", { kind: "policy" })).toMatchObject({ status: "skipped" });
 		expect((await stub.state()).health.status).toBe("DEGRADED");
@@ -187,13 +193,13 @@ describe("apply step guards", () => {
 		for (let i = 0; i < DISRUPTION_BUDGET; i++) {
 			expect(await stub.applyRemediation(`budget-${i}`, "cap_retries", { kind: "policy" })).toMatchObject({ status: "applied" });
 		}
-		const decision = await stub.decideApproval("budget-over", "enable_circuit_breaker", "proposed");
+		const decision = await stub.decideApproval("budget-over", viewOf("enable_circuit_breaker"));
 		expect(decision.verdict).toBe("deny");
 		expect(decision.reason).toContain("budget is spent");
 
 		// A new incident gets a fresh budget.
 		expect((await post("/api/reset")).status).toBe(200);
 		expect((await post("/api/chaos/upstream_502_cascade")).status).toBe(200);
-		expect((await stub.decideApproval("budget-new", "enable_circuit_breaker", "proposed")).verdict).toBe("auto");
+		expect((await stub.decideApproval("budget-new", viewOf("enable_circuit_breaker"))).verdict).toBe("auto");
 	});
 });
