@@ -706,9 +706,18 @@
 				renderRuns();
 			}
 
+			const stageState = (run, stage) => run?.stages?.find((s) => s.stage === stage)?.state ?? null;
+
 			async function refreshRun(id) {
 				try {
-					upsertRun(await call('GET', `/api/remediations/${encodeURIComponent(id)}`));
+					const next = await call('GET', `/api/remediations/${encodeURIComponent(id)}`);
+					const prev = ui.runs.get(id);
+					upsertRun(next);
+					const finished = Boolean(prev && isLive(prev) && !isLive(next));
+					const settledMutation =
+						!wsOpen &&
+						(stageState(prev, 'apply') !== stageState(next, 'apply') || stageState(prev, 'verify') !== stageState(next, 'verify'));
+					if (finished || settledMutation) syncGlobalState();
 				} catch (error) {
 					// The instance may be gone from the Workflows binding; keep what we had.
 				}
@@ -909,6 +918,7 @@
 				await act(`Deleting ${id}`, async () => {
 					await call('DELETE', `/api/postmortems/${encodeURIComponent(id)}`);
 					await runSearch();
+					if (!wsOpen) await syncGlobalState();
 					return `Deleted ${id}.`;
 				});
 			}
@@ -1017,50 +1027,96 @@
 			});
 			el('stats-box').addEventListener('toggle', () => el('stats-box').open && loadStats());
 
-			// A live run's status changes without an event (it completes after its last write), so poll the selected one.
+			// A live run's status changes without an event (it completes after its last write), so poll any active run.
 			let tick = 0;
 			setInterval(() => {
-				const run = ui.runs.get(ui.selected);
-				if (!run || !isLive(run)) return;
-				renderStages(run);
-				if (++tick % 2 === 0) refreshRun(run.id);
+				const selected = ui.runs.get(ui.selected);
+				const active = selected && isLive(selected) ? selected : [...ui.runs.values()].find(isLive);
+				if (!active) return;
+				if (selected && isLive(selected)) renderStages(selected);
+				if (++tick % 2 === 0) refreshRun(active.id);
 			}, 1000);
 
 			// ---------- socket ----------
 
-			let retryMs = 500;
+			let retryMs = 1000;
 			let connectedOnce = false;
+			let hadSocketClose = false;
+			let ws = null;
+			let wsOpen = false;
+			let reconnectTimer = null;
+			let syncing = null;
 
 			function setConn(state, text) {
 				el('conn').dataset.state = state;
 				el('conn').textContent = text;
 			}
 
+			function syncGlobalState() {
+				if (syncing) return syncing;
+				syncing = Promise.all([call('GET', '/api/state'), loadKnownErrors()])
+					.then(([state]) => {
+						renderState(state);
+						if (el('stats-box').open) return loadStats();
+					})
+					.catch(() => {
+						// Keep current state; the next event or reconnect will reconcile.
+					})
+					.finally(() => {
+						syncing = null;
+					});
+				return syncing;
+			}
+
 			async function loadAll() {
 				const [state] = await Promise.all([call('GET', '/api/state'), loadRuns(), loadKnownErrors()]);
 				renderState(state);
+				if (el('stats-box').open) await loadStats();
+			}
+
+			function scheduleReconnect() {
+				if (reconnectTimer !== null) return;
+				const delay = retryMs;
+				retryMs = Math.min(retryMs * 2, 15000);
+				setConn('closed', `reconnecting in ${Math.round(delay / 1000)}s`);
+				reconnectTimer = setTimeout(() => {
+					reconnectTimer = null;
+					connect();
+				}, delay);
 			}
 
 			function connect() {
+				if (reconnectTimer !== null) {
+					clearTimeout(reconnectTimer);
+					reconnectTimer = null;
+				}
+				if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
 				const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
 				const socket = new WebSocket(`${proto}//${location.host}/api/ws`);
+				ws = socket;
+				wsOpen = false;
+				setConn('connecting', 'connecting');
 				let keepalive = null;
 				socket.addEventListener('open', () => {
+					if (ws !== socket) return;
+					wsOpen = true;
 					setConn('open', 'live');
-					retryMs = 500;
+					retryMs = 1000;
 					// Events sent while the socket was down are gone, so read everything again.
-					if (connectedOnce) loadAll().catch((error) => say(`Refresh failed: ${error.message}`, true));
+					if (connectedOnce || hadSocketClose) loadAll().catch((error) => say(`Refresh failed: ${error.message}`, true));
 					connectedOnce = true;
+					hadSocketClose = false;
 					keepalive = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send('ping'), 30000);
 				});
 				socket.addEventListener('message', (event) => {
-					if (event.data === 'pong') return;
+					if (ws !== socket || event.data === 'pong') return;
 					const msg = JSON.parse(event.data);
 					if (msg.type === 'snapshot') renderState(msg.state);
 					else if (msg.type === 'health') {
 						ui.byKind = msg.byKind;
 						renderHealth(msg.health, msg.docCount);
 						renderKindFacets();
+						if (el('stats-box').open) loadStats();
 					}
 					else if (msg.type === 'killSwitch') renderKillSwitch(msg.enabled);
 					else if (msg.type === 'run') refreshRun(msg.runId);
@@ -1076,11 +1132,24 @@
 				});
 				socket.addEventListener('close', () => {
 					clearInterval(keepalive);
-					setConn('closed', `reconnecting in ${Math.round(retryMs / 1000)}s`);
-					setTimeout(connect, retryMs);
-					retryMs = Math.min(retryMs * 2, 15000);
+					if (ws !== socket) return;
+					ws = null;
+					wsOpen = false;
+					hadSocketClose = true;
+					scheduleReconnect();
 				});
 			}
+
+			function recoverConnection() {
+				if (wsOpen) return;
+				retryMs = 1000;
+				connect();
+				loadAll().catch(() => {});
+			}
+			window.addEventListener('online', recoverConnection);
+			document.addEventListener('visibilitychange', () => {
+				if (!document.hidden) recoverConnection();
+			});
 
 			loadAll().catch((error) => say(`State unavailable: ${error.message}`, true));
 			connect();
