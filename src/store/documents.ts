@@ -18,6 +18,20 @@ export function deleteDocument(sql: SqlStorage, id: string): boolean {
 	return sql.exec("DELETE FROM documents WHERE id = ?", id).rowsWritten > 0;
 }
 
+/** One document with its full body, or null when no row has that id. */
+export function selectDocument(sql: SqlStorage, id: string): Document | null {
+	const rows = sql
+		.exec<{ id: string; kind: string; failure_type: string | null; title: string; body: string; created_at: number }>(
+			"SELECT id, kind, failure_type, title, body, created_at FROM documents WHERE id = ?",
+			id,
+		)
+		.toArray();
+	if (rows.length === 0) return null;
+	const [row] = rows;
+	if (!isKind(row.kind)) throw new Error(`Unexpected document kind in SQLite row ${row.id}: ${row.kind}`);
+	return { id: row.id, kind: row.kind, failureType: isFailureType(row.failure_type) ? row.failure_type : null, title: row.title, body: row.body, createdAtMs: row.created_at };
+}
+
 export function countDocumentsByKind(sql: SqlStorage): Record<Kind, number> {
 	const byKind: Record<Kind, number> = { runbook: 0, postmortem: 0, log: 0 };
 	for (const row of sql.exec<{ kind: string; n: number }>("SELECT kind, COUNT(*) AS n FROM documents GROUP BY kind")) {

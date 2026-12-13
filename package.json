@@ -6,6 +6,8 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "start": "wrangler dev",
+    "build:web": "npm --prefix web run build",
+    "dev:web": "npm --prefix web run dev",
     "cf-typegen": "wrangler types",
     "build:luxcore": "bash scripts/build-luxcore.sh",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
@@ -14,7 +16,8 @@
     "test:unit": "vitest run --project unit",
     "check": "node scripts/check.mjs",
     "repomap": "node scripts/repomap.mjs",
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "git config core.hooksPath .githooks",
+    "postinstall": "npm --prefix web ci"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",
@@ -22,5 +25,9 @@
     "typescript": "^5.5.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
+  },
+  "dependencies": {
+    "agents": "^0.36.0",
+    "ai": "^7.1.5"
   }
 }

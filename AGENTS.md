@@ -6,11 +6,13 @@ Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCor
 
 | Command | Purpose |
 |---------|---------|
-| `npm run check` | The single gate: typecheck, architecture fitness, unit tests on Node, then workers tests on `workerd`. Quiet on pass. Run before every commit. |
+| `npm run check` | The single gate: typecheck, architecture fitness, `svelte-check` and a build of `web/`, unit tests on Node, then workers tests on `workerd`. Quiet on pass. Run before every commit. |
 | `npm run test:unit` | Pure-core tests on Node, under a second. Use while editing `src/core/`. |
 | `npm run repomap` | Overview of every module and its exports in 60 lines or fewer. `npm run repomap -- <path>` prints full signatures for one folder or file. |
 | `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` after changing bindings in `wrangler.jsonc`. |
-| `npm run dev` | Local Wrangler dev server. |
+| `npm run dev` | Local Wrangler dev server; builds the console first. |
+| `npm run dev:web` | Vite dev server for `web/` with hot reload, proxying `/api` to `npm run dev` on 8787. |
+| `npm run build:web` | Build the console into `web/build` (Wrangler runs this before `dev` and `deploy`). |
 | `npm run deploy` | Deploy by hand. Workers Builds deploys each push to `main`; `.github/workflows/ci.yml` runs `npm run check` on every PR and push. |
 
 ## Domain index
@@ -24,8 +26,9 @@ Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run 
 | `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, and chat history. | `src/core/` |
 | `src/remediation/` | `RemediationWorkflow` and its SQLite shells: the approval guard and the Known Error Database (KEDB). | `src/core/`, `src/store/` |
 | `src/triage/` | `MyDurableObject` (RPC surface, hibernatable WebSockets) and the LuxCore `SearchIndex` it rebuilds from SQLite. | everything above |
-| `src/index.ts` | HTTP router and the Worker's export surface. | `src/core/`, `src/triage/`, `src/remediation/` |
-| `public/index.html` | Single-screen console. | |
+| `src/http/` | Handlers the router shares: run lookups, approvals, chat commands and the `POST /api/chat/stream` AI SDK UI message stream. | `src/core/`, `src/triage/`, `src/remediation/` |
+| `src/index.ts` | HTTP router and the Worker's export surface. | `src/core/`, `src/http/`, `src/triage/`, `src/remediation/` |
+| `web/` | SvelteKit single-page console (Svelte 5, Tailwind v4, `@ai-sdk/svelte`), built to `web/build` and served by the Worker as static assets. Routes `/`, `/kedb`, `/search`, `/chat` share the shell in `web/src/routes/+layout.svelte` and the live store in `web/src/lib/live.svelte.ts`. Own `package.json`; imports use `#lib/…` with file extensions. | `src/core/` |
 | `test/unit/` | Node tests of `src/core/` only. | |
 | `test/workers/` | `workerd` tests of the Durable Object, the Workflow and HTTP routes. | |
 
@@ -44,6 +47,7 @@ Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run 
 - Layer direction as above. Only `src/triage/` and `src/remediation/` import `cloudflare:*`. `src/core/` never names `SqlStorage`, storage, workflow or `Env` handles.
 - `src/` is Workers-only: no `node:` imports, no `as` casts except `as const` (parse in `src/core/boundaries.ts`), and LuxCore's generated files stay behind `src/luxcore/`.
 - `test/unit/` imports only `vitest` and `src/core/`.
+- `web/` imports nothing from `src/` outside `src/core/`.
 - No dead exports, and no table that nothing queries. Retire a table through `DROPPED_TABLES` in `src/store/schema.ts`.
 - Workflow step names are unique string literals.
 - `wrangler.jsonc` previews declare the same bindings and vars as the top level, under their own workflow name.

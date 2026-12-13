@@ -5,7 +5,7 @@ import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type Pos
 import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
 import { summarizeTelemetry, type Evidence, type Telemetry } from "../core/diagnosis";
-import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, trimChaosLogs, writeDocument, selectNewestLearnedPostmortem } from "../store/documents";
+import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, trimChaosLogs, writeDocument, selectNewestLearnedPostmortem, selectDocument } from "../store/documents";
 import { SearchIndex } from "./search-index";
 import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch, readNewestIncidentFailureType } from "../store/state";
 import { migrate } from "../store/schema";
@@ -196,6 +196,11 @@ export class MyDurableObject extends DurableObject<Env> {
 	 * Deletes one generated postmortem from SQLite and the index. Only pm-learned-* documents can go;
 	 * the seed corpus stays. Reset Demo keeps generated postmortems, so this is the way to remove one.
 	 */
+	/** A runbook, postmortem or log line with its full body, for the console's document view. */
+	document(id: string): Document | null {
+		return selectDocument(this.ctx.storage.sql, id);
+	}
+
 	forgetPostmortem(id: string): "deleted" | "not_found" | "not_generated" {
 		if (!id.startsWith(LEARNED_POSTMORTEM_PREFIX)) return "not_generated";
 		if (!deleteDocument(this.ctx.storage.sql, id)) return "not_found";

@@ -20,7 +20,7 @@ Everything outside the simulated failure is real: the Workflow, the Durable Obje
 |---|---|---|
 | LLM | Llama 3.3 70B on Workers AI, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, called in JSON mode with a schema that restricts `actionId` to the action catalog | `src/core/diagnosis.ts`, `AI` binding in `wrangler.jsonc` |
 | Workflow and coordination | `RemediationWorkflow` on Cloudflare Workflows runs the loop as named steps, with `step.waitForEvent` for human approval and `step.sleep` for the stabilization window. A single Durable Object holds all state and answers over RPC. | `src/remediation/workflow.ts`, `src/triage/durable-object.ts` |
-| User input | A browser console over HTTP plus a hibernatable WebSocket for live updates. Its Chat tab answers questions with retrieval over `POST /api/chat`, citing documents and live state, and can approve or reject a waiting run behind a confirm step. Voice is not built. | `public/index.html`, `src/index.ts` |
+| User input | A SvelteKit console (Incident, KEDB, Search and Chat routes) over HTTP plus a hibernatable WebSocket for live updates. Its Chat route streams answers through the AI SDK from `POST /api/chat/stream`, citing documents and live state, and can approve or reject a waiting run behind a confirm step. Voice is not built. | `web/`, `src/index.ts`, `src/http/` |
 | Memory and state | SQLite inside the Durable Object holds documents, incidents, guard checks, remediations, known errors, verifications and health. Workflows stores each step result, so a crashed instance replays finished steps and resumes at the first unfinished one. | `src/store/schema.ts` |
 
 ## The loop
@@ -41,7 +41,7 @@ Everything outside the simulated failure is real: the Workflow, the Durable Obje
 
 ```mermaid
 flowchart LR
-    Browser["Browser console<br/>public/index.html"]
+    Browser["SvelteKit console<br/>web/"]
     Router["Worker router<br/>src/index.ts"]
     DO["MyDurableObject<br/>SQLite, source of truth<br/>LuxCore WASM index<br/>hibernatable WebSockets"]
     WF["RemediationWorkflow<br/>named, replayable steps"]

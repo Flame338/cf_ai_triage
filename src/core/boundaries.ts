@@ -199,6 +199,18 @@ export function decodeChatRequest(value: unknown): ParseResult<{ message: string
 	return { ok: true, value: { message, approver } };
 }
 
+/**
+ * The body of POST /api/chat/stream: what the AI SDK chat transport sends ({ id, messages, trigger }) plus an optional approver.
+ * Only the text of the last user message counts; the conversation itself lives in the Durable Object.
+ */
+export function decodeChatStreamRequest(value: unknown): ParseResult<{ message: string; approver: string | null }> {
+	if (!isRecord(value) || !Array.isArray(value.messages)) return { ok: false, error: "messages must be an array of UI messages" };
+	const last = value.messages.findLast((m): boolean => isRecord(m) && m.role === "user");
+	const parts: unknown[] = isRecord(last) && Array.isArray(last.parts) ? last.parts : [];
+	const message = parts.map((part) => (isRecord(part) && part.type === "text" && typeof part.text === "string" ? part.text : "")).join("");
+	return decodeChatRequest({ message, approver: value.approver ?? undefined });
+}
+
 /** A text-mode model reply: a non-empty string. */
 export function decodeModelText(raw: unknown): ParseResult<string> {
 	if (typeof raw !== "string" || raw.trim() === "") return { ok: false, error: "the model returned no text" };

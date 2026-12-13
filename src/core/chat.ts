@@ -3,7 +3,9 @@ import type { Health, Verdict } from "./chaos";
 import type { PendingCommand } from "./command";
 import type { ChatMessage, Evidence, ModelRunner } from "./diagnosis";
 
-const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+export const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+export const CHAT_MAX_TOKENS = 256;
+export const CHAT_TEMPERATURE = 0.2;
 
 /** Rows kept in chat_messages; each turn adds a user and an assistant row. */
 export const CHAT_HISTORY_ROWS = 20;
@@ -80,6 +82,11 @@ export function withNewestLearned(postmortems: Evidence[], newest: Evidence | nu
 	return [...postmortems.slice(0, slots - 1), newest];
 }
 
+/** The retrieved documents a verified reply cites. */
+export function citedSources(context: ChatContext, citedIds: readonly string[]): Evidence[] {
+	return [...context.runbooks, ...context.postmortems].filter((doc) => citedIds.includes(doc.id));
+}
+
 /** The ids a reply may cite: every retrieved document, and the live state. */
 export function citableIds(context: ChatContext): string[] {
 	return [...context.runbooks, ...context.postmortems].map((doc) => doc.id).concat(STATE_ID);
@@ -143,5 +150,5 @@ export function verifyCitations(text: string, citable: readonly string[]): Verif
 
 /** Workers AI runner for chat: plain text out, low temperature, short replies. */
 export function workersAiChatRunner(ai: Ai): ModelRunner {
-	return async (messages) => aiResponseField(await ai.run(CHAT_MODEL, { messages, max_tokens: 256, temperature: 0.2 }));
+	return async (messages) => aiResponseField(await ai.run(CHAT_MODEL, { messages, max_tokens: CHAT_MAX_TOKENS, temperature: CHAT_TEMPERATURE }));
 }

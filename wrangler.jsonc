@@ -15,9 +15,15 @@
 			"tag": "v1"
 		}
 	],
+	// The SvelteKit console (web/), built as a single-page app. The Worker answers /api/* before assets are tried,
+	// and any other unknown path gets index.html so client-side routes like /kedb survive a reload.
+	"build": {
+		"command": "npm run build:web"
+	},
 	"assets": {
-		// The path to the directory containing the `index.html` file to be served at `/`
-		"directory": "./public"
+		"directory": "./web/build",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api/*"]
 	},
 	"durable_objects": {
 		"bindings": [
