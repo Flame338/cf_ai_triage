@@ -900,3 +900,19 @@ Session `8b627b3a-52d0-4091-ae5a-b41eac51450f` · commit `c035a4d`
 ```text
 Turn on Auto-fix
 ```
+
+## 2026-12-14 00:09:12 +05:30
+
+Session `8b627b3a-52d0-4091-ae5a-b41eac51450f` · commit `35b23b3`
+
+```text
+check the preview deployment once it builds. I see an issue already where clicking on evidence in chat moves you to search instead of how it works in KEDB
+```
+
+## 2026-12-14 00:09:46 +05:30
+
+Session `8b627b3a-52d0-4091-ae5a-b41eac51450f` · commit `35b23b3`
+
+```text
+use wrangler so you can test locally, no?
+```

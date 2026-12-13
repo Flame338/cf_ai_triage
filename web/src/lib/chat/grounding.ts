@@ -83,6 +83,3 @@ export function highlight(snippet: string): Highlighted[] {
 		.filter((part) => part.text !== "");
 }
 
-export function searchHref(id: string): string {
-	return `/search?doc=${encodeURIComponent(id)}`;
-}

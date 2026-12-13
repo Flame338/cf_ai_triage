@@ -1,14 +1,13 @@
 <script lang="ts">
 	import Highlight from "./Highlight.svelte";
-	import { groundingOf, messageText, searchHref, splitCitations, STATE_ID, type ChatMessage } from "./grounding.ts";
+	import { groundingOf, messageText, splitCitations, STATE_ID, type ChatMessage } from "./grounding.ts";
 
-	let { message, streaming = false }: { message: ChatMessage; streaming?: boolean } = $props();
+	/** `onopen` shows a cited document in place, in the same drawer KEDB uses. */
+	let { message, streaming = false, onopen }: { message: ChatMessage; streaming?: boolean; onopen: (id: string) => void } = $props();
 
 	const grounding = $derived(groundingOf(message));
 	const text = $derived(messageText(message));
 	const pieces = $derived(grounding ? splitCitations(grounding.reply, grounding.citedIds) : [{ kind: "text" as const, text }]);
-	const kindOf = $derived(new Map((grounding?.sources ?? []).map((source) => [source.id, source.kind])));
-	const linked = (id: string) => kindOf.get(id) === "runbook" || kindOf.get(id) === "postmortem";
 	const dropped = $derived(grounding?.droppedIds ?? []);
 	const icons = { runbook: "menu_book", postmortem: "history_edu", log: "article" } as const;
 	const chip = "inline-flex items-center px-gutter-xs py-0.5 rounded-sm border border-outline-variant bg-surface-container-low font-mono text-mono-sm align-baseline";
@@ -17,10 +16,8 @@
 {#snippet cite(id: string)}
 	{#if id === STATE_ID}
 		<span class="{chip} text-on-surface-variant">live state</span>
-	{:else if linked(id)}
-		<a href={searchHref(id)} class="{chip} text-on-surface underline underline-offset-4 hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none transition-colors duration-state-change ease-out">{id}</a>
 	{:else}
-		<span class="{chip} text-on-surface">{id}</span>
+		<button type="button" onclick={() => onopen(id)} aria-haspopup="dialog" title="Open {id}" class="{chip} text-on-surface underline underline-offset-4 hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none transition-colors duration-state-change ease-out">{id}</button>
 	{/if}
 {/snippet}
 
