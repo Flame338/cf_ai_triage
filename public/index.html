@@ -541,7 +541,7 @@
 					<button type="submit" class="primary">Search</button>
 				</form>
 				<div class="facets row" id="kind-facets"></div>
-				<p id="search-summary" class="muted"></p>
+				<p id="search-summary" class="muted" aria-live="polite"></p>
 				<ol id="hits"></ol>
 				<details id="stats-box">
 					<summary>Index stats</summary>
@@ -579,6 +579,8 @@
 				knownErrors: [],
 				kedbFilter: 'all',
 				kind: null,
+				// Bumped by each search; a response for an older one is dropped.
+				searchSeq: 0,
 				busy: false,
 			};
 
@@ -884,15 +886,24 @@
 			}
 
 			async function runSearch() {
+				const seq = ++ui.searchSeq;
 				const q = el('q').value.trim();
-				if (!q) return;
+				const list = el('hits');
+				list.replaceChildren();
+				if (!q) {
+					list.removeAttribute('aria-busy');
+					el('search-summary').textContent = 'Type a query to search runbooks, postmortems and logs.';
+					el('q').focus();
+					return;
+				}
 				const params = new URLSearchParams({ q, limit: '20' });
 				if (ui.kind) params.set('kind', ui.kind);
+				list.setAttribute('aria-busy', 'true');
+				el('search-summary').textContent = `Searching for “${q}”${ui.kind ? ` in ${ui.kind}` : ''}…`;
 				try {
 					const data = await call('GET', `/api/search?${params}`);
+					if (seq !== ui.searchSeq) return;
 					el('search-summary').textContent = `${data.count} result${data.count === 1 ? '' : 's'} for “${data.query}”${data.kind ? ` in ${data.kind}` : ''}`;
-					const list = el('hits');
-					list.replaceChildren();
 					for (const hit of data.results) {
 						const head = make(
 							'div',
@@ -911,7 +922,9 @@
 						list.append(make('li', { className: 'card' }, head, make('p', { className: 'snippet' }, ...highlight(hit.snippet))));
 					}
 				} catch (error) {
-					el('search-summary').textContent = error.message;
+					if (seq === ui.searchSeq) el('search-summary').textContent = error.message;
+				} finally {
+					if (seq === ui.searchSeq) list.removeAttribute('aria-busy');
 				}
 			}
 
