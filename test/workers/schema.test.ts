@@ -26,4 +26,15 @@ describe("schema migration", () => {
 			expect(selectGuardChecks(sql, "run-new").map((c) => c.detail)).toEqual(["after"]);
 		});
 	});
+
+	it("stops counting a KEDB miss stored before the fix as a failed check", async () => {
+		const stub = env.MY_DURABLE_OBJECT.getByName("schema-kedb-miss");
+		await runInDurableObject(stub, (_instance, state) => {
+			const sql = state.storage.sql;
+			writeGuardChecks(sql, "run-old", "kedb", null, [{ name: "source", passed: false, detail: "llama" }], 1);
+			writeGuardChecks(sql, "run-old", "decide", null, [{ name: "kill_switch", passed: false, detail: "on" }], 1);
+			state.storage.transactionSync(() => migrate(sql, 2));
+			expect(selectGuardChecks(sql, "run-old").map((c) => `${c.phase}/${c.passed}`)).toEqual(["kedb/true", "decide/false"]);
+		});
+	});
 });

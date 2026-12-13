@@ -104,6 +104,8 @@ export function migrate(sql: SqlStorage, nowMs: number): void {
 	for (const table of DROPPED_TABLES) sql.exec(`DROP TABLE IF EXISTS ${table}`);
 	// One row per check per phase of a run, so a retried step overwrites its rows instead of adding more.
 	sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS guard_checks_by_run ON guard_checks (run_id, phase, check_name)");
+	// A KEDB miss used to be stored as a failed check; it is the normal way into the slow path.
+	sql.exec("UPDATE guard_checks SET passed = 1 WHERE phase = 'kedb' AND passed = 0");
 	sql.exec("INSERT OR IGNORE INTO controls (id, kill_switch) VALUES (1, 0)");
 	sql.exec("INSERT OR IGNORE INTO health (id, status, failure_type, started_at) VALUES (1, 'HEALTHY', NULL, ?)", nowMs);
 }

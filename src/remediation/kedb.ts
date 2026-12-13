@@ -19,7 +19,10 @@ export type KedbLookup =
 	| { hit: true; knownErrorId: string; actionId: ActionId; overlap: Overlap }
 	| { hit: false; reason: string; best: { id: string; overlap: Overlap } | null };
 
-/** Matches the incident's templates against the active entries and records the result under the run's "kedb" phase. */
+/**
+ * Matches the incident's templates against the active entries and records the result under the run's "kedb" phase.
+ * A miss is the normal way into the slow path, not a failed check, so both rows pass; the detail says which path.
+ */
 export function lookupNow(sql: SqlStorage, runId: string, templates: readonly string[], nowMs: number): KedbLookup {
 	const match = matchTemplates(templates, selectKnownErrors(sql, true));
 	const lookup: KedbLookup = match.hit
@@ -32,13 +35,13 @@ export function lookupNow(sql: SqlStorage, runId: string, templates: readonly st
 		"kedb",
 		ensureOpenIncident(sql, readHealth(sql)),
 		[
-			{ name: "source", passed: lookup.hit, detail: lookup.hit ? "kedb" : "llama" },
+			{ name: "source", passed: true, detail: lookup.hit ? "kedb" : "llama" },
 			{
 				name: "kedb_match",
-				passed: lookup.hit,
+				passed: true,
 				detail: lookup.hit
 					? `${scores(lookup.knownErrorId, lookup.overlap)}; proposes ${lookup.actionId}`
-					: `${lookup.reason}${lookup.best === null ? "" : ` (best ${scores(lookup.best.id, lookup.best.overlap)})`}; falling back to search and diagnosis`,
+					: `miss: ${lookup.reason}${lookup.best === null ? "" : ` (best ${scores(lookup.best.id, lookup.best.overlap)})`}; falling back to search and diagnosis`,
 			},
 		],
 		nowMs,

@@ -33,7 +33,7 @@ A match needs Jaccard ≥ 0.4 and containment ≥ 0.6 (`MATCH_THRESHOLD`), and a
 
 ## Fast path and slow path
 
-A hit on an active entry proposes the entry's action and skips search and diagnosis. A miss or a tie falls through to the slow path. Both record the `kedb` phase in `guard_checks`: `source` is `kedb` or `llama`, and `kedb_match` holds the scores. Both then pass the same `decide-approval`, `await-approval` and `apply-remediation` gates, so the kill switch and the risk checks still hold on a hit.
+A hit on an active entry proposes the entry's action and skips search and diagnosis. A miss or a tie falls through to the slow path. Both record the `kedb` phase in `guard_checks`: `source` is `kedb` or `llama`, and `kedb_match` holds the scores. Both rows pass either way: a miss is the normal way into the slow path, not a failed check. Both then pass the same `decide-approval`, `await-approval` and `apply-remediation` gates, so the kill switch and the risk checks still hold on a hit.
 
 ## Verification
 

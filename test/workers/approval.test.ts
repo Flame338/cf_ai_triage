@@ -74,8 +74,9 @@ describe("approval policy in RemediationWorkflow", () => {
 		const checks = await guardChecks("auto-1");
 		expect(checks.filter((c) => c.phase === "decide").map((c) => c.name)).toEqual(["outcome_proposed", "failure_type_match", "disruption_budget", "reversible", "scope", "kill_switch"]);
 		expect(checks.filter((c) => c.phase === "apply").map((c) => c.name)).toContain("permission");
-		// The KEDB was empty, so the lookup missed; every policy, apply and verify check passed.
-		expect(checks.filter((c) => c.phase !== "kedb").every((c) => c.passed && c.detail.length > 0)).toBe(true);
+		// The KEDB was empty, so the lookup missed; a miss is not a failed check, so every row passed.
+		expect(checks.every((c) => c.passed && c.detail.length > 0)).toBe(true);
+		expect(checks).toContainEqual(expect.objectContaining({ phase: "kedb", name: "kedb_match", passed: true, detail: expect.stringMatching(/^miss: /) }));
 	});
 
 	it("waits for a human before an irreversible action and applies once approved", async () => {
