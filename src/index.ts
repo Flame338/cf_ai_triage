@@ -1,4 +1,4 @@
-import { buildChatPrompt, retrievedIds, verifyCitations, workersAiChatRunner } from "./core/chat";
+import { buildChatPrompt, citableIds, verifyCitations, workersAiChatRunner } from "./core/chat";
 import type { ModelRunner } from "./core/diagnosis";
 import { decodeApprovalAnswer, decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
 import { projectRun, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
@@ -139,7 +139,7 @@ async function chat(env: Env, run: ModelRunner, message: string): Promise<Respon
 		console.error(JSON.stringify({ event: "chat_model_failed", error: text.error }));
 		return json({ error: "the assistant is unavailable; try again shortly" }, 503);
 	}
-	const answer = verifyCitations(text.value, retrievedIds(context));
+	const answer = verifyCitations(text.value, citableIds(context));
 	const messages = await stub.recordChat(message, answer);
 	const sources = [...context.runbooks, ...context.postmortems].filter((doc) => answer.citedIds.includes(doc.id));
 	return json({ ...answer, sources, messages });

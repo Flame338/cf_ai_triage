@@ -111,6 +111,9 @@ describe("POST /api/chat", () => {
 		};
 		expect(await stateBlock()).toContain("latest remediation: run-earlier applied terminate_idle_transactions, verdict pending");
 
+		const cited = (await (await ask(fakeModel(() => "Not yet; the verdict is pending [state]."), { message: "Did the fix work?" })).json()) as ChatResponse;
+		expect(cited).toMatchObject({ reply: "Not yet; the verdict is pending [state].", citedIds: ["state"], droppedIds: [], sources: [] });
+
 		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
 		expect((await SELF.fetch(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
 		expect(await stateBlock()).toBe("health: DEGRADED (upstream_502_cascade)\nlatest remediation: none");
