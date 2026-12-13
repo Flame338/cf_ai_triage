@@ -843,7 +843,7 @@
 					if (!compact) row('Evidence', ...(proposal.evidence.length === 0 ? ['none retrieved'] : proposal.evidence.map(idChip)));
 				} else {
 					const o = proposal.outcome;
-					row('No diagnosis', `${o.reason} (after ${o.attempts} ${o.attempts === 1 ? 'attempt' : 'attempts'})`);
+					row('No diagnosis', o.attempts === 0 ? o.reason : `${o.reason} (after ${o.attempts} ${o.attempts === 1 ? 'attempt' : 'attempts'})`);
 					if (o.errors.length > 0) row('Errors', make('ul', {}, ...o.errors.map((e) => make('li', { textContent: e }))));
 					if (!compact) row('Evidence', ...(proposal.evidence.length === 0 ? ['none retrieved'] : proposal.evidence.map(idChip)));
 				}
