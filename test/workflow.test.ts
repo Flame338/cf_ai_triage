@@ -6,8 +6,8 @@ import { FAILURE_TYPES } from "../src/seed";
 
 const BASE = "https://triage.test";
 
-function post(path: string): Promise<Response> {
-	return SELF.fetch(`${BASE}${path}`, { method: "POST" });
+function post(path: string, body?: unknown): Promise<Response> {
+	return SELF.fetch(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
 /** Runs one instance to completion with llama-diagnose failing every attempt, so no Workers AI call is made. */
@@ -15,6 +15,7 @@ async function runWithoutModel(id: string): Promise<{ output: RemediationResult;
 	await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, id);
 	await instance.modify(async (m) => {
 		await m.disableRetryDelays();
+		await m.disableSleeps();
 		await m.mockStepError({ name: "llama-diagnose" }, new Error("Workers AI unavailable"));
 	});
 	await env.REMEDIATION_WORKFLOW.create({ id, params: {} });
@@ -26,6 +27,7 @@ async function runWithoutModel(id: string): Promise<{ output: RemediationResult;
 describe("RemediationWorkflow steps 1 to 3", () => {
 	beforeEach(async () => {
 		expect((await post("/api/reset")).status).toBe(200);
+		expect((await SELF.fetch(`${BASE}/api/known-errors`, { method: "DELETE" })).status).toBe(200);
 	});
 
 	it("stops after collect-telemetry when the system is healthy", async () => {
@@ -42,12 +44,15 @@ describe("RemediationWorkflow steps 1 to 3", () => {
 		expect(telemetry.samples.length).toBeGreaterThan(0);
 
 		if (output.status !== "diagnosed") throw new Error(`expected a diagnosis, got ${output.status}`);
-		expect(output.query.length).toBeGreaterThan(0);
-		expect(output.evidence.length).toBeGreaterThan(0);
-		const top = await env.MY_DURABLE_OBJECT.getByName("triage").search(output.query, 1, "runbook");
+		const { proposal } = output;
+		if (proposal.source !== "llama") throw new Error(`expected the slow path, got ${proposal.source}`);
+		expect(proposal.query.length).toBeGreaterThan(0);
+		expect(proposal.evidence.length).toBeGreaterThan(0);
+		const top = await env.MY_DURABLE_OBJECT.getByName("triage").search(proposal.query, 1, "runbook");
 		expect(top[0].failure_type).toBe(failureType);
-		expect(output.evidence[0]).toBe(top[0].id);
-		expect(output.outcome).toMatchObject({ status: "needs_human", actionId: null });
+		expect(proposal.evidence[0]).toBe(top[0].id);
+		expect(proposal.outcome).toMatchObject({ status: "needs_human", actionId: null });
+		expect(output.verification).toBeNull();
 	});
 
 	it("starts an instance over HTTP and reports its status", async () => {
@@ -55,6 +60,7 @@ describe("RemediationWorkflow steps 1 to 3", () => {
 		expect(res.status).toBe(202);
 		const { id } = (await res.json()) as { id: string };
 		expect(typeof id).toBe("string");
+		expect((await post("/api/remediations", { scenario: "explodes" })).status).toBe(400);
 
 		const status = await SELF.fetch(`${BASE}/api/remediations/${id}`);
 		expect(status.status).toBe(200);

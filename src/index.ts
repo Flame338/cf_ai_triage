@@ -1,4 +1,4 @@
-import { decodeApprovalAnswer, decodeKillSwitch, isFailureType, parseSearchQuery, type ParseResult } from "./boundaries";
+import { decodeApprovalAnswer, decodeKillSwitch, decodeRemediationParams, isFailureType, parseSearchQuery, type ParseResult } from "./boundaries";
 import { MyDurableObject, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type SearchHit } from "./triage-do";
 
 import { APPROVAL_EVENT, RemediationWorkflow, type RemediationResult } from "./workflow";
@@ -40,8 +40,15 @@ export default {
 		}
 		if (pathname === REMEDIATIONS) {
 			if (method !== "POST") return methodNotAllowed("POST");
-			const instance = await env.REMEDIATION_WORKFLOW.create({ params: {} });
-			return json({ id: instance.id, status: await instance.status() }, 202);
+			const params = request.body === null ? decodeRemediationParams(undefined) : await readJson(request, decodeRemediationParams);
+			if (!params.ok) return json({ error: params.error }, 400);
+			const instance = await env.REMEDIATION_WORKFLOW.create({ params: params.value });
+			return json({ id: instance.id, params: params.value, status: await instance.status() }, 202);
+		}
+		if (pathname === "/api/known-errors") {
+			if (method === "GET") return json({ knownErrors: await triage(env).knownErrors() });
+			if (method !== "DELETE") return methodNotAllowed("GET, DELETE");
+			return json({ deleted: await triage(env).forgetKnownErrors() });
 		}
 		if (pathname === "/api/kill-switch") {
 			if (method === "GET") return json({ enabled: await triage(env).killSwitch() });

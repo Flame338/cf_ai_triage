@@ -339,3 +339,20 @@ The workflow enforces the decision:
 • Every check is written to guard_checks.
 • A kill switch forces require_approval for everything.
 ```
+
+## 2026-12-13 06:06:27 +00:00
+
+Session `82387d1d-27a6-53cb-a325-a78a17651bc0` · commit `f7951e9`
+
+```text
+/poteto-mode Goal M8: Close the remediation loop with a Known Error Database (KEDB), template-set matching, and post-action verification (4R CBR / MAPE-K).
+
+Log template extraction & issue fingerprinting: Add a pure log-template normalizer that strips timestamps, numeric values/units, IPs, pod suffixes, and rotating service prefixes from WARN/ERROR lines into canonical <*> templates. Compute the deduplicated template set across all WARN/ERROR lines of the open incident (not the 12-line telemetry.samples cap, which amplifies coupon-collector dropout to 32–56%).
+Template-set matching (replace exact whole-set hashing): Explain and eliminate the ~7–8% per-burst signature drift caused by coupon-collector template dropout in buildBurst (BURST_SIZE = 30, EARLY_LINES = 6, HEALTHY_LINE_PERCENT = 10) colliding with hash avalanche. Store each KEDB entry's canonical template set in SQLite (known_errors + known_error_templates) and match incoming bursts by Jaccard similarity and containment against a configured threshold, requiring a unique top match.
+Fast path / slow path before diagnosis: Add a kedb-lookup workflow step after collect-telemetry. On a high-similarity match against an active KEDB entry, take the fast path (skip luxcore-search and llama-diagnose, record source: "kedb" and the overlap score in guard_checks); on a miss or tie, fall through to the existing slow path. Both paths must converge into the same decide-approval, await-approval, and apply-remediation policy gates.
+Closed-loop post-action verification: After apply-remediation succeeds, emit post-action telemetry (healthy lines when the fix works, continued failure lines when a failure-verification scenario is triggered), wait a configurable stabilization window (step.sleep), and run a verify-healing step reading only logs past the appliedAtMs event-time watermark (created_at > appliedAtMs). Return a three-valued verdict (verified | failed | inconclusive) recorded in guard_checks:
+verified: transition HEALING -> HEALTHY, resolve the open incident, and idempotently retain/update the KEDB entry (keyed by runId so step retries don't double-count verified_count).
+failed: transition HEALING -> DEGRADED (keeping the incident open), do not retain the action, and if the proposal came from the KEDB fast path, increment failed_count and demote the entry so future runs fall back to the slow path.
+inconclusive (no post-fix telemetry): keep the incident open and escalate to a human without mutating the KEDB.
+Done when: Property tests over 100 consecutive PCG32 bursts per FailureType confirm 100% same-failure KEDB recall and 0% cross-failure false matches; workflow tests cover fast-path hit, slow-path learn-on-verify, failed verification (demotes KEDB entry, never marks HEALTHY), inconclusive verification, kill-switch/policy enforcement on fast-path hits, and step-retry idempotency; npm run check passes.
+```

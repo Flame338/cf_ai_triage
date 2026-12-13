@@ -1,6 +1,7 @@
 import { ACTION_IDS, isActionId, type ActionId } from "./actions";
-import { HEALTH_STATUSES, type HealthStatus } from "./chaos";
+import { HEALTH_STATUSES, POST_ACTION_SCENARIOS, VERDICTS, type HealthStatus, type PostActionScenario, type Verdict } from "./chaos";
 import { FAILURE_TYPES, KINDS, type FailureType, type Kind } from "./seed";
+import { KNOWN_ERROR_STATUSES, type KnownErrorStatus } from "./templates";
 
 export const MAX_QUERY_LENGTH = 256;
 export const DEFAULT_LIMIT = 5;
@@ -24,6 +25,14 @@ export function isFailureType(value: unknown): value is FailureType {
 
 export function isHealthStatus(value: unknown): value is HealthStatus {
 	return typeof value === "string" && HEALTH_STATUSES.some((s) => s === value);
+}
+
+export function isVerdict(value: unknown): value is Verdict {
+	return typeof value === "string" && VERDICTS.some((v) => v === value);
+}
+
+export function isKnownErrorStatus(value: unknown): value is KnownErrorStatus {
+	return typeof value === "string" && KNOWN_ERROR_STATUSES.some((s) => s === value);
 }
 
 export function parseSearchQuery(params: URLSearchParams): ParseResult<SearchQuery> {
@@ -142,4 +151,31 @@ export function decodeKillSwitch(value: unknown): ParseResult<{ enabled: boolean
 		return { ok: false, error: "expected { \"enabled\": true | false }" };
 	}
 	return { ok: true, value: { enabled: value.enabled } };
+}
+
+export interface RemediationParams {
+	/** What the simulated system does after the fix; see buildPostActionLines. */
+	scenario: PostActionScenario;
+}
+
+/** Workflow params, from POST /api/remediations or a direct create. A missing scenario means the fix heals. */
+export function decodeRemediationParams(value: unknown): ParseResult<RemediationParams> {
+	if (value === undefined || value === null) return { ok: true, value: { scenario: "heals" } };
+	if (!isRecord(value)) return { ok: false, error: "expected a JSON object" };
+	if (value.scenario === undefined) return { ok: true, value: { scenario: "heals" } };
+	const scenario = POST_ACTION_SCENARIOS.find((s) => s === value.scenario);
+	if (scenario === undefined) return { ok: false, error: `scenario must be one of ${POST_ACTION_SCENARIOS.join(", ")}` };
+	return { ok: true, value: { scenario } };
+}
+
+export const DEFAULT_STABILIZATION_SECONDS = 30;
+export const MAX_STABILIZATION_SECONDS = 3_600;
+
+/** The VERIFY_STABILIZATION_SECONDS var: whole seconds from 0 to an hour. */
+export function decodeStabilizationSeconds(value: unknown): ParseResult<number> {
+	const seconds = typeof value === "string" && value.trim() !== "" ? Number(value) : typeof value === "number" ? value : Number.NaN;
+	if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_STABILIZATION_SECONDS) {
+		return { ok: false, error: `VERIFY_STABILIZATION_SECONDS must be a whole number of seconds from 0 to ${MAX_STABILIZATION_SECONDS}, got ${JSON.stringify(value)}` };
+	}
+	return { ok: true, value: seconds };
 }

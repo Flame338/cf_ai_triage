@@ -1,5 +1,6 @@
 import { isFailureType, isHealthStatus, isKind } from "./boundaries";
-import { CHAOS_ID_PREFIX, HEALTH_STATUSES, type Health } from "./chaos";
+import { burstIdPrefix, CHAOS_ID_PREFIX, HEALTH_STATUSES, VERDICTS, type Health } from "./chaos";
+import { KNOWN_ERROR_STATUSES } from "./templates";
 import { KINDS, type Document, type FailureType, type Kind } from "./seed";
 
 export const SCHEMA = `
@@ -49,6 +50,30 @@ CREATE INDEX IF NOT EXISTS remediations_by_incident ON remediations (incident_id
 CREATE TABLE IF NOT EXISTS controls (
 	id          INTEGER PRIMARY KEY CHECK (id = 1),
 	kill_switch INTEGER NOT NULL DEFAULT 0 CHECK (kill_switch IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS known_errors (
+	id             TEXT PRIMARY KEY,
+	failure_type   TEXT,
+	action_id      TEXT NOT NULL,
+	status         TEXT NOT NULL CHECK (status IN (${KNOWN_ERROR_STATUSES.map((s) => `'${s}'`).join(", ")})),
+	verified_count INTEGER NOT NULL DEFAULT 0,
+	failed_count   INTEGER NOT NULL DEFAULT 0,
+	created_at     INTEGER NOT NULL,
+	updated_at     INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS known_error_templates (
+	known_error_id TEXT NOT NULL REFERENCES known_errors (id),
+	template       TEXT NOT NULL,
+	PRIMARY KEY (known_error_id, template)
+);
+CREATE TABLE IF NOT EXISTS verifications (
+	run_id         TEXT PRIMARY KEY,
+	incident_id    TEXT REFERENCES incidents (id),
+	verdict        TEXT NOT NULL CHECK (verdict IN (${VERDICTS.map((v) => `'${v}'`).join(", ")})),
+	known_error_id TEXT,
+	lines          INTEGER NOT NULL,
+	failing        INTEGER NOT NULL,
+	created_at     INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS health (
 	id           INTEGER PRIMARY KEY CHECK (id = 1),
@@ -151,12 +176,17 @@ export function writeHealth(sql: SqlStorage, health: Health): void {
 	sql.exec("UPDATE health SET status = ?, failure_type = ?, started_at = ? WHERE id = 1", health.status, health.failureType, health.startedAtMs);
 }
 
+/** The number of the newest burst; the open incident, if any, is that burst's, because chaos only fires while HEALTHY. */
+export function readBurstNumber(sql: SqlStorage): number {
+	return sql.exec<{ bursts: number }>("SELECT bursts FROM health WHERE id = 1").one().bursts;
+}
+
 /** Increments and returns the burst counter, which survives Reset so every press gets new values. */
 export function nextBurstNumber(sql: SqlStorage): number {
 	return sql.exec<{ bursts: number }>("UPDATE health SET bursts = bursts + 1 WHERE id = 1 RETURNING bursts").one().bursts;
 }
 
-const CHAOS_GLOB = `${CHAOS_ID_PREFIX}*`;
+export const CHAOS_GLOB = `${CHAOS_ID_PREFIX}*`;
 
 /** Deletes all but the newest `keep` chaos rows and returns the ids it deleted. */
 export function trimChaosLogs(sql: SqlStorage, keep: number): string[] {
@@ -191,13 +221,22 @@ export function selectRecentChaosLogs(sql: SqlStorage, limit: number): LogLine[]
 			limit,
 		)
 		.toArray()
-		.map((row) => ({
-			id: row.id,
-			failureType: isFailureType(row.failure_type) ? row.failure_type : null,
-			title: row.title,
-			body: row.body,
-			createdAtMs: row.created_at,
-		}));
+		.map(toLogLine);
+}
+
+export function toLogLine(row: { id: string; failure_type: string | null; title: string; body: string; created_at: number }): LogLine {
+	return { id: row.id, failureType: isFailureType(row.failure_type) ? row.failure_type : null, title: row.title, body: row.body, createdAtMs: row.created_at };
+}
+
+/** Every line of one burst, including the post-action lines written for it, oldest first. */
+export function selectBurstLogs(sql: SqlStorage, burst: number): LogLine[] {
+	return sql
+		.exec<{ id: string; failure_type: string | null; title: string; body: string; created_at: number }>(
+			"SELECT id, failure_type, title, body, created_at FROM documents WHERE id GLOB ? ORDER BY id",
+			`${burstIdPrefix(burst)}*`,
+		)
+		.toArray()
+		.map(toLogLine);
 }
 
 /**

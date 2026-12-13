@@ -10,16 +10,34 @@ export interface Health {
 	startedAtMs: number;
 }
 
+/** What verify-healing concludes from the lines logged after a fix. */
+export const VERDICTS = ["verified", "failed", "inconclusive"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+/**
+ * What the simulated system does after a fix, since no real system is being fixed:
+ * heals logs healthy lines, persists keeps logging the failure, silent logs nothing.
+ */
+export const POST_ACTION_SCENARIOS = ["heals", "persists", "silent"] as const;
+export type PostActionScenario = (typeof POST_ACTION_SCENARIOS)[number];
+
 export const CHAOS_ID_PREFIX = "chaos-";
 /** Chaos rows kept in SQLite; every one is re-indexed on each cold start or hibernation wake. */
 export const MAX_CHAOS_ROWS = 200;
 export const BURST_SIZE = 30;
 
 const BURST_SEQUENCE_BASE = 0xc4a05n;
+const POST_ACTION_SEQUENCE_BASE = 0x9057n;
+export const POST_ACTION_LINES = 6;
 const LINE_SPACING_MS = 3_000;
 /** The first lines of a burst lean toward warnings, as a real incident escalates. */
 const EARLY_LINES = 6;
 const HEALTHY_LINE_PERCENT = 10;
+
+/** The id prefix of every line of one burst, its post-action lines included. */
+export function burstIdPrefix(burst: number): string {
+	return `${CHAOS_ID_PREFIX}${String(burst).padStart(6, "0")}-`;
+}
 
 /**
  * One burst of log lines for a chaos press. The same failure type, burst number and clock give the
@@ -46,9 +64,45 @@ export function buildBurst(failureType: FailureType, burst: number, nowMs: numbe
 			lineFailure = failureType;
 		}
 		docs.push({
-			id: `${CHAOS_ID_PREFIX}${String(burst).padStart(6, "0")}-${String(i + 1).padStart(2, "0")}`,
+			id: `${burstIdPrefix(burst)}${String(i + 1).padStart(2, "0")}`,
 			kind: "log",
 			failureType: lineFailure,
+			title: `${service} ${level}`,
+			body: `${new Date(createdAtMs).toISOString()} ${level} ${message}`,
+			createdAtMs,
+		});
+	}
+	return docs;
+}
+
+/**
+ * The lines the system logs after a fix is applied. The same run and apply time give the same ids
+ * and lines, so writing them again on a step retry changes nothing. Their ids sort after the burst's
+ * own lines, which keeps them in the burst's id range.
+ *
+ * They are timed 1 ms apart just after `appliedAtMs`, never later: verify-healing counts every line
+ * past a run's watermark, so a line dated seconds ahead would count as evidence for the next run's fix.
+ */
+export function buildPostActionLines(failureType: FailureType, burst: number, runId: string, scenario: PostActionScenario, appliedAtMs: number): Document[] {
+	if (scenario === "silent") return [];
+	const rng = new Pcg32(BigInt(burst), POST_ACTION_SEQUENCE_BASE + BigInt(FAILURE_TYPES.indexOf(failureType)));
+	const f = FAILURES[failureType];
+	const docs: Document[] = [];
+	for (let i = 0; i < POST_ACTION_LINES; i++) {
+		const createdAtMs = appliedAtMs + i + 1;
+		let service: string, level: string, message: string;
+		if (scenario === "heals") {
+			[service, message] = rng.pick(HEALTHY_LINES)(rng);
+			level = "INFO";
+		} else {
+			service = rng.pick(f.services);
+			do [level, message] = rng.pick(f.logLines)(rng, service);
+			while (level === "INFO");
+		}
+		docs.push({
+			id: `${burstIdPrefix(burst)}post-${runId}-${String(i + 1).padStart(2, "0")}`,
+			kind: "log",
+			failureType: scenario === "heals" ? null : failureType,
 			title: `${service} ${level}`,
 			body: `${new Date(createdAtMs).toISOString()} ${level} ${message}`,
 			createdAtMs,
