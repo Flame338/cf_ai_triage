@@ -592,3 +592,11 @@ Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `62a9b21`
 ```text
 add the example exchange and citation rule, then open a PR
 ```
+
+## 2026-12-13 10:01:11 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `970fa4e`
+
+```text
+merge it and retest prod
+```
