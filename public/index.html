@@ -336,6 +336,19 @@
 				opacity: 0.45;
 				border-style: dashed;
 			}
+			.table-scroll {
+				overflow-x: auto;
+			}
+			.ke-id {
+				display: block;
+				max-width: 18ch;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
+			#kedb-rows details code {
+				overflow-wrap: anywhere;
+			}
 			table {
 				width: 100%;
 				border-collapse: collapse;
@@ -529,10 +542,12 @@
 					<div class="facets row" id="kedb-facets"></div>
 					<button id="clear-kedb" class="danger" style="margin-left: auto">Clear KEDB<small>Deletes every known error; the next incident takes the slow path</small></button>
 				</div>
+				<div class="table-scroll">
 				<table>
 					<thead><tr><th>Known error</th><th>Failure</th><th>Action</th><th>Status</th><th class="num">Verified</th><th class="num">Failed</th><th>Templates</th></tr></thead>
 					<tbody id="kedb-rows"></tbody>
 				</table>
+				</div>
 			</section>
 
 			<section role="tabpanel" id="panel-search" aria-labelledby="tab-search" hidden>
@@ -847,7 +862,7 @@
 						make(
 							'tr',
 							{},
-							make('td', {}, make('code', { textContent: k.id }), make('small', { className: 'sub', textContent: `updated ${time(k.updatedAtMs)}` })),
+							make('td', {}, make('code', { className: 'ke-id', textContent: k.id, title: k.id }), make('small', { className: 'sub', textContent: `updated ${time(k.updatedAtMs)}` })),
 							make('td', { textContent: k.failureType ?? '–' }),
 							make('td', {}, make('code', { textContent: k.actionId })),
 							make('td', { className: k.status === 'active' ? 'pass' : 'fail', textContent: k.status }),
