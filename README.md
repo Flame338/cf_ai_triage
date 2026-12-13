@@ -20,7 +20,7 @@ Everything outside the simulated failure is real: the Workflow, the Durable Obje
 |---|---|---|
 | LLM | Llama 3.3 70B on Workers AI, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, called in JSON mode with a schema that restricts `actionId` to the action catalog | `src/core/diagnosis.ts`, `AI` binding in `wrangler.jsonc` |
 | Workflow and coordination | `RemediationWorkflow` on Cloudflare Workflows runs the loop as named steps, with `step.waitForEvent` for human approval and `step.sleep` for the stabilization window. A single Durable Object holds all state and answers over RPC. | `src/remediation/workflow.ts`, `src/triage/durable-object.ts` |
-| User input | A browser console over HTTP plus a hibernatable WebSocket for live updates. Chat and voice are not built. See [Not built yet](#not-built-yet). | `public/index.html`, `src/index.ts` |
+| User input | A browser console over HTTP plus a hibernatable WebSocket for live updates. Its Chat tab answers questions with retrieval over `POST /api/chat`, citing documents and live state, and can approve or reject a waiting run behind a confirm step. Voice is not built. | `public/index.html`, `src/index.ts` |
 | Memory and state | SQLite inside the Durable Object holds documents, incidents, guard checks, remediations, known errors, verifications and health. Workflows stores each step result, so a crashed instance replays finished steps and resumes at the first unfinished one. | `src/store/schema.ts` |
 
 ## The loop
@@ -71,9 +71,9 @@ All application state is written through the Durable Object. The Workflow keeps 
 
 ## Not built yet
 
-- **Chat and voice input.** The assignment asks for chat or voice. The console is buttons, tables and a keyword search box. Neither a chat box nor speech input exists in this repo.
+- **Voice input.** Chat is typed only.
 - **No authentication.** Every route is open to anyone who can reach the Worker, including the chaos routes, the kill switch, and the approval route that applies a fix. The approval payload only checks that `by` is a string of 1 to 64 characters, so the audit trail records an unverified name. An answer sent from chat is recorded as `chat`.
-- **The two resolve times are not compared.** Each generated postmortem records its own time to resolve, but nothing puts the fast path's time next to the slow path's, so the speed the Known Error Database buys is not visible in the console.
+- **Only diagnosis time is compared.** The run card puts a fast-path run's time from KEDB lookup to decision next to the last slow-path run's, read from the guard check timestamps. Each generated postmortem records its own end-to-end time to resolve, but nothing compares those.
 
 ## Run it
 

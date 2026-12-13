@@ -350,6 +350,19 @@
 				border-color: var(--heal);
 				color: var(--heal);
 			}
+			.memory {
+				margin: 0.6rem 0 0;
+				padding: 0.5rem 0.75rem;
+				border-left: 3px solid var(--heal);
+				border-radius: 4px;
+			}
+			.memory.kedb {
+				border-left-color: var(--ok);
+				font-size: 1.05rem;
+			}
+			.memory.kedb strong {
+				color: var(--ok);
+			}
 			.diagnosis {
 				margin: 0.6rem 0 0;
 			}
@@ -610,6 +623,7 @@
 						<span id="run-status" class="badge"></span>
 						<span id="run-path" class="badge" hidden></span>
 					</div>
+					<p id="run-memory" class="memory" hidden></p>
 					<ol id="stages"></ol>
 					<p id="run-outcome" class="muted" hidden></p>
 					<div id="run-diagnosis" hidden></div>
@@ -739,7 +753,18 @@
 
 			const time = (ms) => new Date(ms).toLocaleTimeString();
 			const isLive = (run) => LIVE.has(run.status);
-			const shortId = (id) => (id.length > 14 ? `${id.slice(0, 8)}…` : id);
+			/** Keeps an id's readable prefix and cuts its hash or UUID: pm-learned-cf_5440e4986… becomes pm-learned-cf_5440e4…. */
+			const shortId = (id) => id.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{12,}/g, (hash) => `${hash.slice(0, 6)}…`);
+			const idCode = (id, className = 'chip') => make('code', { className, textContent: shortId(id), title: id });
+			const seconds = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+			/** Time from the first KEDB check to the first decide check: search and diagnosis on the slow path, the lookup alone on the fast one. */
+			function diagnoseMs(run) {
+				const lookup = run.guardChecks.find((c) => c.phase === 'kedb');
+				const decide = run.guardChecks.find((c) => c.phase === 'decide');
+				return lookup && decide ? decide.createdAtMs - lookup.createdAtMs : null;
+			}
+			/** Checks that hold a run for a human when they fail, as opposed to denying it. */
+			const HUMAN_GATES = new Set(['reversible', 'scope', 'kill_switch']);
 
 			/** LuxCore marks matches with **…**; escape by building text nodes, never innerHTML. */
 			function highlight(snippet) {
@@ -872,7 +897,8 @@
 
 			function renderRun() {
 				const run = ui.runs.get(ui.selected);
-				el('run-id').textContent = run ? run.id : 'none selected';
+				el('run-id').textContent = run ? shortId(run.id) : 'none selected';
+				el('run-id').title = run?.id ?? '';
 				el('run-status').textContent = run ? (run.awaitingApproval ? 'needs approval' : run.status) : '';
 				el('run-status').hidden = !run;
 				const path = el('run-path');
@@ -883,11 +909,37 @@
 				}
 				el('ov-run').textContent = run ? (run.awaitingApproval ? 'needs approval' : run.status) : 'none';
 				el('ov-run-sub').textContent = run ? `${shortId(run.id)}${run.path ? ` · ${run.path} path` : ''}` : 'press Remediate';
+				renderMemory(run);
 				renderStages(run);
 				renderOutcome(run);
 				renderDiagnosis(run);
 				renderGate(run);
 				renderChecks(run);
+			}
+
+			/** The learning loop in one line: a repeat incident skips search and the model, and says how much time that saved. */
+			function renderMemory(run) {
+				const box = el('run-memory');
+				const ms = run ? diagnoseMs(run) : null;
+				box.hidden = ms === null || !run.path;
+				if (box.hidden) return;
+				box.className = `memory ${run.path}`;
+				if (run.path === 'kedb') {
+					const slow = [...ui.runs.values()].find((r) => r.path === 'llama' && diagnoseMs(r) !== null);
+					const keId = run.proposal?.source === 'kedb' ? run.proposal.knownErrorId : null;
+					box.replaceChildren(
+						make('strong', { textContent: 'Seen this before. ' }),
+						keId?.startsWith('ke-') ? `A known error learned in run ` : 'A known error ',
+						...(keId?.startsWith('ke-') ? [idCode(keId.slice(3), '')] : []),
+						` matched, so the run skipped LuxCore search and the Llama call. Diagnosed in ${seconds(ms)}`,
+						slow ? `; the last new incident took ${seconds(diagnoseMs(slow))}.` : '.',
+					);
+				} else {
+					box.replaceChildren(
+						make('strong', { textContent: 'New incident. ' }),
+						`LuxCore found the runbooks and Llama diagnosed it in ${seconds(ms)}. If the fix verifies, Triage remembers it and a repeat skips both.`,
+					);
+				}
 			}
 
 			function renderStages(run) {
@@ -908,7 +960,7 @@
 				let text = run?.error ? `Errored: ${run.error}` : null;
 				if (out?.status === 'no_incident') text = 'No incident: the system was healthy when the run started.';
 				else if (out?.status === 'diagnosed') {
-					if (out.verification) text = `Verification ${out.verification.verdict}${out.verification.postmortemId ? `; learned ${out.verification.postmortemId}` : ''}.`;
+					if (out.verification) text = VERDICT_TEXT[out.verification.verdict] ?? `Verification ${out.verification.verdict}.`;
 					else if (out.applied) text = `Apply ${out.applied.status}${out.applied.reason ? `: ${out.applied.reason}` : ''}.`;
 					else if (out.approval?.status && out.approval.status !== 'not_needed') text = `Approval ${out.approval.status}; no action taken.`;
 					else text = `Decision ${out.decision.verdict}: ${out.decision.reason}`;
@@ -917,6 +969,11 @@
 				p.textContent = text ?? '';
 			}
 
+			const VERDICT_TEXT = {
+				verified: 'Fix verified: no warnings or errors after the fix. Triage saved it as a known error and wrote a postmortem.',
+				failed: 'Fix failed: errors continued after the fix. The incident stays open, and a known error that proposed it is demoted.',
+				inconclusive: 'Inconclusive: nothing was logged after the fix, so a human has to judge it.',
+			};
 			const percent = (n) => `${Math.round(n * 100)}%`;
 			const score = (n) => n.toFixed(2);
 
@@ -924,16 +981,16 @@
 			function diagnosisNode(proposal, compact) {
 				const rows = [];
 				const row = (label, ...value) => rows.push(make('dt', { textContent: label }), make('dd', {}, ...value));
-				const idChip = (id) => make('code', { className: 'chip', textContent: id });
+				const idChip = (id) => idCode(id);
 				if (proposal.source === 'kedb') {
-					const entry = make('code', { className: 'chip', textContent: shortId(proposal.knownErrorId), title: proposal.knownErrorId });
+					const entry = idCode(proposal.knownErrorId);
 					row('Matched known error', entry, ` · jaccard ${score(proposal.overlap.jaccard)}, containment ${score(proposal.overlap.containment)}`);
 					row('Proposes', make('code', { textContent: proposal.actionId }));
 				} else if (proposal.outcome.status === 'proposed') {
 					const o = proposal.outcome;
 					row('Summary', o.summary);
 					row('Root cause', o.rootCause);
-					if (!compact) row('Rationale', o.rationale);
+					if (!compact) row('Rationale', shortId(o.rationale));
 					row('Confidence', percent(o.confidence));
 					row('Proposes', make('code', { textContent: o.actionId }));
 					if (!compact) row('Evidence', ...(proposal.evidence.length === 0 ? ['none retrieved'] : proposal.evidence.map(idChip)));
@@ -957,7 +1014,7 @@
 				gate.hidden = !run?.awaitingApproval;
 				if (gate.hidden) return approverError(null);
 				const proposed = run.guardChecks.find((c) => c.phase === 'decide' && c.name === 'outcome_proposed');
-				el('gate-proposal').textContent = `Run ${run.id}: ${proposed?.detail ?? 'a proposed action'}.`;
+				el('gate-proposal').textContent = `Run ${shortId(run.id)}: ${proposed?.detail ?? 'a proposed action'}.`;
 				el('gate-diagnosis').replaceChildren(...(run.proposal ? [diagnosisNode(run.proposal, true)] : []));
 				el('gate-reasons').replaceChildren(
 					...run.guardChecks.filter((c) => c.phase === 'decide' && !c.passed).map((c) => make('li', {}, make('code', { textContent: c.name }), ` ${c.detail}`)),
@@ -968,8 +1025,13 @@
 				const box = el('decision-log');
 				box.hidden = !run || run.guardChecks.length === 0;
 				if (box.hidden) return;
-				const failed = run.guardChecks.filter((c) => !c.passed).length;
-				el('decision-summary').textContent = `Decision log · ${run.guardChecks.length} checks, ${failed} failed`;
+				// A failed human gate held the run for approval: that is the policy working, not a fault.
+				const held = new Set(run.guardChecks.filter((c) => !c.passed && HUMAN_GATES.has(c.name)).map((c) => c.name));
+				const failed = run.guardChecks.filter((c) => !c.passed && !HUMAN_GATES.has(c.name)).length;
+				const parts = [`${run.guardChecks.length} checks`];
+				if (held.size > 0) parts.push(`held for a human by ${[...held].join(', ')}`);
+				if (failed > 0) parts.push(`${failed} failed`);
+				el('decision-summary').textContent = `Decision log · ${parts.join(' · ')}`;
 				const rows = el('failed-only').checked ? run.guardChecks.filter((c) => !c.passed) : run.guardChecks;
 				el('checks').replaceChildren(
 					...rows.map((c) =>
@@ -1010,7 +1072,7 @@
 						make(
 							'tr',
 							{},
-							make('td', {}, make('code', { className: 'ke-id', textContent: k.id, title: k.id }), make('small', { className: 'sub', textContent: `updated ${time(k.updatedAtMs)}` })),
+							make('td', {}, idCode(k.id, 'ke-id'), make('small', { className: 'sub', textContent: `updated ${time(k.updatedAtMs)}` })),
 							make('td', { textContent: k.failureType ?? '–' }),
 							make('td', {}, make('code', { textContent: k.actionId })),
 							make('td', { className: k.status === 'active' ? 'pass' : 'fail', textContent: k.status }),
@@ -1089,7 +1151,7 @@
 					make('strong', { textContent: hit.title }),
 					make('span', { className: 'badge', textContent: hit.kind }),
 					hit.failureType ? make('span', { className: 'badge', textContent: hit.failureType }) : null,
-					make('span', { className: 'muted mono', textContent: hit.score === undefined ? hit.id : `${hit.id} · ${hit.score.toFixed(2)}` }),
+					make('span', { className: 'muted mono', textContent: hit.score === undefined ? shortId(hit.id) : `${shortId(hit.id)} · ${hit.score.toFixed(2)}`, title: hit.id }),
 				);
 				return make('li', { className: 'card' }, head, make('p', { className: 'snippet' }, ...highlight(hit.snippet)));
 			}
@@ -1347,7 +1409,7 @@
 					'div',
 					{ id: 'chat-card', className: 'card', role: 'alertdialog', ariaLabel: `${verb} run ${run.id}` },
 					make('h3', { textContent: `${verb} run?` }),
-					make('div', { textContent: `Run ${run.id}: ${proposed?.detail ?? 'a proposed action'}.` }),
+					make('div', { textContent: `Run ${shortId(run.id)}: ${proposed?.detail ?? 'a proposed action'}.` }),
 					make('div', { className: 'muted', textContent: 'Held by:' }),
 					make('ul', {}, ...run.guardChecks.filter((c) => c.phase === 'decide' && !c.passed).map((c) => make('li', {}, make('code', { textContent: c.name }), ` ${c.detail}`))),
 					make('div', { className: 'row' }, make('span', { textContent: `${verb} as` }), saved ? make('strong', { textContent: saved }) : card.nameInput, card.confirm, card.cancel),
