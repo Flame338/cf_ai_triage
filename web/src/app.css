@@ -1,0 +1,147 @@
+@import "tailwindcss";
+
+/* Design tokens from the Stitch "Triage" design system (triage_design_system.md). */
+@theme {
+	--color-primary: #141413;
+	--color-on-primary: #ffffff;
+	--color-primary-container: #292524;
+	--color-on-primary-container: #f5f4ef;
+	--color-secondary: #d97706;
+	--color-on-secondary: #2a2a2a;
+	--color-secondary-container: #fef3c7;
+	--color-on-secondary-container: #78350f;
+	--color-tertiary: #15803d;
+	--color-on-tertiary: #ffffff;
+	--color-tertiary-container: #dcfce7;
+	--color-on-tertiary-container: #14532d;
+	--color-error: #b91c1c;
+	--color-on-error: #ffffff;
+	--color-error-container: #fee2e2;
+	--color-on-error-container: #7f1d1d;
+	--color-background: #f5f4ef;
+	--color-on-background: #141413;
+	--color-surface: #f5f4ef;
+	--color-surface-dim: #eceae3;
+	--color-surface-bright: #ffffff;
+	--color-surface-container-lowest: #ffffff;
+	--color-surface-container-low: #f9f8f4;
+	--color-surface-container: #ffffff;
+	--color-surface-container-high: #f0eee8;
+	--color-surface-container-highest: #e6e3dc;
+	--color-on-surface: #141413;
+	--color-surface-variant: #e2dfd7;
+	--color-on-surface-variant: #57534e;
+	--color-outline: #78716c;
+	--color-outline-variant: #e2dfd7;
+	--color-inverse-surface: #141413;
+	--color-inverse-on-surface: #f5f4ef;
+	--color-inverse-primary: #d6d3cd;
+
+	--radius-sm: 6px;
+	--radius: 8px;
+	--radius-md: 12px;
+	--radius-lg: 16px;
+
+	--spacing-gutter-xs: 4px;
+	--spacing-gutter-sm: 8px;
+	--spacing-gutter-md: 12px;
+	--spacing-gutter-lg: 16px;
+	--spacing-gutter-xl: 24px;
+	--spacing-section: 32px;
+	--spacing-page-margin: 24px;
+
+	--font-display: "Outfit", sans-serif;
+	--font-headline: "Outfit", sans-serif;
+	--font-title: "Outfit", sans-serif;
+	--font-body: "Geist", sans-serif;
+	--font-label: "Geist", sans-serif;
+	--font-mono: "Geist Mono", monospace;
+
+	--text-display-md: 36px;
+	--text-display-md--line-height: 42px;
+	--text-display-md--letter-spacing: -0.5px;
+	--text-display-md--font-weight: 600;
+	--text-display-md-mobile: 28px;
+	--text-display-md-mobile--line-height: 34px;
+	--text-display-md-mobile--letter-spacing: -0.25px;
+	--text-display-md-mobile--font-weight: 600;
+	--text-headline-lg: 24px;
+	--text-headline-lg--line-height: 30px;
+	--text-headline-lg--letter-spacing: -0.25px;
+	--text-headline-lg--font-weight: 600;
+	--text-headline-md: 18px;
+	--text-headline-md--line-height: 24px;
+	--text-headline-md--font-weight: 600;
+	--text-title-sm: 15px;
+	--text-title-sm--line-height: 20px;
+	--text-title-sm--font-weight: 600;
+	--text-body-lg: 15px;
+	--text-body-lg--line-height: 22px;
+	--text-body-lg--font-weight: 400;
+	--text-body-md: 14px;
+	--text-body-md--line-height: 20px;
+	--text-body-md--font-weight: 400;
+	--text-label-lg: 13px;
+	--text-label-lg--line-height: 18px;
+	--text-label-lg--letter-spacing: 0.1px;
+	--text-label-lg--font-weight: 500;
+	--text-label-sm: 12px;
+	--text-label-sm--line-height: 16px;
+	--text-label-sm--letter-spacing: 0.2px;
+	--text-label-sm--font-weight: 500;
+	--text-mono-md: 13px;
+	--text-mono-md--line-height: 18px;
+	--text-mono-md--font-weight: 500;
+	--text-mono-sm: 12px;
+	--text-mono-sm--line-height: 16px;
+	--text-mono-sm--font-weight: 400;
+
+	--ease-state-change: ease-out;
+	--ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+	--ease-surface-exit: cubic-bezier(0.3, 0, 1, 1);
+
+	--animate-smooth-reveal: smooth-reveal 160ms cubic-bezier(0.2, 0, 0, 1) both;
+	--animate-snappy-in: snappy-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
+	--animate-sheet-up: smooth-sheet-up 200ms cubic-bezier(0.2, 0, 0, 1) both;
+	--animate-drawer-right: smooth-drawer-right 200ms cubic-bezier(0.2, 0, 0, 1) both;
+
+	@keyframes smooth-reveal {
+		from { opacity: 0; transform: translateY(3px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+	@keyframes snappy-enter {
+		from { opacity: 0; transform: translateY(4px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+	@keyframes smooth-sheet-up {
+		from { opacity: 0; transform: translateY(14px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+	@keyframes smooth-drawer-right {
+		from { opacity: 0; transform: translateX(16px); }
+		to { opacity: 1; transform: translateX(0); }
+	}
+}
+
+/* Tailwind v4 has no duration theme namespace; the mocks name these. */
+@utility duration-state-change { transition-duration: 100ms; }
+@utility duration-surface-enter { transition-duration: 200ms; }
+@utility duration-surface-exit { transition-duration: 150ms; }
+
+@layer base {
+	.material-symbols-outlined {
+		display: inline-block;
+		width: 1em;
+		height: 1em;
+		line-height: 1 !important;
+		box-sizing: content-box;
+		overflow: hidden;
+		white-space: nowrap;
+		direction: ltr;
+		vertical-align: middle;
+	}
+	[hidden] { display: none !important; }
+	@media (prefers-reduced-motion: reduce) {
+		*, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+	}
+}

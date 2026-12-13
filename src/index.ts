@@ -1,29 +1,36 @@
-import { buildChatPrompt, citableIds, verifyCitations, workersAiChatRunner } from "./core/chat";
+import { createAI } from "agents/models/ai-sdk";
+import type { LanguageModel } from "ai";
+import { buildChatPrompt, CHAT_MODEL, citableIds, citedSources, verifyCitations, workersAiChatRunner } from "./core/chat";
 import type { ModelRunner } from "./core/diagnosis";
-import { CHAT_APPROVER, holdChatCommand, isConfirm, NOTHING_TO_CONFIRM, parseChatCommand, sentReply, waitingRunOf, type PendingCommand, type WaitingRun } from "./core/command";
-import { decodeApprovalAnswer, decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, isFailureType, parseSearchQuery, type ApprovalAnswer, type ParseResult } from "./core/boundaries";
-import { projectRun, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
+import { decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationParams, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
+import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
+import { readJson } from "./http/body";
+import { answerChatCommand, type CommandOutcome } from "./http/chat-command";
+import { streamChat } from "./http/chat-stream";
+import { sendApproval, triage, viewRun } from "./http/runs";
 
-import { APPROVAL_EVENT, RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
+import { RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
 
 export { MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RemediationResult, type RunView, type SearchHit };
 
+const CHAT_STREAM = "/api/chat/stream";
 const CHAOS_PREFIX = "/api/chaos/";
 const REMEDIATIONS = "/api/remediations";
 const POSTMORTEMS = "/api/postmortems/";
+const DOCUMENTS = "/api/documents/";
 const APPROVAL_SUFFIX = "/approval";
 
-/** The router, with the chat model injected so tests can stand in for Workers AI. */
-export function createHandler(chatRunner: (env: Env) => ModelRunner) {
+/** The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream. */
+export function createHandler(chatRunner: (env: Env) => ModelRunner, streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL)) {
 	return {
-		fetch: (request: Request, env: Env): Promise<Response> => route(request, env, chatRunner(env)),
+		fetch: (request: Request, env: Env): Promise<Response> => route(request, env, chatRunner(env), streamModel),
 	} satisfies ExportedHandler<Env>;
 }
 
 export default createHandler((env) => workersAiChatRunner(env.AI));
 
-async function route(request: Request, env: Env, chatRunner: ModelRunner): Promise<Response> {
+async function route(request: Request, env: Env, chatRunner: ModelRunner, streamModel: (env: Env) => LanguageModel): Promise<Response> {
 	const { pathname, searchParams } = new URL(request.url);
 	const method = request.method;
 
@@ -47,6 +54,10 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner): Promi
 		if (method !== "GET") return methodNotAllowed("GET");
 		return json(await triage(env).state());
 	}
+	if (pathname === CHAT_STREAM) {
+		if (method !== "POST") return methodNotAllowed("POST");
+		return streamChat(request, env, streamModel(env));
+	}
 	if (pathname === "/api/chat") {
 		if (method !== "POST") return methodNotAllowed("POST");
 		const body = await readJson(request, decodeChatRequest);
@@ -68,6 +79,13 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner): Promi
 		if (!params.ok) return json({ error: params.error }, 400);
 		const instance = await env.REMEDIATION_WORKFLOW.create({ params: params.value });
 		return json({ id: instance.id, params: params.value, status: await instance.status() }, 202);
+	}
+	if (pathname.startsWith(DOCUMENTS)) {
+		if (method !== "GET") return methodNotAllowed("GET");
+		const id = decodeURIComponent(pathname.slice(DOCUMENTS.length));
+		const doc = await triage(env).document(id);
+		if (doc === null) return json({ error: `unknown document: ${id}` }, 404);
+		return json(doc);
 	}
 	if (pathname.startsWith(POSTMORTEMS)) {
 		if (method !== "DELETE") return methodNotAllowed("DELETE");
@@ -118,31 +136,15 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner): Promi
 	return json({ error: "not found" }, 404);
 }
 
-function triage(env: Env) {
-	return env.MY_DURABLE_OBJECT.getByName("triage");
-}
-
 /**
  * Reads the context from the Durable Object, asks the model outside it, and writes the turn back only once
  * the model has answered, so a failed call leaves no half turn behind.
  */
 async function chat(env: Env, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
-	const stub = triage(env);
-	// Taken by every message, so a held command can only be sent by the message right after it.
-	const pending = await stub.takeChatCommand();
-	if (isConfirm(message)) {
-		if (pending === null) return commandReply(env, message, NOTHING_TO_CONFIRM);
-		const sent = await sendApproval(env, pending.runId, { approved: pending.approved, by: approver ?? CHAT_APPROVER });
-		return commandReply(env, message, sent.ok ? sentReply(pending) : `Nothing was sent: ${sent.error}.`, null, sent.ok);
-	}
-	const command = parseChatCommand(message);
-	if (command.kind === "malformed") return commandReply(env, message, command.reply);
-	if (command.kind === "command") {
-		const held = holdChatCommand(command, await waitingRuns(env));
-		if (held.pending !== null) await stub.holdChatCommand(held.pending);
-		return commandReply(env, message, held.reply, held.pending);
-	}
+	const command = await answerChatCommand(env, message, approver);
+	if (command !== null) return commandReply(env, message, command);
 
+	const stub = triage(env);
 	const context = await stub.chatContext(message);
 	let text: ReturnType<typeof decodeModelText>;
 	try {
@@ -155,61 +157,16 @@ async function chat(env: Env, run: ModelRunner, message: string, approver: strin
 		return json({ error: "the assistant is unavailable; try again shortly" }, 503);
 	}
 	const answer = verifyCitations(text.value, citableIds(context));
-	const sources = [...context.runbooks, ...context.postmortems].filter((doc) => answer.citedIds.includes(doc.id));
+	const sources = citedSources(context, answer.citedIds);
 	const messages = await stub.recordChat(message, { answer, sources, held: null });
 	return json({ ...answer, sources, messages });
 }
 
-/** Sends a confirmed chat command the same way as POST /api/remediations/:id/approval. */
-
-/** A chat turn the model took no part in: stored and pushed like any other, with nothing to cite. */
-/** `sent` says whether this message delivered an approval answer to a run. */
-async function commandReply(env: Env, message: string, reply: string, held: PendingCommand | null = null, sent = false): Promise<Response> {
+/** A chat turn the model took no part in: stored and pushed like any other, with nothing to cite. `sent` says whether this message delivered an approval answer to a run. */
+async function commandReply(env: Env, message: string, { reply, held, sent }: CommandOutcome): Promise<Response> {
 	const answer = { reply, citedIds: [], droppedIds: [] };
 	const messages = await triage(env).recordChat(message, { answer, sources: [], held });
 	return json({ ...answer, sources: [], messages, sent });
-}
-
-/** The recent runs paused for a human, which a chat command may answer. */
-async function waitingRuns(env: Env): Promise<WaitingRun[]> {
-	const { runIds } = await triage(env).state();
-	const runs = await Promise.all(runIds.map((id) => viewRun(env, id)));
-	return runs.flatMap((run) => {
-		const waiting = run === null ? null : waitingRunOf(run);
-		return waiting === null ? [] : [waiting];
-	});
-}
-
-type SendResult = { ok: true; answer: ApprovalAnswer } | { ok: false; status: 400 | 404; error: string };
-
-/** The one way an approval answer reaches a run. The workflow still re-checks live health before it applies anything. */
-async function sendApproval(env: Env, id: string, payload: unknown): Promise<SendResult> {
-	const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
-	if (instance === null) return { ok: false, status: 404, error: `unknown remediation: ${id}` };
-	const answer = decodeApprovalAnswer(payload);
-	if (!answer.ok) return { ok: false, status: 400, error: answer.error };
-	await instance.sendEvent({ type: APPROVAL_EVENT, payload: answer.value });
-	return { ok: true, answer: answer.value };
-}
-
-/** A run's stages for the console, or null when the Workflows binding no longer knows the instance. */
-async function viewRun(env: Env, id: string): Promise<RunView | null> {
-	const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
-	if (instance === null) return null;
-	const stub = triage(env);
-	const [{ status, output, error }, guardChecks, proposal] = await Promise.all([instance.status(), stub.guardChecks(id), stub.runProposal(id)]);
-	const stabilization = decodeStabilizationSeconds(env.VERIFY_STABILIZATION_SECONDS);
-	return projectRun(id, status, guardChecks, proposal, stabilization.ok ? stabilization.value : DEFAULT_STABILIZATION_SECONDS, output ?? null, error?.message ?? null);
-}
-
-async function readJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>): Promise<ParseResult<T>> {
-	let body: unknown;
-	try {
-		body = await request.json();
-	} catch {
-		return { ok: false, error: "body must be JSON" };
-	}
-	return decode(body);
 }
 
 /** Like readJson, but an empty body (which Workers still hands over as a stream) decodes as undefined. */

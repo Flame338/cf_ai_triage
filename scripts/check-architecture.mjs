@@ -13,7 +13,7 @@ const SIZE_EXEMPT = new Set(["src/luxcore/index.ts"]);
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
-const REPO_PATH = /^(src|scripts|test|docs|public|\.github|\.githooks|\.claude)\/[\w./-]*$/;
+const REPO_PATH = /^(src|scripts|test|docs|web|\.github|\.githooks|\.claude)\/[\w./-]*$/;
 
 const violations = [];
 function fail(rule, file, line, message, fix) {
@@ -154,6 +154,16 @@ for (const mod of src) {
 		if (!existsSync(join(root, path))) fail("doc-stale-path", mod.path, null, `Comment names ${path}, which does not exist.`, "Point the comment at the module's current path.");
 	}
 }
+// The console may borrow the pure core (wire types, the actions catalog), never the Worker's shells.
+const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
+for (const file of walk(join(root, "web", "src")).filter((f) => /\.(ts|svelte)$/.test(f))) {
+	const rel = file.slice(root.length + 1).replaceAll("\\", "/");
+	readFileSync(file, "utf8").split(/\r?\n/).forEach((line, idx) => {
+		const m = line.match(/^\s*(?:import|export)\b[^"']*from\s+["']((?:\.\.\/)+src\/[^"']+)["']/);
+		if (m && !/^(?:\.\.\/)+src\/core\//.test(m[1])) fail("web-boundary", rel, idx + 1, `Console imports ${m[1]}.`, "Import only from src/core/, which is pure; read anything else over /api.");
+	});
+}
+
 const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
 for (const layer of LAYERS) {
 	if (!agents.split(/\r?\n/).some((line) => line.startsWith(`| \`${layer.path}\` |`))) fail("doc-index", "AGENTS.md", null, `Does not list ${layer.path}.`, `Add a row for \`${layer.path}\` (${layer.role}) to the domain index.`);
