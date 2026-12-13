@@ -268,6 +268,54 @@
 				border-radius: 8px;
 				background: var(--panel);
 			}
+			#chat-log {
+				flex: 1;
+				display: flex;
+				flex-direction: column;
+				gap: 0.5rem;
+				min-height: 12rem;
+				margin: 0;
+				padding: 0.5rem;
+				overflow-y: auto;
+				list-style: none;
+				border: 1px solid var(--line);
+				border-radius: 6px;
+			}
+			.chat-msg {
+				max-width: 85%;
+				padding: 0.5rem 0.75rem;
+				border: 1px solid var(--line);
+				border-radius: 8px;
+				background: var(--panel);
+			}
+			.chat-msg.user {
+				align-self: flex-end;
+				border-color: var(--heal);
+			}
+			.chat-msg p {
+				margin: 0.2rem 0 0;
+				white-space: pre-wrap;
+				word-break: break-word;
+			}
+			.chat-msg .note {
+				margin: 0.3rem 0 0;
+				font-size: 0.8rem;
+			}
+			#chat-card {
+				border-color: var(--warn);
+			}
+			#chat-card h3 {
+				margin: 0 0 0.4rem;
+				color: var(--warn);
+				font-size: 1rem;
+			}
+			#chat-card ul {
+				margin: 0.25rem 0 0.75rem;
+				padding-left: 1.2rem;
+			}
+			#chat-status.error {
+				color: var(--bad);
+			}
 			#gate {
 				border-color: var(--warn);
 			}
@@ -538,6 +586,7 @@
 				<button role="tab" id="tab-incident" aria-controls="panel-incident" aria-selected="true">Incident</button>
 				<button role="tab" id="tab-kedb" aria-controls="panel-kedb" aria-selected="false">KEDB</button>
 				<button role="tab" id="tab-search" aria-controls="panel-search" aria-selected="false">Search</button>
+				<button role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="false">Chat</button>
 			</div>
 
 			<section role="tabpanel" id="panel-incident" aria-labelledby="tab-incident">
@@ -605,6 +654,16 @@
 					<pre id="stats">Loading…</pre>
 				</details>
 			</section>
+
+			<section role="tabpanel" id="panel-chat" aria-labelledby="tab-chat" hidden>
+				<ol id="chat-log" role="log" aria-live="polite" aria-label="Chat"></ol>
+				<div id="chat-card-slot"></div>
+				<p id="chat-status" class="muted" role="status"></p>
+				<form id="chat-form" class="row">
+					<input id="chat-input" type="text" placeholder="Ask about the incident, or type /approve or /reject" aria-label="Message" style="flex: 1" maxlength="500" autocomplete="off" />
+					<button id="chat-send" type="submit" class="primary">Send</button>
+				</form>
+			</section>
 		</main>
 		<script>
 			const MAX_LINES = 300;
@@ -639,6 +698,12 @@
 				// Bumped by each search; a response for an older one is dropped.
 				searchSeq: 0,
 				busy: false,
+				chat: [],
+				sources: new Map(),
+				chatPending: false,
+				card: null,
+				// The held turn the last card was opened for, so a dismissed card stays closed.
+				cardFor: null,
 			};
 
 			// ---------- helpers ----------
@@ -725,6 +790,7 @@
 				renderKillSwitch(state.killSwitch);
 				renderLogs(state.logs, true);
 				renderKindFacets();
+				renderChat(state.chat ?? [], true);
 			}
 
 			// ---------- logs ----------
@@ -801,6 +867,7 @@
 				}
 				renderRun();
 				renderControls();
+				syncCard();
 			}
 
 			function renderRun() {
@@ -999,27 +1066,51 @@
 					if (seq !== ui.searchSeq) return;
 					el('search-summary').textContent = `${data.count} result${data.count === 1 ? '' : 's'} for “${data.query}”${data.kind ? ` in ${data.kind}` : ''}`;
 					for (const hit of data.results) {
-						const head = make(
-							'div',
-							{ className: 'row' },
-							make('strong', { textContent: `${hit.rank}. ${hit.title}` }),
-							make('span', { className: 'badge', textContent: hit.kind }),
-							hit.failure_type ? make('span', { className: 'badge', textContent: hit.failure_type }) : null,
-							make('span', { className: 'muted mono', textContent: `${hit.id} · ${hit.score.toFixed(2)}` }),
-						);
+						const card = hitCard({ title: `${hit.rank}. ${hit.title}`, kind: hit.kind, failureType: hit.failure_type, id: hit.id, score: hit.score, snippet: hit.snippet });
 						if (hit.id.startsWith('pm-learned-')) {
 							const del = make('button', { className: 'danger', type: 'button', textContent: 'Delete' });
 							del.style.marginLeft = 'auto';
 							del.addEventListener('click', () => forgetPostmortem(hit.id));
-							head.append(del);
+							card.firstElementChild.append(del);
 						}
-						list.append(make('li', { className: 'card' }, head, make('p', { className: 'snippet' }, ...highlight(hit.snippet))));
+						list.append(card);
 					}
 				} catch (error) {
 					if (seq === ui.searchSeq) el('search-summary').textContent = error.message;
 				} finally {
 					if (seq === ui.searchSeq) list.removeAttribute('aria-busy');
 				}
+			}
+
+			function hitCard(hit) {
+				const head = make(
+					'div',
+					{ className: 'row' },
+					make('strong', { textContent: hit.title }),
+					make('span', { className: 'badge', textContent: hit.kind }),
+					hit.failureType ? make('span', { className: 'badge', textContent: hit.failureType }) : null,
+					make('span', { className: 'muted mono', textContent: hit.score === undefined ? hit.id : `${hit.id} · ${hit.score.toFixed(2)}` }),
+				);
+				return make('li', { className: 'card' }, head, make('p', { className: 'snippet' }, ...highlight(hit.snippet)));
+			}
+
+			function openSource(id) {
+				showTab('search');
+				const source = ui.sources.get(id);
+				if (!source) {
+					el('q').value = id;
+					runSearch();
+					return;
+				}
+				ui.searchSeq++;
+				el('hits').removeAttribute('aria-busy');
+				el('search-summary').textContent = `From chat: ${id}`;
+				el('hits').replaceChildren(hitCard(source));
+			}
+
+			function openHash() {
+				const match = /^#search\/(.+)$/.exec(location.hash);
+				if (match) openSource(decodeURIComponent(match[1]));
 			}
 
 			async function forgetPostmortem(id) {
@@ -1057,6 +1148,7 @@
 					el(tab.getAttribute('aria-controls')).hidden = !on;
 				}
 				if (name === 'search') el('q').focus();
+				if (name === 'chat') el('chat-input').focus();
 			}
 
 			for (const tab of document.querySelectorAll('[role="tab"]')) tab.addEventListener('click', () => showTab(tab.id.slice(4)));
@@ -1157,6 +1249,195 @@
 				if (++tick % 2 === 0) refreshRun(active.id);
 			}, 1000);
 
+			// ---------- chat ----------
+
+			function setChatStatus(text, isError = false) {
+				el('chat-status').textContent = text;
+				el('chat-status').classList.toggle('error', isError);
+			}
+
+			function renderChat(messages, replace) {
+				const list = el('chat-log');
+				if (replace) {
+					list.replaceChildren();
+					ui.chat = [];
+				}
+				list.querySelector('.empty')?.remove();
+				const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+				const known = new Set(ui.chat.map((entry) => entry.id));
+				for (const entry of messages) {
+					for (const source of entry.sources) ui.sources.set(source.id, source);
+					if (known.has(entry.id)) continue;
+					known.add(entry.id);
+					ui.chat.push(entry);
+					list.append(chatMessage(entry));
+				}
+				if (list.children.length === 0) list.append(make('li', { className: 'empty', textContent: 'No messages yet. Ask what is wrong, or what to do about it.' }));
+				if (pinned || replace) list.scrollTop = list.scrollHeight;
+				followHeld();
+			}
+
+			function chatMessage(entry) {
+				const li = make('li', { className: `chat-msg ${entry.role}` }, make('small', { className: 'muted', textContent: entry.role === 'user' ? 'You' : 'Triage' }), make('p', { textContent: entry.content }));
+				if (entry.citedIds.length) {
+					const cites = make('div', { className: 'row note' }, make('span', { className: 'muted', textContent: 'Sources:' }));
+					for (const id of entry.citedIds) {
+						if (id === 'state') {
+							cites.append(make('span', { className: 'badge', textContent: 'live state' }));
+							continue;
+						}
+						const a = make('a', { href: `#search/${encodeURIComponent(id)}`, textContent: id });
+						// The same hash does not fire hashchange, so a second click would do nothing.
+						a.addEventListener('click', (e) => {
+							if (location.hash !== a.hash) return;
+							e.preventDefault();
+							openSource(id);
+						});
+						cites.append(a);
+					}
+					li.append(cites);
+				}
+				if (entry.droppedIds.length) {
+					const n = entry.droppedIds.length;
+					li.append(make('p', { className: 'muted note', textContent: `Removed ${n} citation${n === 1 ? '' : 's'} the retrieval never returned: ${entry.droppedIds.join(', ')}` }));
+				}
+				return li;
+			}
+
+			// ---------- approval card ----------
+
+			// Final once sent or failed: the server drops what it held on every message, so a retry would find nothing.
+			const CARD_MOVES = { open: ['sending', 'stale'], sending: ['sent', 'failed'], failed: [], sent: [], stale: [] };
+			const canMove = (card, next) => CARD_MOVES[card.state].includes(next);
+
+			function moveCard(card, next, note = '') {
+				if (!canMove(card, next)) return;
+				card.state = next;
+				card.note = note;
+				renderCard(card);
+			}
+
+			/** The server holds a command only until the next message, so only the newest turn can open a card. */
+			function followHeld() {
+				const latest = ui.chat.at(-1);
+				const card = ui.card;
+				if (card && card.entryId !== latest?.id) moveCard(card, 'stale', latest ? 'A later message cancelled it; nothing was sent.' : 'The chat was cleared; nothing was sent.');
+				if (latest?.held && ui.runs.get(latest.held.runId)?.awaitingApproval && ui.cardFor !== latest.id) openCard(latest);
+			}
+
+			function openCard(entry) {
+				const run = ui.runs.get(entry.held.runId);
+				const approved = entry.held.approved;
+				const verb = approved ? 'Approve' : 'Reject';
+				const proposed = run.guardChecks.find((c) => c.phase === 'decide' && c.name === 'outcome_proposed');
+				const saved = localStorage.getItem('approver') ?? '';
+				const card = {
+					state: 'open',
+					note: '',
+					entryId: entry.id,
+					runId: run.id,
+					approved,
+					by: saved,
+					nameInput: make('input', { type: 'text', value: saved, placeholder: 'Your name', ariaLabel: 'Approver name' }),
+					status: make('p', { className: 'muted', role: 'status' }),
+					confirm: make('button', { type: 'button', className: approved ? 'primary' : 'danger' }),
+					cancel: make('button', { type: 'button', textContent: 'Cancel' }),
+				};
+				const node = make(
+					'div',
+					{ id: 'chat-card', className: 'card', role: 'alertdialog', ariaLabel: `${verb} run ${run.id}` },
+					make('h3', { textContent: `${verb} run?` }),
+					make('div', { textContent: `Run ${run.id}: ${proposed?.detail ?? 'a proposed action'}.` }),
+					make('div', { className: 'muted', textContent: 'Held by:' }),
+					make('ul', {}, ...run.guardChecks.filter((c) => c.phase === 'decide' && !c.passed).map((c) => make('li', {}, make('code', { textContent: c.name }), ` ${c.detail}`))),
+					make('div', { className: 'row' }, make('span', { textContent: `${verb} as` }), saved ? make('strong', { textContent: saved }) : card.nameInput, card.confirm, card.cancel),
+					card.status,
+				);
+				card.confirm.addEventListener('click', () => confirmCard(card));
+				card.cancel.addEventListener('click', () => closeCard(card));
+				ui.card = card;
+				ui.cardFor = entry.id;
+				el('chat-card-slot').replaceChildren(node);
+				renderCard(card);
+				if (!el('panel-chat').hidden) card.confirm.focus();
+			}
+
+			function closeCard(card) {
+				if (ui.card !== card) return;
+				ui.card = null;
+				el('chat-card-slot').replaceChildren();
+				el('chat-input').focus();
+			}
+
+			function renderCard(card) {
+				const verb = card.approved ? 'Approved' : 'Rejected';
+				const run = ui.runs.get(card.runId);
+				const text = {
+					open: '',
+					sending: 'Sending…',
+					sent: `${verb} by ${card.by}. The run re-checks live health before it applies anything.`,
+					stale: card.note || `Run ${card.runId} is no longer waiting for approval (${run?.status ?? 'unknown'}).`,
+					failed: `${card.note} Send the command again to retry.`,
+				}[card.state];
+				const actionable = canMove(card, 'sending');
+				card.status.textContent = text;
+				card.status.className = card.state === 'failed' ? 'fail' : 'muted';
+				card.confirm.textContent = 'Confirm';
+				card.confirm.disabled = !actionable;
+				card.nameInput.disabled = !actionable;
+				card.cancel.textContent = card.state === 'open' ? 'Cancel' : 'Dismiss';
+				card.cancel.disabled = card.state === 'sending';
+			}
+
+			/** Confirm is the chat message "confirm": the server sends what it holds, signed with this name. */
+			async function confirmCard(card) {
+				if (!canMove(card, 'sending')) return;
+				const by = card.by || card.nameInput.value.trim();
+				if (!by) {
+					card.nameInput.focus();
+					return setChatStatus('Enter your name to sign the decision.', true);
+				}
+				setChatStatus('');
+				localStorage.setItem('approver', by);
+				el('approver').value = by;
+				card.by = by;
+				moveCard(card, 'sending');
+				try {
+					const { reply, sent } = await call('POST', '/api/chat', { message: 'confirm', approver: by });
+					moveCard(card, sent ? 'sent' : 'failed', reply);
+					refreshRun(card.runId);
+				} catch (error) {
+					moveCard(card, 'failed', error.message);
+				}
+			}
+
+			function syncCard() {
+				const card = ui.card;
+				if (card && !ui.runs.get(card.runId)?.awaitingApproval) moveCard(card, 'stale');
+				// A held turn can arrive before its run's refresh says it is waiting.
+				if (!card) followHeld();
+			}
+
+			el('chat-form').addEventListener('submit', async (e) => {
+				e.preventDefault();
+				const text = el('chat-input').value.trim();
+				if (!text || ui.chatPending) return;
+				ui.chatPending = true;
+				el('chat-send').disabled = true;
+				setChatStatus(text.startsWith('/') ? 'Sending command…' : 'Asking…');
+				try {
+					// The socket's chat event renders both turns; rendering the response too would show them twice.
+					await call('POST', '/api/chat', { message: text });
+					el('chat-input').value = '';
+					setChatStatus('');
+				} catch (error) {
+					setChatStatus(error.message, true);
+				} finally {
+					ui.chatPending = false;
+					el('chat-send').disabled = false;
+				}
+			});
+
 			// ---------- socket ----------
 
 			let retryMs = 1000;
@@ -1241,6 +1522,7 @@
 					else if (msg.type === 'killSwitch') renderKillSwitch(msg.enabled);
 					else if (msg.type === 'run') refreshRun(msg.runId);
 					else if (msg.type === 'knownErrors') loadKnownErrors();
+					else if (msg.type === 'chat') renderChat(msg.messages, msg.replace);
 					else if (msg.type === 'logs') {
 						// The POST response may already have rendered this burst.
 						const known = new Set([...el('logs').children].map((li) => li.dataset.id));
@@ -1271,7 +1553,10 @@
 				if (!document.hidden) recoverConnection();
 			});
 
-			loadAll().catch((error) => say(`State unavailable: ${error.message}`, true));
+			window.addEventListener('hashchange', openHash);
+			loadAll()
+				.then(openHash)
+				.catch((error) => say(`State unavailable: ${error.message}`, true));
 			connect();
 		</script>
 	</body>

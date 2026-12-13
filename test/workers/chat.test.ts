@@ -1,7 +1,7 @@
 import { SELF, env, introspectWorkflowInstance, runInDurableObject } from "cloudflare:test";
 import { insertRemediation, selectLatestRunOutcome } from "../../src/store/audit";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createHandler, type ConsoleEvent } from "../../src/index";
+import { createHandler, type ConsoleEvent, type ConsoleState } from "../../src/index";
 import type { ChatEntry, VerifiedReply } from "../../src/core/chat";
 import type { ChatMessage, ModelRunner } from "../../src/core/diagnosis";
 import type { DiagnoseOutcome, Evidence } from "../../src/core/diagnosis";
@@ -82,12 +82,15 @@ describe("POST /api/chat", () => {
 		expect(body.citedIds).toEqual([ids[0]]);
 		expect(body.droppedIds).toEqual([]);
 		expect(body.sources.map((s) => s.id)).toEqual([ids[0]]);
+		expect(body.messages[1]).toMatchObject({ citedIds: [ids[0]], droppedIds: [], sources: body.sources, held: null });
 		expect(body.messages.map((m) => [m.role, m.content])).toEqual([
 			["user", "What now?"],
 			["assistant", body.reply],
 		]);
 
 		expect((await history()).slice(-2)).toEqual(body.messages);
+		const state = (await (await SELF.fetch(`${BASE}/api/state`)).json()) as ConsoleState;
+		expect(state.chat.slice(-2)).toEqual(body.messages);
 		await waitFor((e) => e.type === "chat");
 		expect(events).toContainEqual({ type: "chat", replace: false, messages: body.messages });
 		ws.close();
@@ -132,6 +135,33 @@ describe("POST /api/chat", () => {
 		const stored = (await history()).at(-1);
 		expect(stored?.content).toBe(body.reply);
 		expect(stored?.citedIds).toEqual([real]);
+		expect(stored?.droppedIds).toEqual(["rb-invented-fix"]);
+		expect(stored?.sources.map((d) => d.id)).toEqual([real]);
+	});
+
+	it("gives the newest learned postmortem for the last incident's failure type a slot, after the fix has healed it", async () => {
+		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+		const unrelatedToQuestion = "Mitigation: drained idle sessions.";
+		const learned = (id: string, failureType: "db_pool_exhaustion" | "upstream_502_cascade", createdAtMs: number) =>
+			stub.upsertDocument({ id, kind: "postmortem", failureType, title: "generated", body: unrelatedToQuestion, createdAtMs });
+		await learned("pm-learned-older", "db_pool_exhaustion", 1_000);
+		await learned("pm-learned-newest", "db_pool_exhaustion", 2_000);
+		await learned("pm-learned-other", "upstream_502_cascade", 3_000);
+		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+
+		const model = fakeModel(() => "Draining idle sessions fixed it [pm-learned-newest].");
+		const res = await ask(model, { message: "what fixed the last pool exhaustion?" });
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as ChatResponse;
+		const postmortems = shownIds(model.prompts[0]).filter((id) => id.startsWith("pm-"));
+		expect(postmortems).toHaveLength(2);
+		expect(postmortems.at(-1)).toBe("pm-learned-newest");
+		expect(postmortems).not.toContain("pm-learned-older");
+		expect(postmortems).not.toContain("pm-learned-other");
+		expect(body.citedIds).toEqual(["pm-learned-newest"]);
+		expect(body.sources[0]).toMatchObject({ id: "pm-learned-newest", kind: "postmortem", failureType: "db_pool_exhaustion", snippet: unrelatedToQuestion });
+
+		for (const id of ["pm-learned-older", "pm-learned-newest", "pm-learned-other"]) expect(await stub.forgetPostmortem(id)).toBe("deleted");
 	});
 
 	it("returns 503 and stores nothing when Workers AI fails", async () => {
@@ -239,6 +269,38 @@ describe("approving a run from chat", () => {
 		// The apply step re-checked live health, as it does for an approval over HTTP.
 		expect(await env.MY_DURABLE_OBJECT.getByName("triage").guardChecks("chat-run-1")).toContainEqual(expect.objectContaining({ phase: "apply", name: "permission", passed: true }));
 		expect(await say("confirm")).toContain("Nothing is waiting");
+	});
+
+	it("holds a bare /reject on the stored turn, keeps other slash messages from the model, and signs a confirm with the operator's name", async () => {
+		await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "chat-run-2");
+		await instance.modify(async (m) => {
+			await m.disableRetryDelays();
+			await m.disableSleeps();
+			await m.mockStepResult({ name: "llama-diagnose" }, rollback);
+		});
+		await env.REMEDIATION_WORKFLOW.create({ id: "chat-run-2", params: {} });
+		await instance.waitForStepResult({ name: "decide-approval" });
+
+		const model = fakeModel(() => "unused");
+		const say = async (body: unknown) => {
+			const res = await ask(model, body);
+			expect(res.status).toBe(200);
+			return (await res.json()) as ChatResponse;
+		};
+
+		expect((await say({ message: "/deploy now" })).reply).toContain('"/approve [run id]"');
+		const held = await say({ message: "/reject" });
+		expect(held.messages[1].held).toEqual({ runId: "chat-run-2", approved: false });
+		expect((await history()).at(-1)?.held).toEqual({ runId: "chat-run-2", approved: false });
+
+		const sent = await say({ message: "confirm", approver: "oncall-ada" });
+		expect(sent.reply).toContain("Sent the rejection for run chat-run-2");
+		expect(sent).toMatchObject({ sent: true });
+		expect(await say({ message: "confirm", approver: "oncall-ada" })).toMatchObject({ sent: false });
+		expect(sent.messages[1].held).toBeNull();
+		await instance.waitForStatus("complete");
+		expect(await instance.getOutput()).toMatchObject({ approval: { status: "rejected", by: "oncall-ada" } });
+		expect(model.prompts).toHaveLength(0);
 	});
 });
 

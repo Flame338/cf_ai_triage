@@ -1,4 +1,5 @@
 import { isFailureType, isKind } from "../core/boundaries";
+import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { burstIdPrefix, CHAOS_ID_PREFIX, type LogLine } from "../core/chaos";
 import type { Document, FailureType, Kind } from "../core/seed";
 
@@ -62,6 +63,19 @@ export function selectRankedDocuments(sql: SqlStorage, keys: string[], kind: Kin
 		});
 	}
 	return rows;
+}
+
+export function selectNewestLearnedPostmortem(sql: SqlStorage, failureType: FailureType): Document | null {
+	const rows = sql
+		.exec<{ id: string; title: string; body: string; created_at: number }>(
+			"SELECT id, title, body, created_at FROM documents WHERE kind = 'postmortem' AND id GLOB ? AND failure_type = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+			`${LEARNED_POSTMORTEM_PREFIX}*`,
+			failureType,
+		)
+		.toArray();
+	if (rows.length === 0) return null;
+	const [row] = rows;
+	return { id: row.id, kind: "postmortem", failureType, title: row.title, body: row.body, createdAtMs: row.created_at };
 }
 
 export const CHAOS_GLOB = `${CHAOS_ID_PREFIX}*`;

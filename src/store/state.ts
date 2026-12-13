@@ -1,5 +1,6 @@
 import { isFailureType, isHealthStatus } from "../core/boundaries";
 import type { Health } from "../core/chaos";
+import type { FailureType } from "../core/seed";
 
 export function readHealth(sql: SqlStorage): Health {
 	const row = sql.exec<{ status: string; failure_type: string | null; started_at: number }>("SELECT status, failure_type, started_at FROM health WHERE id = 1").one();
@@ -40,6 +41,11 @@ export function ensureOpenIncident(sql: SqlStorage, health: Health): string | nu
 		health.startedAtMs,
 	);
 	return id;
+}
+
+export function readNewestIncidentFailureType(sql: SqlStorage): FailureType | null {
+	const rows = sql.exec<{ failure_type: string | null }>("SELECT failure_type FROM incidents ORDER BY opened_at DESC, rowid DESC LIMIT 1").toArray();
+	return rows.length > 0 && isFailureType(rows[0].failure_type) ? rows[0].failure_type : null;
 }
 
 export function resolveOpenIncidents(sql: SqlStorage, nowMs: number): void {

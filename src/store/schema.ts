@@ -81,8 +81,12 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 	id         INTEGER PRIMARY KEY AUTOINCREMENT,
 	role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
 	content    TEXT NOT NULL,
-	cited_ids  TEXT NOT NULL DEFAULT '[]',
-	created_at INTEGER NOT NULL
+	cited_ids     TEXT NOT NULL DEFAULT '[]',
+	dropped_ids   TEXT NOT NULL DEFAULT '[]',
+	sources       TEXT NOT NULL DEFAULT '[]',
+	held_run_id   TEXT,
+	held_approved INTEGER CHECK (held_approved IN (0, 1)),
+	created_at    INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS chat_pending (
 	id         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -96,6 +100,10 @@ CREATE TABLE IF NOT EXISTS chat_pending (
 const ADDED_COLUMNS = [
 	["guard_checks", "run_id", "TEXT"],
 	["guard_checks", "phase", "TEXT"],
+	["chat_messages", "dropped_ids", "TEXT NOT NULL DEFAULT '[]'"],
+	["chat_messages", "sources", "TEXT NOT NULL DEFAULT '[]'"],
+	["chat_messages", "held_run_id", "TEXT"],
+	["chat_messages", "held_approved", "INTEGER CHECK (held_approved IN (0, 1))"],
 ] as const;
 
 // Columns go before tables: SQLite fails every later insert into a table whose foreign key names a dropped table, with "no such table".

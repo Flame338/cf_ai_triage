@@ -34,6 +34,8 @@ export interface ConsoleState {
 	killSwitch: boolean;
 	/** Remediation runs that reached the Durable Object, newest first, so a reload can find a run paused for approval. */
 	runIds: string[];
+	/** The stored conversation, oldest first. */
+	chat: ChatEntry[];
 }
 
 /** `run` and `knownErrors` say only what changed; the console reads the details over HTTP. */

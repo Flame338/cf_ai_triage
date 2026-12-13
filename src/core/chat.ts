@@ -1,5 +1,6 @@
 import { aiResponseField, MAX_QUERY_LENGTH } from "./boundaries";
 import type { Health, Verdict } from "./chaos";
+import type { PendingCommand } from "./command";
 import type { ChatMessage, Evidence, ModelRunner } from "./diagnosis";
 
 const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -24,6 +25,12 @@ export interface ChatEntry {
 	role: ChatRole;
 	content: string;
 	citedIds: string[];
+	/** Ids the model cited that the retrieval never returned; stripped from `content`. */
+	droppedIds: string[];
+	/** The retrieved documents `citedIds` point at. */
+	sources: Evidence[];
+	/** On the assistant turn that held an approve or reject: what a "confirm" right after it would send. */
+	held: PendingCommand | null;
 	createdAtMs: number;
 }
 
@@ -66,6 +73,11 @@ export function chatSearchQuery(message: string, health: Health): string {
 		query = query === "" ? term : `${query} ${term}`;
 	}
 	return query;
+}
+
+export function withNewestLearned(postmortems: Evidence[], newest: Evidence | null, slots: number): Evidence[] {
+	if (newest === null || postmortems.some((doc) => doc.id === newest.id)) return postmortems.slice(0, slots);
+	return [...postmortems.slice(0, slots - 1), newest];
 }
 
 /** The ids a reply may cite: every retrieved document, and the live state. */

@@ -64,6 +64,18 @@ describe("chat approval commands", () => {
 		expect(handle("reject f00d-0002")).toMatchObject({ pending: { runId: "f00d-0002", approved: false } });
 	});
 
+	it("lets the slash form leave out the run id, holding the one waiting run", () => {
+		expect(parseChatCommand("/approve")).toEqual({ kind: "command", approved: true, prefix: "" });
+		expect(parseChatCommand("/Reject a1b2")).toEqual({ kind: "command", approved: false, prefix: "a1b2" });
+		expect(holdChatCommand({ kind: "command", approved: false, prefix: "" }, WAITING.slice(0, 1))).toMatchObject({ pending: { runId: "a1b2c3d4-run", approved: false } });
+		expect(holdChatCommand({ kind: "command", approved: true, prefix: "" }, [])).toEqual({ pending: null, reply: "No run is waiting for approval. Nothing was held or sent." });
+		expect(handle("/approve")).toMatchObject({ pending: null, reply: expect.stringContaining("3 runs are waiting") });
+	});
+
+	it("keeps every other slash message away from the model", () => {
+		for (const message of ["/deploy now", "/", "/approve a1b2 now", "/approves"]) expect(parseChatCommand(message), message).toMatchObject({ kind: "malformed" });
+	});
+
 	it("sends only on the exact word confirm", () => {
 		expect(isConfirm("confirm")).toBe(true);
 		for (const other of ["Confirm", "confirm it", "yes", "ok confirm"]) expect(isConfirm(other)).toBe(false);
