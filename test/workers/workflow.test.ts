@@ -72,6 +72,6 @@ describe("RemediationWorkflow steps 1 to 3", () => {
 		expect(((await status.json()) as { id: string }).id).toBe(id);
 
 		expect((await SELF.fetch(`${BASE}/api/remediations/no-such-instance`)).status).toBe(404);
-		expect((await SELF.fetch(`${BASE}/api/remediations`)).status).toBe(405);
+		expect((await SELF.fetch(`${BASE}/api/remediations`, { method: "PUT" })).status).toBe(405);
 	});
 });

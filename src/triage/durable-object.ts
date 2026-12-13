@@ -9,11 +9,12 @@ import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs,
 import { SearchIndex } from "./search-index";
 import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
 import { migrate } from "../store/schema";
-import { selectGuardChecks, type GuardCheckRow } from "../store/audit";
-import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, SearchHit } from "../core/console";
+import { selectGuardChecks, selectRecentRunIds } from "../store/audit";
+import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, SearchHit } from "../core/console";
 import { buildSeed, type Document, type FailureType, type Kind } from "../core/seed";
 
 const SNAPSHOT_LOG_LINES = 60;
+const RECENT_RUNS = 8;
 
 export class MyDurableObject extends DurableObject<Env> {
 	private index!: SearchIndex;
@@ -134,6 +135,8 @@ export class MyDurableObject extends DurableObject<Env> {
 			docCount: this.index.size(),
 			byKind: countDocumentsByKind(sql),
 			logs: selectRecentChaosLogs(sql, SNAPSHOT_LOG_LINES),
+			killSwitch: readKillSwitch(sql),
+			runIds: selectRecentRunIds(sql, RECENT_RUNS),
 		};
 	}
 
@@ -146,7 +149,9 @@ export class MyDurableObject extends DurableObject<Env> {
 	/** Looks the incident's templates up in the KEDB and records the result under the run's "kedb" phase. */
 	lookupKnownError(runId: string, templates: string[]): KedbLookup {
 		const sql = this.ctx.storage.sql;
-		return this.ctx.storage.transactionSync(() => lookupNow(sql, runId, templates, Date.now()));
+		const lookup = this.ctx.storage.transactionSync(() => lookupNow(sql, runId, templates, Date.now()));
+		this.broadcast({ type: "run", runId });
+		return lookup;
 	}
 
 	/** Judges the fix from the lines logged after it, once per run, and updates health, the incident and the KEDB. */
@@ -155,6 +160,8 @@ export class MyDurableObject extends DurableObject<Env> {
 		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
 		if (postmortem !== null) this.index.apply([postmortem], []);
 		if (!verification.replayed) this.announce([]);
+		this.broadcast({ type: "run", runId });
+		this.broadcast({ type: "knownErrors" });
 		return verification;
 	}
 
@@ -177,18 +184,23 @@ export class MyDurableObject extends DurableObject<Env> {
 	/** Empties the KEDB. Reset Demo keeps it, so a second press of the same failure takes the fast path. */
 	forgetKnownErrors(): number {
 		const sql = this.ctx.storage.sql;
-		return this.ctx.storage.transactionSync(() => deleteKnownErrors(sql));
+		const deleted = this.ctx.storage.transactionSync(() => deleteKnownErrors(sql));
+		this.broadcast({ type: "knownErrors" });
+		return deleted;
 	}
 
 	/** Runs the approval policy against live state and records every check under the run's "decide" phase. */
 	decideApproval(runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"]): RecordedDecision {
 		const sql = this.ctx.storage.sql;
-		return this.ctx.storage.transactionSync(() => decideNow(sql, runId, action, outcome, Date.now()));
+		const decision = this.ctx.storage.transactionSync(() => decideNow(sql, runId, action, outcome, Date.now()));
+		this.broadcast({ type: "run", runId });
+		return decision;
 	}
 
 	recordApproval(runId: string, record: ApprovalRecord): void {
 		const sql = this.ctx.storage.sql;
 		this.ctx.storage.transactionSync(() => recordApproval(sql, runId, record, Date.now()));
+		this.broadcast({ type: "run", runId });
 	}
 
 	/** Re-checks the policy against live health and applies the action at most once per run. */
@@ -199,10 +211,11 @@ export class MyDurableObject extends DurableObject<Env> {
 			const state = this.state();
 			this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
 		}
+		this.broadcast({ type: "run", runId });
 		return result;
 	}
 
-	guardChecks(runId: string): GuardCheckRow[] {
+	guardChecks(runId: string): GuardCheck[] {
 		return selectGuardChecks(this.ctx.storage.sql, runId);
 	}
 
@@ -213,6 +226,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	/** While on, every action needs a human, whatever its risk attributes. */
 	setKillSwitch(on: boolean): boolean {
 		writeKillSwitch(this.ctx.storage.sql, on);
+		this.broadcast({ type: "killSwitch", enabled: on });
 		return on;
 	}
 
