@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { ACTION_IDS, ACTIONS, type ActionId } from "../src/actions";
+import type { Health } from "../src/chaos";
+import { CHECK_NAMES, decideApproval, DISRUPTION_BUDGET, type ApprovalContext } from "../src/policy";
+import { FAILURE_TYPES, type FailureType } from "../src/seed";
+
+function degraded(failureType: FailureType): Health {
+	return { status: "DEGRADED", failureType, startedAtMs: 0 };
+}
+
+function context(overrides: Partial<ApprovalContext> = {}): ApprovalContext {
+	return { outcome: "proposed", health: degraded("upstream_502_cascade"), appliedInIncident: 0, disruptionBudget: DISRUPTION_BUDGET, killSwitch: false, ...overrides };
+}
+
+/** A health whose failure type matches the action, so only the action's own attributes decide. */
+function matching(action: ActionId): Health {
+	return degraded(ACTIONS[action].failureType ?? "oom_memory_leak");
+}
+
+describe("decideApproval", () => {
+	it("runs a reversible, component-scoped action on its own when every precondition holds", () => {
+		const decision = decideApproval("enable_circuit_breaker", context());
+		expect(decision.verdict).toBe("auto");
+		expect(decision.reason).toBe("every check passed");
+		expect(decision.checks.every((c) => c.passed)).toBe(true);
+	});
+
+	it("reports every check, in a fixed order, with a reason", () => {
+		for (const action of [...ACTION_IDS, null]) {
+			const { checks } = decideApproval(action, context({ outcome: action === null ? "needs_human" : "proposed" }));
+			expect(checks.map((c) => c.name)).toEqual(CHECK_NAMES);
+			for (const c of checks) expect(c.reason.length).toBeGreaterThan(0);
+		}
+	});
+
+	it("requires approval for an irreversible action", () => {
+		const decision = decideApproval("terminate_idle_transactions", context({ health: degraded("db_pool_exhaustion") }));
+		expect(decision.verdict).toBe("require_approval");
+		expect(decision.checks.find((c) => c.name === "reversible")).toMatchObject({ passed: false, onFail: "require_approval" });
+		expect(decision.reason).toContain("cannot be undone");
+	});
+
+	it.each(FAILURE_TYPES)("requires approval for a service-wide action during %s", (failureType) => {
+		const decision = decideApproval("rollback_last_deploy", context({ health: degraded(failureType) }));
+		expect(decision.verdict).toBe("require_approval");
+		expect(decision.reason).toContain("whole service");
+	});
+
+	it("never runs an irreversible or service-wide action on its own, whatever the rest of the context", () => {
+		const risky = ACTION_IDS.filter((a) => !ACTIONS[a].reversible || ACTIONS[a].scope === "service");
+		expect(risky.length).toBeGreaterThan(0);
+		for (const action of risky) {
+			for (const failureType of FAILURE_TYPES) {
+				for (const killSwitch of [false, true]) {
+					for (const appliedInIncident of [0, DISRUPTION_BUDGET]) {
+						const { verdict } = decideApproval(action, context({ health: degraded(failureType), killSwitch, appliedInIncident }));
+						expect(verdict).not.toBe("auto");
+					}
+				}
+			}
+		}
+	});
+
+	it.each(ACTION_IDS)("the kill switch makes %s require approval", (action) => {
+		const decision = decideApproval(action, context({ health: matching(action), killSwitch: true }));
+		expect(decision.verdict).toBe("require_approval");
+		expect(decision.checks.find((c) => c.name === "kill_switch")?.passed).toBe(false);
+	});
+
+	it("denies when the diagnosis asked for a human", () => {
+		const decision = decideApproval(null, context({ outcome: "needs_human" }));
+		expect(decision.verdict).toBe("deny");
+		expect(decision.actionId).toBeNull();
+		expect(decision.reason).toContain("needs_human");
+	});
+
+	it("denies an action whose failure type does not match health", () => {
+		const decision = decideApproval("terminate_idle_transactions", context({ health: degraded("oom_memory_leak") }));
+		expect(decision.verdict).toBe("deny");
+		expect(decision.reason).toBe("terminate_idle_transactions treats db_pool_exhaustion; health reports oom_memory_leak");
+	});
+
+	it("denies every action, including the generic rollback, when health is HEALTHY", () => {
+		for (const action of ACTION_IDS) {
+			expect(decideApproval(action, context({ health: { status: "HEALTHY", failureType: null, startedAtMs: 0 } })).verdict).toBe("deny");
+		}
+	});
+
+	it("denies once the incident's disruption budget is spent, ahead of any approval reason", () => {
+		expect(decideApproval("cap_retries", context({ appliedInIncident: DISRUPTION_BUDGET - 1 })).verdict).toBe("auto");
+		const spent = decideApproval("rollback_last_deploy", context({ appliedInIncident: DISRUPTION_BUDGET, killSwitch: true }));
+		expect(spent.verdict).toBe("deny");
+		expect(spent.reason).toContain("budget is spent");
+		expect(spent.reason).not.toContain("kill switch");
+	});
+
+	it("takes no model confidence", () => {
+		// @ts-expect-error confidence is not part of the context: the model's number is not calibrated.
+		const decision = decideApproval("cap_retries", { ...context(), confidence: 0.01 });
+		expect(decision.verdict).toBe("auto");
+	});
+});

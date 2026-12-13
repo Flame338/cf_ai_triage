@@ -34,7 +34,21 @@ CREATE TABLE IF NOT EXISTS guard_checks (
 	check_name  TEXT NOT NULL,
 	passed      INTEGER NOT NULL CHECK (passed IN (0, 1)),
 	detail      TEXT,
-	created_at  INTEGER NOT NULL
+	created_at  INTEGER NOT NULL,
+	run_id      TEXT,
+	phase       TEXT
+);
+CREATE TABLE IF NOT EXISTS remediations (
+	run_id      TEXT PRIMARY KEY,
+	incident_id TEXT NOT NULL REFERENCES incidents (id),
+	action_id   TEXT NOT NULL,
+	approved_by TEXT NOT NULL,
+	applied_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS remediations_by_incident ON remediations (incident_id);
+CREATE TABLE IF NOT EXISTS controls (
+	id          INTEGER PRIMARY KEY CHECK (id = 1),
+	kill_switch INTEGER NOT NULL DEFAULT 0 CHECK (kill_switch IN (0, 1))
 );
 CREATE TABLE IF NOT EXISTS health (
 	id           INTEGER PRIMARY KEY CHECK (id = 1),
@@ -44,6 +58,25 @@ CREATE TABLE IF NOT EXISTS health (
 	bursts       INTEGER NOT NULL DEFAULT 0
 );
 `;
+
+/** Columns added after a table first shipped; CREATE TABLE IF NOT EXISTS leaves existing tables alone. */
+const ADDED_COLUMNS = [
+	["guard_checks", "run_id", "TEXT"],
+	["guard_checks", "phase", "TEXT"],
+] as const;
+
+/** Applies SCHEMA, adds columns that older stores lack, then builds indexes over those columns. */
+export function migrate(sql: SqlStorage, nowMs: number): void {
+	sql.exec(SCHEMA);
+	for (const [table, column, type] of ADDED_COLUMNS) {
+		const present = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
+		if (!present) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+	}
+	// One row per check per phase of a run, so a retried step overwrites its rows instead of adding more.
+	sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS guard_checks_by_run ON guard_checks (run_id, phase, check_name)");
+	sql.exec("INSERT OR IGNORE INTO controls (id, kill_switch) VALUES (1, 0)");
+	ensureHealthRow(sql, nowMs);
+}
 
 const UPSERT_DOCUMENT = `
 INSERT INTO documents (id, kind, failure_type, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -165,4 +198,106 @@ export function selectRecentChaosLogs(sql: SqlStorage, limit: number): LogLine[]
 			body: row.body,
 			createdAtMs: row.created_at,
 		}));
+}
+
+/**
+ * The open incident's id, opening one if health is unhealthy and none is open; null when HEALTHY.
+ * Stores that went DEGRADED before incidents were recorded get theirs on first use.
+ */
+export function ensureOpenIncident(sql: SqlStorage, health: Health): string | null {
+	if (health.status === "HEALTHY") return null;
+	const open = sql.exec<{ id: string }>("SELECT id FROM incidents WHERE resolved_at IS NULL ORDER BY opened_at DESC LIMIT 1").toArray();
+	if (open.length > 0) return open[0].id;
+	const id = `inc-${health.startedAtMs}`;
+	sql.exec(
+		"INSERT OR IGNORE INTO incidents (id, status, failure_type, summary, opened_at) VALUES (?, 'open', ?, ?, ?)",
+		id,
+		health.failureType,
+		`${health.failureType ?? "unknown failure"} reported`,
+		health.startedAtMs,
+	);
+	return id;
+}
+
+export function resolveOpenIncidents(sql: SqlStorage, nowMs: number): void {
+	sql.exec("UPDATE incidents SET status = 'resolved', resolved_at = ? WHERE resolved_at IS NULL", nowMs);
+}
+
+export function readKillSwitch(sql: SqlStorage): boolean {
+	return sql.exec<{ kill_switch: number }>("SELECT kill_switch FROM controls WHERE id = 1").one().kill_switch === 1;
+}
+
+export function writeKillSwitch(sql: SqlStorage, on: boolean): void {
+	sql.exec("UPDATE controls SET kill_switch = ? WHERE id = 1", on ? 1 : 0);
+}
+
+export interface GuardCheckRow {
+	phase: string;
+	name: string;
+	passed: boolean;
+	detail: string;
+	createdAtMs: number;
+}
+
+export function writeGuardChecks(sql: SqlStorage, runId: string, phase: string, incidentId: string | null, checks: { name: string; passed: boolean; detail: string }[], nowMs: number): void {
+	for (const c of checks) {
+		sql.exec(
+			`INSERT INTO guard_checks (incident_id, run_id, phase, check_name, passed, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT (run_id, phase, check_name) DO UPDATE SET
+				incident_id = excluded.incident_id, passed = excluded.passed, detail = excluded.detail, created_at = excluded.created_at`,
+			incidentId,
+			runId,
+			phase,
+			c.name,
+			c.passed ? 1 : 0,
+			c.detail,
+			nowMs,
+		);
+	}
+}
+
+export function selectGuardChecks(sql: SqlStorage, runId: string): GuardCheckRow[] {
+	return sql
+		.exec<{ phase: string; check_name: string; passed: number; detail: string | null; created_at: number }>(
+			"SELECT phase, check_name, passed, detail, created_at FROM guard_checks WHERE run_id = ? ORDER BY id",
+			runId,
+		)
+		.toArray()
+		.map((row) => ({ phase: row.phase, name: row.check_name, passed: row.passed === 1, detail: row.detail ?? "", createdAtMs: row.created_at }));
+}
+
+export interface RemediationRow {
+	runId: string;
+	incidentId: string;
+	actionId: string;
+	approvedBy: string;
+	appliedAtMs: number;
+}
+
+export function selectRemediation(sql: SqlStorage, runId: string): RemediationRow | null {
+	const rows = sql
+		.exec<{ run_id: string; incident_id: string; action_id: string; approved_by: string; applied_at: number }>(
+			"SELECT run_id, incident_id, action_id, approved_by, applied_at FROM remediations WHERE run_id = ?",
+			runId,
+		)
+		.toArray();
+	if (rows.length === 0) return null;
+	const [row] = rows;
+	return { runId: row.run_id, incidentId: row.incident_id, actionId: row.action_id, approvedBy: row.approved_by, appliedAtMs: row.applied_at };
+}
+
+/** Remediations applied to an incident by runs other than `exceptRunId`, so a run's own retry does not count against it. */
+export function countRemediations(sql: SqlStorage, incidentId: string, exceptRunId: string): number {
+	return sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM remediations WHERE incident_id = ? AND run_id != ?", incidentId, exceptRunId).one().n;
+}
+
+export function insertRemediation(sql: SqlStorage, row: RemediationRow): void {
+	sql.exec(
+		"INSERT INTO remediations (run_id, incident_id, action_id, approved_by, applied_at) VALUES (?, ?, ?, ?, ?)",
+		row.runId,
+		row.incidentId,
+		row.actionId,
+		row.approvedBy,
+		row.appliedAtMs,
+	);
 }

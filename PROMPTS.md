@@ -321,3 +321,21 @@ Session `d8f73ece-4ddd-4ab5-b6b2-33cdd7fcfab3` · commit `e48b080`
 ```text
 open a PR to main
 ```
+
+## 2026-12-13 04:33:43 +00:00
+
+Session `3d30f859-116f-5b91-96eb-430d216ddd97` · commit `7e3b861`
+
+```text
+Give each action in src/actions.ts fixed risk attributes: reversible and scope. Write a pure policy decision function, decideApproval(action, context), that combines those attributes with validating preconditions (the action's failure type matches health.failureType; the outcome isn't needs_human; the incident is within its disruption budget) and returns auto, require_approval or deny, with a reason for each check.
+
+Actions that can't be reversed or that affect the whole service always resolve to require_approval. Model confidence never enters the decision, because it isn't calibrated.
+
+The workflow enforces the decision:
+
+• The decision is recorded as its own step.
+• Approval is a human-in-the-loop waitForEvent, and a timeout means no action.
+• The apply step re-checks the preconditions against live health (TOCTOU) and is idempotent.
+• Every check is written to guard_checks.
+• A kill switch forces require_approval for everything.
+```

@@ -114,3 +114,32 @@ export function decodeDiagnosis(value: unknown): ParseResult<Diagnosis> {
 export function aiResponseField(output: unknown): unknown {
 	return isRecord(output) ? output.response : undefined;
 }
+
+export const MAX_APPROVER_LENGTH = 64;
+
+/** The payload of a human approval event, from POST /api/remediations/:id/approval or a direct sendEvent. */
+export interface ApprovalAnswer {
+	approved: boolean;
+	by: string;
+}
+
+export function decodeApprovalAnswer(value: unknown): ParseResult<ApprovalAnswer> {
+	if (!isRecord(value)) {
+		return { ok: false, error: "expected a JSON object" };
+	}
+	if (typeof value.approved !== "boolean") {
+		return { ok: false, error: "approved must be true or false" };
+	}
+	const by = typeof value.by === "string" ? value.by.trim() : "";
+	if (by === "" || by.length > MAX_APPROVER_LENGTH) {
+		return { ok: false, error: `by must name the approver in 1 to ${MAX_APPROVER_LENGTH} characters` };
+	}
+	return { ok: true, value: { approved: value.approved, by } };
+}
+
+export function decodeKillSwitch(value: unknown): ParseResult<{ enabled: boolean }> {
+	if (!isRecord(value) || typeof value.enabled !== "boolean") {
+		return { ok: false, error: "expected { \"enabled\": true | false }" };
+	}
+	return { ok: true, value: { enabled: value.enabled } };
+}
