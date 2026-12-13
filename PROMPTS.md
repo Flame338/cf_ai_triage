@@ -622,3 +622,11 @@ The goal is to let chat approve or reject a waiting run, never by accident.
 
 Done when: unit tests show "yes approve it", "approve" with no id and an unknown id all do nothing, and a workers test approves a paused run through chat and the run applies.
 ```
+
+## 2026-12-13 13:06:47 +00:00
+
+Session `a5202498-e22d-59d8-bf37-ab9101fcee2c` · commit `d9550b3`
+
+```text
+Create a pr, look for a green CI then merge to main
+```
