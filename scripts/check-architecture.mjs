@@ -13,6 +13,8 @@ const SIZE_EXEMPT = new Set(["src/luxcore/index.ts"]);
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
+// Gitignored build outputs: docs may name them, but a clean checkout has not built them yet.
+const BUILD_OUTPUTS = ["web/build"];
 const REPO_PATH = /^(src|scripts|test|docs|web|\.github|\.githooks|\.claude)\/[\w./-]*$/;
 
 const violations = [];
@@ -144,7 +146,8 @@ for (const file of DOC_FILES) {
 	const text = readFileSync(join(root, file), "utf8");
 	for (const [, token] of text.matchAll(/`([^`\s]+)`/g)) {
 		const path = token.replace(/:\d+$/, "").replace(/[),.]+$/, "");
-		if (REPO_PATH.test(path) && !existsSync(join(root, path))) {
+		const built = BUILD_OUTPUTS.some((out) => path === out || path.startsWith(`${out}/`));
+		if (REPO_PATH.test(path) && !built && !existsSync(join(root, path))) {
 			fail("doc-stale-path", file, null, `Names ${path}, which does not exist.`, "Update the path to where the code lives now, or delete the reference.");
 		}
 	}
