@@ -89,4 +89,37 @@ describe("console state projection", () => {
 		expect(done.guardChecks.some((c) => c.phase === "verify")).toBe(true);
 		ws.close(1000, "done");
 	});
+
+	it("delivers fresh state on WebSocket reconnect after a socket closes mid-incident", async () => {
+		expect((await post("/api/chaos/upstream_502_cascade")).status).toBe(200);
+		const first = await listen();
+		const second = await listen();
+		first.ws.close(1000, "network drop");
+
+		const autoFix: DiagnoseOutcome = {
+			status: "proposed",
+			diagnosis: { actionId: "cap_retries", confidence: 0.95, summary: "Upstream 502s.", rootCause: "Retry storm.", rationale: "Scripted for the test." },
+			attempts: 1,
+		};
+		await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "reconnect-1");
+		await instance.modify(async (m) => {
+			await m.disableRetryDelays();
+			await m.disableSleeps();
+			await m.mockStepResult({ name: "llama-diagnose" }, autoFix);
+		});
+		await env.REMEDIATION_WORKFLOW.create({ id: "reconnect-1", params: {} });
+		await instance.waitForStatus("complete");
+		await second.waitFor((e) => e.type === "knownErrors");
+
+		// A fresh socket after reconnect immediately receives the post-verification snapshot.
+		const reconnected = await listen();
+		const snapshot = reconnected.events.find((e) => e.type === "snapshot");
+		expect(snapshot?.type).toBe("snapshot");
+		if (snapshot?.type === "snapshot") {
+			expect(snapshot.state.health.status).toBe("HEALTHY");
+			expect(snapshot.state.runIds).toContain("reconnect-1");
+		}
+		second.ws.close(1000, "done");
+		reconnected.ws.close(1000, "done");
+	});
 });

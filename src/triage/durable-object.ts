@@ -58,6 +58,23 @@ export class MyDurableObject extends DurableObject<Env> {
 		// The console only listens; "ping" is answered by the auto-response without reaching here.
 	}
 
+	async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+		try {
+			if (code === 1000 || (code >= 3000 && code <= 4999)) ws.close(code, reason);
+			else ws.close();
+		} catch {
+			// Already closed.
+		}
+	}
+
+	async webSocketError(ws: WebSocket): Promise<void> {
+		try {
+			ws.close();
+		} catch {
+			// Already closed.
+		}
+	}
+
 	async upsertDocument(doc: Document): Promise<void> {
 		writeDocument(this.ctx.storage.sql, doc);
 		// Writes with no await between them commit as one implicit transaction; flush so abort() below cannot share it.
