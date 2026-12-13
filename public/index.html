@@ -302,6 +302,39 @@
 				border-color: var(--heal);
 				color: var(--heal);
 			}
+			.diagnosis {
+				margin: 0.6rem 0 0;
+			}
+			#gate-diagnosis .diagnosis {
+				margin-bottom: 0.6rem;
+			}
+			.diagnosis h4 {
+				margin: 0 0 0.25rem;
+				font-size: 0.85rem;
+				color: var(--muted);
+				font-weight: 600;
+			}
+			.diagnosis dl {
+				display: grid;
+				grid-template-columns: max-content 1fr;
+				gap: 0.15rem 0.75rem;
+				margin: 0;
+				font-size: 0.85rem;
+			}
+			.diagnosis dt {
+				color: var(--muted);
+			}
+			.diagnosis dd {
+				margin: 0;
+				overflow-wrap: anywhere;
+			}
+			.diagnosis .chip {
+				display: inline-block;
+				margin: 0 0.3rem 0.2rem 0;
+				padding: 0 0.4rem;
+				border: 1px solid var(--line);
+				border-radius: 4px;
+			}
 			#stages {
 				display: grid;
 				grid-template-columns: repeat(8, 1fr);
@@ -511,6 +544,7 @@
 				<div id="gate" class="card" hidden role="alert">
 					<h3>Approval needed</h3>
 					<div id="gate-proposal"></div>
+					<div id="gate-diagnosis"></div>
 					<div class="muted">Held by:</div>
 					<ul id="gate-reasons"></ul>
 					<div class="row">
@@ -529,6 +563,7 @@
 					</div>
 					<ol id="stages"></ol>
 					<p id="run-outcome" class="muted" hidden></p>
+					<div id="run-diagnosis" hidden></div>
 					<details id="decision-log" hidden>
 						<summary id="decision-summary">Decision log</summary>
 						<label class="choice"><input type="checkbox" id="failed-only" /> Failed checks only</label>
@@ -783,6 +818,7 @@
 				el('ov-run-sub').textContent = run ? `${shortId(run.id)}${run.path ? ` · ${run.path} path` : ''}` : 'press Remediate';
 				renderStages(run);
 				renderOutcome(run);
+				renderDiagnosis(run);
 				renderGate(run);
 				renderChecks(run);
 			}
@@ -814,12 +850,48 @@
 				p.textContent = text ?? '';
 			}
 
+			const percent = (n) => `${Math.round(n * 100)}%`;
+			const score = (n) => n.toFixed(2);
+
+			/** Why the run proposed its action. The compact form (for the approval gate) leaves out the rationale and the evidence. */
+			function diagnosisNode(proposal, compact) {
+				const rows = [];
+				const row = (label, ...value) => rows.push(make('dt', { textContent: label }), make('dd', {}, ...value));
+				const idChip = (id) => make('code', { className: 'chip', textContent: id });
+				if (proposal.source === 'kedb') {
+					const entry = make('code', { className: 'chip', textContent: shortId(proposal.knownErrorId), title: proposal.knownErrorId });
+					row('Matched known error', entry, ` · jaccard ${score(proposal.overlap.jaccard)}, containment ${score(proposal.overlap.containment)}`);
+					row('Proposes', make('code', { textContent: proposal.actionId }));
+				} else if (proposal.outcome.status === 'proposed') {
+					const o = proposal.outcome;
+					row('Summary', o.summary);
+					row('Root cause', o.rootCause);
+					if (!compact) row('Rationale', o.rationale);
+					row('Confidence', percent(o.confidence));
+					row('Proposes', make('code', { textContent: o.actionId }));
+					if (!compact) row('Evidence', ...(proposal.evidence.length === 0 ? ['none retrieved'] : proposal.evidence.map(idChip)));
+				} else {
+					const o = proposal.outcome;
+					row('No diagnosis', o.attempts === 0 ? o.reason : `${o.reason} (after ${o.attempts} ${o.attempts === 1 ? 'attempt' : 'attempts'})`);
+					if (o.errors.length > 0) row('Errors', make('ul', {}, ...o.errors.map((e) => make('li', { textContent: e }))));
+					if (!compact) row('Evidence', ...(proposal.evidence.length === 0 ? ['none retrieved'] : proposal.evidence.map(idChip)));
+				}
+				return make('div', { className: 'diagnosis' }, make('h4', { textContent: proposal.source === 'kedb' ? 'Known error' : 'Diagnosis' }), make('dl', {}, ...rows));
+			}
+
+			function renderDiagnosis(run) {
+				const box = el('run-diagnosis');
+				box.hidden = !run?.proposal;
+				box.replaceChildren(...(run?.proposal ? [diagnosisNode(run.proposal, false)] : []));
+			}
+
 			function renderGate(run) {
 				const gate = el('gate');
 				gate.hidden = !run?.awaitingApproval;
 				if (gate.hidden) return approverError(null);
 				const proposed = run.guardChecks.find((c) => c.phase === 'decide' && c.name === 'outcome_proposed');
 				el('gate-proposal').textContent = `Run ${run.id}: ${proposed?.detail ?? 'a proposed action'}.`;
+				el('gate-diagnosis').replaceChildren(...(run.proposal ? [diagnosisNode(run.proposal, true)] : []));
 				el('gate-reasons').replaceChildren(
 					...run.guardChecks.filter((c) => c.phase === 'decide' && !c.passed).map((c) => make('li', {}, make('code', { textContent: c.name }), ` ${c.detail}`)),
 				);

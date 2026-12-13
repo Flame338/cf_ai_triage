@@ -4,15 +4,15 @@ import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, t
 import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type PostActionScenario } from "../core/chaos";
 import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
-import { summarizeTelemetry, type DiagnoseOutcome, type Evidence, type Telemetry } from "../core/diagnosis";
+import { summarizeTelemetry, type Evidence, type Telemetry } from "../core/diagnosis";
 import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, trimChaosLogs, writeDocument } from "../store/documents";
 import { SearchIndex } from "./search-index";
 import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
 import { migrate } from "../store/schema";
-import { selectGuardChecks, selectLatestRunOutcome, selectRecentRunIds } from "../store/audit";
+import { selectGuardChecks, selectLatestRunOutcome, selectRecentRunIds, selectRunProposal, writeRunProposal } from "../store/audit";
 import { deleteChatMessages, insertChatTurn, selectChatHistory } from "../store/chat";
 import { CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, type ChatContext, type ChatEntry, type VerifiedReply } from "../core/chat";
-import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, SearchHit } from "../core/console";
+import { proposedActionOf, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
 import { buildSeed, type Document, type FailureType, type Kind } from "../core/seed";
 
 const SNAPSHOT_LOG_LINES = 60;
@@ -210,10 +210,19 @@ export class MyDurableObject extends DurableObject<Env> {
 		return deleted;
 	}
 
-	/** Runs the approval policy against live state and records every check under the run's "decide" phase. */
-	decideApproval(runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"]): RecordedDecision {
+	/**
+	 * Runs the approval policy against live state and records every check under the run's "decide" phase.
+	 * The proposal is stored in the same transaction, so a run waiting for approval can show why it proposed its action.
+	 */
+	decideApproval(runId: string, proposal: ProposalView): RecordedDecision {
 		const sql = this.ctx.storage.sql;
-		const decision = this.ctx.storage.transactionSync(() => decideNow(sql, runId, action, outcome, Date.now()));
+		const action = proposedActionOf(proposal);
+		const outcome = action === null ? "needs_human" : "proposed";
+		const decision = this.ctx.storage.transactionSync(() => {
+			const now = Date.now();
+			writeRunProposal(sql, runId, proposal, now);
+			return decideNow(sql, runId, action, outcome, now);
+		});
 		this.broadcast({ type: "run", runId });
 		return decision;
 	}
@@ -238,6 +247,10 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	guardChecks(runId: string): GuardCheck[] {
 		return selectGuardChecks(this.ctx.storage.sql, runId);
+	}
+
+	runProposal(runId: string): ProposalView | null {
+		return selectRunProposal(this.ctx.storage.sql, runId);
 	}
 
 	killSwitch(): boolean {

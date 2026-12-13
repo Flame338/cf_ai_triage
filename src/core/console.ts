@@ -1,3 +1,4 @@
+import type { ActionId } from "./actions";
 import type { Health } from "./chaos";
 import type { ChatEntry } from "./chat";
 import type { LogLine } from "./chaos";
@@ -64,6 +65,25 @@ const RUN_STAGES = ["telemetry", "kedb", "diagnose", "decide", "approval", "appl
 export type RunStage = (typeof RUN_STAGES)[number];
 export type StageState = "done" | "failed" | "active" | "pending" | "skipped";
 
+/** Why a run proposed its action, as the console shows it: the known error that matched, or the model's diagnosis (or why it gave none). */
+export type ProposalView =
+	| { source: "kedb"; knownErrorId: string; actionId: ActionId; overlap: { jaccard: number; containment: number } }
+	| {
+			source: "llama";
+			query: string;
+			/** Ids of the runbooks and postmortems LuxCore retrieved for the prompt. */
+			evidence: string[];
+			outcome:
+				| { status: "proposed"; actionId: ActionId; summary: string; rootCause: string; rationale: string; confidence: number; attempts: number }
+				| { status: "needs_human"; reason: string; errors: string[]; attempts: number };
+	  };
+
+/** The action a proposal asks for, or null when the model could not produce a valid diagnosis. */
+export function proposedActionOf(proposal: ProposalView): ActionId | null {
+	if (proposal.source === "kedb") return proposal.actionId;
+	return proposal.outcome.status === "proposed" ? proposal.outcome.actionId : null;
+}
+
 export interface RunView {
 	id: string;
 	status: RunStatus;
@@ -72,6 +92,8 @@ export interface RunView {
 	/** Every stage, in RUN_STAGES order. */
 	stages: { stage: RunStage; state: StageState }[];
 	awaitingApproval: boolean;
+	/** Why the run proposed its action; null until the decide step has run, and for runs that predate the record. */
+	proposal: ProposalView | null;
 	/** When the stabilize sleep ends, while the run is in it. */
 	stabilizeEndsAtMs: number | null;
 	guardChecks: GuardCheck[];
@@ -86,7 +108,7 @@ const LIVE: ReadonlySet<RunStatus> = new Set(["queued", "running", "waiting", "p
  * so this reads the same mid-run, after a reload, and after the run ends. Of the stages still open, a live
  * run is in the first one and the rest are pending; an ended run skipped them.
  */
-export function projectRun(id: string, status: RunStatus, guardChecks: GuardCheck[], stabilizationSeconds: number, output: unknown = null, error: string | null = null): RunView {
+export function projectRun(id: string, status: RunStatus, guardChecks: GuardCheck[], proposal: ProposalView | null, stabilizationSeconds: number, output: unknown = null, error: string | null = null): RunView {
 	const phase = (name: string) => guardChecks.filter((c) => c.phase === name);
 	const kedb = phase("kedb");
 	const decide = phase("decide");
@@ -124,6 +146,7 @@ export function projectRun(id: string, status: RunStatus, guardChecks: GuardChec
 		// Not status === "waiting": the local engine reports "running" while a run waits for an event.
 		// A decision with every check passed applies on its own, so a failed check is what holds a run here.
 		awaitingApproval: current === "approval" && decide.some((c) => !c.passed),
+		proposal,
 		stabilizeEndsAtMs: stabilizing ? applied.createdAtMs + stabilizationSeconds * 1000 : null,
 		guardChecks,
 		output,

@@ -80,6 +80,13 @@ describe("console state projection", () => {
 		const paused = runs.find((r) => r.id === "reload-1");
 		expect(paused).toMatchObject({ path: "llama", awaitingApproval: true });
 		expect(paused?.stages.find((s) => s.stage === "approval")?.state).toBe("active");
+		// The workflow output is null while paused, so the card's diagnosis comes from the stored proposal.
+		expect(paused?.output).toBeNull();
+		expect(paused?.proposal).toMatchObject({
+			source: "llama",
+			outcome: { status: "proposed", actionId: "rollback_last_deploy", summary: "Users see errors.", rootCause: "A test fault.", rationale: "Scripted for the test.", confidence: 0.99, attempts: 1 },
+		});
+		expect(paused?.proposal?.source === "llama" ? paused.proposal.evidence : null).toBeInstanceOf(Array);
 
 		expect((await post("/api/remediations/reload-1/approval", { approved: true, by: "oncall" })).status).toBe(202);
 		await instance.waitForStatus("complete");
@@ -87,6 +94,7 @@ describe("console state projection", () => {
 		expect(done.awaitingApproval).toBe(false);
 		expect(done.stages.map((s) => s.state)).toEqual(["done", "done", "done", "done", "done", "done", "done", "done"]);
 		expect(done.guardChecks.some((c) => c.phase === "verify")).toBe(true);
+		expect(done.proposal).toEqual(paused?.proposal);
 		ws.close(1000, "done");
 	});
 

@@ -128,6 +128,8 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(out.verification).toMatchObject({ verdict: "verified", knownErrorId: id });
 		expect(await knownError(id)).toMatchObject({ status: "active", verifiedCount: 2 });
 
+		expect(await triage().runProposal("fast-1")).toEqual({ source: "kedb", knownErrorId: id, actionId: "cap_retries", overlap: { jaccard: 1, containment: 1 } });
+
 		const checks = await triage().guardChecks("fast-1");
 		expect(checks).toContainEqual(expect.objectContaining({ phase: "kedb", name: "source", passed: true, detail: "kedb" }));
 		const match = checks.find((c) => c.phase === "kedb" && c.name === "kedb_match");
@@ -141,6 +143,10 @@ describe("KEDB fast path and post-action verification", () => {
 		const out = await run("cross-1", { diagnosis: "down" });
 		expect(out.proposal.source).toBe("llama");
 		expect(out.applied).toBeNull();
+		expect(await triage().runProposal("cross-1")).toMatchObject({
+			source: "llama",
+			outcome: { status: "needs_human", reason: "Workers AI did not answer", errors: ["Workers AI unavailable"], attempts: 0 },
+		});
 	});
 
 	it("still holds a fast-path fix for a human when the kill switch is on", async () => {

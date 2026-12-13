@@ -149,9 +149,10 @@ async function chat(env: Env, run: ModelRunner, message: string): Promise<Respon
 async function viewRun(env: Env, id: string): Promise<RunView | null> {
 	const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
 	if (instance === null) return null;
-	const [{ status, output, error }, guardChecks] = await Promise.all([instance.status(), triage(env).guardChecks(id)]);
+	const stub = triage(env);
+	const [{ status, output, error }, guardChecks, proposal] = await Promise.all([instance.status(), stub.guardChecks(id), stub.runProposal(id)]);
 	const stabilization = decodeStabilizationSeconds(env.VERIFY_STABILIZATION_SECONDS);
-	return projectRun(id, status, guardChecks, stabilization.ok ? stabilization.value : DEFAULT_STABILIZATION_SECONDS, output ?? null, error?.message ?? null);
+	return projectRun(id, status, guardChecks, proposal, stabilization.ok ? stabilization.value : DEFAULT_STABILIZATION_SECONDS, output ?? null, error?.message ?? null);
 }
 
 async function readJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>): Promise<ParseResult<T>> {

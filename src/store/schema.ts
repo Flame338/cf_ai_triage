@@ -72,6 +72,11 @@ CREATE TABLE IF NOT EXISTS health (
 	started_at   INTEGER NOT NULL,
 	bursts       INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS run_proposals (
+	run_id     TEXT PRIMARY KEY,
+	proposal   TEXT NOT NULL,
+	created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chat_messages (
 	id         INTEGER PRIMARY KEY AUTOINCREMENT,
 	role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),

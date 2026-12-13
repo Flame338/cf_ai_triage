@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
-import type { ActionId } from "../core/actions";
 import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
 import type { Health } from "../core/chaos";
+import type { ProposalView } from "../core/console";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
 import type { DiagnosisNotes } from "../core/learn";
@@ -65,11 +65,8 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 
 		const lookup = await step.do("kedb-lookup", DO_STEP, async (): Promise<KedbLookup> => this.triage().lookupKnownError(runId, telemetry.templates));
 		const proposal: Proposal = lookup.hit ? { source: "kedb", match: lookup } : await this.diagnose(step, telemetry);
-		const proposed = proposedAction(proposal);
 
-		const decision = await step.do("decide-approval", DO_STEP, async (): Promise<RecordedDecision> =>
-			this.triage().decideApproval(runId, proposed, proposed === null ? "needs_human" : "proposed"),
-		);
+		const decision = await step.do("decide-approval", DO_STEP, async (): Promise<RecordedDecision> => this.triage().decideApproval(runId, toProposalView(proposal)));
 		const diagnosed = { status: "diagnosed" as const, health: telemetry.health, templates: telemetry.templates, proposal, decision };
 
 		const action = decision.verdict === "deny" ? null : decision.actionId;
@@ -155,9 +152,18 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 	}
 }
 
-function proposedAction(proposal: Proposal): ActionId | null {
-	if (proposal.source === "kedb") return proposal.match.actionId;
-	return proposal.outcome.status === "proposed" ? proposal.outcome.diagnosis.actionId : null;
+/** What the console shows of a proposal. The Durable Object derives the action and outcome from it, so the stored view and the decision cannot disagree. */
+function toProposalView(proposal: Proposal): ProposalView {
+	if (proposal.source === "kedb") {
+		const { knownErrorId, actionId, overlap } = proposal.match;
+		return { source: "kedb", knownErrorId, actionId, overlap: { jaccard: overlap.jaccard, containment: overlap.containment } };
+	}
+	const { query, evidence, outcome } = proposal;
+	if (outcome.status === "needs_human") {
+		return { source: "llama", query, evidence, outcome: { status: "needs_human", reason: outcome.reason, errors: outcome.errors, attempts: outcome.attempts } };
+	}
+	const { actionId, summary, rootCause, rationale, confidence } = outcome.diagnosis;
+	return { source: "llama", query, evidence, outcome: { status: "proposed", actionId, summary, rootCause, rationale, confidence, attempts: outcome.attempts } };
 }
 
 /** What the postmortem says about the incident: the model's diagnosis, or the known error that matched. */

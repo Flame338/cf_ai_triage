@@ -1,5 +1,6 @@
 import { ACTION_IDS, isActionId, type ActionId } from "./actions";
 import { HEALTH_STATUSES, POST_ACTION_SCENARIOS, VERDICTS, type HealthStatus, type PostActionScenario, type Verdict } from "./chaos";
+import type { ProposalView } from "./console";
 import { FAILURE_TYPES, KINDS, type FailureType, type Kind } from "./seed";
 import { KNOWN_ERROR_STATUSES, type KnownErrorStatus } from "./templates";
 
@@ -205,4 +206,37 @@ export function decodeCitedIds(column: string): string[] {
 	} catch {
 		return [];
 	}
+}
+
+function stringArray(value: unknown): string[] | null {
+	return Array.isArray(value) && value.every((v): v is string => typeof v === "string") ? value : null;
+}
+
+/** The run_proposals column: JSON written by this Worker, decoded again because the schema is the only thing that vouches for it. */
+export function decodeProposalView(value: unknown): ParseResult<ProposalView> {
+	if (!isRecord(value)) return { ok: false, error: "expected a JSON object" };
+	if (value.source === "kedb") {
+		const { knownErrorId, actionId, overlap } = value;
+		if (typeof knownErrorId !== "string" || knownErrorId === "") return { ok: false, error: "knownErrorId must be a non-empty string" };
+		if (!isActionId(actionId)) return { ok: false, error: `actionId ${JSON.stringify(actionId)} is not one of ${ACTION_IDS.join(", ")}` };
+		if (!isRecord(overlap) || typeof overlap.jaccard !== "number" || typeof overlap.containment !== "number") return { ok: false, error: "overlap must hold numeric jaccard and containment" };
+		return { ok: true, value: { source: "kedb", knownErrorId, actionId, overlap: { jaccard: overlap.jaccard, containment: overlap.containment } } };
+	}
+	if (value.source !== "llama") return { ok: false, error: `source must be "kedb" or "llama", got ${JSON.stringify(value.source)}` };
+	const evidence = stringArray(value.evidence);
+	if (typeof value.query !== "string" || evidence === null) return { ok: false, error: "query must be a string and evidence an array of strings" };
+	const { outcome } = value;
+	if (!isRecord(outcome) || typeof outcome.attempts !== "number") return { ok: false, error: "outcome must hold a numeric attempts" };
+	const { attempts } = outcome;
+	if (outcome.status === "needs_human") {
+		const errors = stringArray(outcome.errors);
+		if (typeof outcome.reason !== "string" || errors === null) return { ok: false, error: "needs_human outcome must hold a reason string and an errors array of strings" };
+		return { ok: true, value: { source: "llama", query: value.query, evidence, outcome: { status: "needs_human", reason: outcome.reason, errors, attempts } } };
+	}
+	if (outcome.status !== "proposed") return { ok: false, error: `outcome.status must be "proposed" or "needs_human", got ${JSON.stringify(outcome.status)}` };
+	const { actionId, confidence, summary, rootCause, rationale } = outcome;
+	if (!isActionId(actionId)) return { ok: false, error: `actionId ${JSON.stringify(actionId)} is not one of ${ACTION_IDS.join(", ")}` };
+	if (typeof confidence !== "number" || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) return { ok: false, error: `confidence must be a number from 0 to 1, got ${JSON.stringify(confidence)}` };
+	if (typeof summary !== "string" || typeof rootCause !== "string" || typeof rationale !== "string") return { ok: false, error: "summary, rootCause and rationale must be strings" };
+	return { ok: true, value: { source: "llama", query: value.query, evidence, outcome: { status: "proposed", actionId, summary, rootCause, rationale, confidence, attempts } } };
 }
