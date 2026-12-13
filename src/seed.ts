@@ -161,7 +161,7 @@ interface FailureFacts {
 	logLines: readonly ((rng: Pcg32, service: string) => [level: string, message: string])[];
 }
 
-const FAILURES: Record<FailureType, FailureFacts> = {
+export const FAILURES: Record<FailureType, FailureFacts> = {
 	db_pool_exhaustion: {
 		label: "database connection pool exhaustion",
 		services: ["orders-api", "billing-worker", "accounts-api", "inventory-api"],
@@ -269,7 +269,7 @@ const FAILURES: Record<FailureType, FailureFacts> = {
 	},
 };
 
-const HEALTHY_LINES: readonly ((rng: Pcg32) => [service: string, message: string])[] = [
+export const HEALTHY_LINES: readonly ((rng: Pcg32) => [service: string, message: string])[] = [
 	(r) => ["orders-api", `GET /v1/orders 200 ${r.intInclusive(8, 60)}ms`],
 	(r) => ["checkout-api", `POST /v1/checkout 201 ${r.intInclusive(40, 180)}ms`],
 	(r) => ["edge-gateway", `health check passed, ${r.intInclusive(12, 24)} upstreams healthy`],

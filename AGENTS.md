@@ -16,12 +16,14 @@ Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCor
 
 | Path | Role |
 |------|------|
-| `src/index.ts` | Thin HTTP router (`/api/search`, `/api/debug/stats`) and DO export surface. |
-| `src/triage-do.ts` | `MyDurableObject` RPC surface (`upsertDocument`, `search`, `debugStats`) and LuxCore hydration. |
-| `src/schema.ts` | SQLite DDL (`documents`, `incidents`, `messages`, `guard_checks`) and typed SQLite row queries. |
+| `src/index.ts` | Thin HTTP router (`/api/search`, `/api/debug/stats`, `/api/state`, `/api/chaos/:type`, `/api/reset`, `/api/ws`) and DO export surface. |
+| `src/triage-do.ts` | `MyDurableObject` RPC surface (`upsertDocument`, `search`, `debugStats`, `chaos`, `reset`, `state`), LuxCore hydration and in-place rebuild, hibernatable WebSockets. |
+| `src/chaos.ts` | Health statuses and the PCG32 chaos burst generator (30 `chaos-` log lines per press, newest 200 kept). |
+| `src/schema.ts` | SQLite DDL (`documents`, `incidents`, `messages`, `guard_checks`, one-row `health`) and typed SQLite row queries. |
 | `src/boundaries.ts` | Pure boundary parsers for HTTP params, SQLite enums, and Workers AI JSON responses. |
 | `src/seed.ts` | Deterministic PCG32 seed corpus (8 runbooks, 20 postmortems, 250 logs). |
 | `src/luxcore/index.ts` | TypeScript memory-safe wrapper over LuxCore WASM (`luxcore.mjs`/`luxcore.wasm` stay behind this boundary). |
+| `public/index.html` | Single-screen console: chaos buttons, Reset Demo, health badge, live log tail over `/api/ws`. |
 | `test/` | Local `workerd` tests (`@cloudflare/vitest-plugin`) including Durable Object eviction and re-hydration. |
 
 ## Deeper Docs (Load Only When Needed)

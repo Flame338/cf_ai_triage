@@ -1,3 +1,4 @@
+import { HEALTH_STATUSES, type HealthStatus } from "./chaos";
 import { FAILURE_TYPES, KINDS, type FailureType, type Kind } from "./seed";
 
 export const MAX_QUERY_LENGTH = 256;
@@ -18,6 +19,10 @@ export function isKind(value: unknown): value is Kind {
 
 export function isFailureType(value: unknown): value is FailureType {
 	return typeof value === "string" && FAILURE_TYPES.some((f) => f === value);
+}
+
+export function isHealthStatus(value: unknown): value is HealthStatus {
+	return typeof value === "string" && HEALTH_STATUSES.some((s) => s === value);
 }
 
 export function parseSearchQuery(params: URLSearchParams): ParseResult<SearchQuery> {

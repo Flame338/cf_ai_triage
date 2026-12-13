@@ -250,3 +250,29 @@ Session `86e8f23d-e8d6-4480-b2a1-93e1f866c8ff` · commit `6eb46ab`
 ```text
 I've set up work builds then
 ```
+
+## 2026-12-13 03:30:38 +00:00
+
+Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `3ab7181`
+
+```text
+Chaos, health state and the console shell
+• Build: the chaos buttons and Reset Demo, a health state, an error-burst generator and a single-screen console with live updates over WebSockets.
+    ◦ Failure types: the buttons use the seed's three types (db_pool_exhaustion, upstream_502_cascade, oom_memory_leak), so each burst matches seeded runbooks and postmortems for M4's search.
+    ◦ Health state: a one-row health table in SQLite holding status, failure type and the time it started. Statuses are HEALTHY, DEGRADED and HEALING; HEALING is defined now but first set in M5.
+    ◦ Burst: one burst of about 30 log lines per press, built from the seed templates with PCG32 seeded by failure type plus a burst counter, so each press differs but stays repeatable. Write them in one transactionSync, then add them to LuxCore.
+    ◦ Chaos logs: ids start with chaos-, so no schema migration is needed. Keep only the newest 200 chaos rows to bound cold-start rebuilds.
+    ◦ Reset: delete the chaos- rows, set HEALTHY, then rebuild LuxCore in place: build a new index from SQLite, swap it in and free the old one. ctx.abort() would close every open socket.
+    ◦ Routes: POST /api/chaos/:type, POST /api/reset, GET /api/state for a snapshot, and /api/ws forwarded to the Durable Object. A chaos press while DEGRADED returns 409.
+    ◦ WebSockets: the hibernation API (ctx.acceptWebSocket), a snapshot on connect, then health and logs events. The page fetches /api/state again after a reconnect.
+• Learn: with hibernation, the object can leave memory while sockets stay open, and each wake reruns the constructor and rebuilds LuxCore. That is why the chaos-log cap matters.
+• Done when: each chaos button produces a distinct, believable burst; Reset returns to 278 documents and HEALTHY; DEGRADED survives eviction. Tests pin all three.
+```
+
+## 2026-12-13 03:32:34 +00:00
+
+Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `3ab7181`
+
+```text
+Log your commits M3
+```

@@ -93,6 +93,14 @@ LuxCore index from them at each hydration: 8 runbooks, 20 postmortems and 250 lo
   but the split between WebAssembly start-up and indexing was not profiled. More documents will push
   cold starts past 10 ms. As the probe above found, that is not a hard cutoff per request.
 
+## Chaos logs and hibernation (M3, not yet measured)
+
+Each chaos press adds 30 `chaos-` log rows. The console holds WebSockets through the hibernation API, so
+the object can leave memory while sockets stay open, and every wake reruns the constructor and rebuilds
+the index from SQLite. To bound that rebuild, the DO keeps only the newest 200 chaos rows: at most 478
+documents, about 1.7 times the 278 measured above. Expect cold starts above 10 ms at the cap. Reset
+deletes the chaos rows and rebuilds the index in place, without `ctx.abort()`, so open sockets survive it.
+
 ## Where the limits would start to bite
 
 The probe gives a rough scale. Indexing costs about 0.04–0.1 ms of CPU per ~1 KB runbook: 52 ms for 500
