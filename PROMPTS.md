@@ -576,3 +576,11 @@ Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `9f81576`
 ```text
 merge when CI is green
 ```
+
+## 2026-12-13 09:50:56 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `e71f792`
+
+```text
+reset the demo and retest on a clean history
+```
