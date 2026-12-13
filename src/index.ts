@@ -1,9 +1,12 @@
 import { isFailureType, parseSearchQuery } from "./boundaries";
 import { MyDurableObject, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type SearchHit } from "./triage-do";
 
-export { MyDurableObject, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type SearchHit };
+import { RemediationWorkflow, type RemediationResult } from "./workflow";
+
+export { MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RemediationResult, type SearchHit };
 
 const CHAOS_PREFIX = "/api/chaos/";
+const REMEDIATIONS = "/api/remediations";
 
 export default {
 	async fetch(request, env): Promise<Response> {
@@ -33,6 +36,18 @@ export default {
 		if (pathname === "/api/reset") {
 			if (method !== "POST") return methodNotAllowed("POST");
 			return json(await triage(env).reset());
+		}
+		if (pathname === REMEDIATIONS) {
+			if (method !== "POST") return methodNotAllowed("POST");
+			const instance = await env.REMEDIATION_WORKFLOW.create({ params: {} });
+			return json({ id: instance.id, status: await instance.status() }, 202);
+		}
+		if (pathname.startsWith(`${REMEDIATIONS}/`)) {
+			if (method !== "GET") return methodNotAllowed("GET");
+			const id = pathname.slice(REMEDIATIONS.length + 1);
+			const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
+			if (instance === null) return json({ error: `unknown remediation: ${id}` }, 404);
+			return json({ id, ...(await instance.status()) });
 		}
 		if (pathname.startsWith(CHAOS_PREFIX)) {
 			const failureType = pathname.slice(CHAOS_PREFIX.length);
