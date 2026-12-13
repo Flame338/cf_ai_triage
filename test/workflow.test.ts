@@ -61,6 +61,11 @@ describe("RemediationWorkflow steps 1 to 3", () => {
 		const { id } = (await res.json()) as { id: string };
 		expect(typeof id).toBe("string");
 		expect((await post("/api/remediations", { scenario: "explodes" })).status).toBe(400);
+		expect((await SELF.fetch(`${BASE}/api/remediations`, { method: "POST", body: "{" })).status).toBe(400);
+		// An empty POST reaches a deployed Worker with a non-null, zero-length body.
+		const empty = await SELF.fetch(`${BASE}/api/remediations`, { method: "POST", body: "" });
+		expect(empty.status).toBe(202);
+		expect(((await empty.json()) as { params: unknown }).params).toEqual({ scenario: "heals" });
 
 		const status = await SELF.fetch(`${BASE}/api/remediations/${id}`);
 		expect(status.status).toBe(200);

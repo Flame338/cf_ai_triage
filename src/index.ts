@@ -40,7 +40,7 @@ export default {
 		}
 		if (pathname === REMEDIATIONS) {
 			if (method !== "POST") return methodNotAllowed("POST");
-			const params = request.body === null ? decodeRemediationParams(undefined) : await readJson(request, decodeRemediationParams);
+			const params = await readOptionalJson(request, decodeRemediationParams);
 			if (!params.ok) return json({ error: params.error }, 400);
 			const instance = await env.REMEDIATION_WORKFLOW.create({ params: params.value });
 			return json({ id: instance.id, params: params.value, status: await instance.status() }, 202);
@@ -100,6 +100,17 @@ async function readJson<T>(request: Request, decode: (value: unknown) => ParseRe
 		return { ok: false, error: "body must be JSON" };
 	}
 	return decode(body);
+}
+
+/** Like readJson, but an empty body (which Workers still hands over as a stream) decodes as undefined. */
+async function readOptionalJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>): Promise<ParseResult<T>> {
+	const text = await request.text();
+	if (text.trim() === "") return decode(undefined);
+	try {
+		return decode(JSON.parse(text));
+	} catch {
+		return { ok: false, error: "body must be JSON" };
+	}
 }
 
 function methodNotAllowed(allow: string): Response {
