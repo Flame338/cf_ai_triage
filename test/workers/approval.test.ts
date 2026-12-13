@@ -83,7 +83,10 @@ describe("approval policy in RemediationWorkflow", () => {
 		expect(out.decision.verdict).toBe("require_approval");
 		expect(out.approval).toEqual({ status: "approved", by: "oncall" });
 		expect(out.applied).toMatchObject({ status: "applied", approvedBy: "oncall" });
-		expect(await guardChecks("approve-1")).toContainEqual(expect.objectContaining({ phase: "approval", name: "human_approval", passed: true }));
+		const checks = await guardChecks("approve-1");
+		expect(checks).toContainEqual(expect.objectContaining({ phase: "approval", name: "human_approval", passed: true }));
+		// The approval gate shows these details to the operator, so they carry no policy syntax.
+		expect(checks.filter((c) => c.phase === "decide").map((c) => c.detail)).not.toContainEqual(expect.stringContaining("on fail"));
 	});
 
 	it("takes no action when the approval times out", async () => {

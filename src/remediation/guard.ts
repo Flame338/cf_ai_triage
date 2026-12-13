@@ -107,7 +107,7 @@ export function applyNow(sql: SqlStorage, runId: string, action: ActionId, appro
 }
 
 function toRow(check: PolicyCheck): { name: string; passed: boolean; detail: string } {
-	return { name: check.name, passed: check.passed, detail: `${check.reason} (on fail: ${check.onFail})` };
+	return { name: check.name, passed: check.passed, detail: check.reason };
 }
 
 function describeApproval(record: ApprovalRecord): string {
