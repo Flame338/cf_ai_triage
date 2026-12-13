@@ -14,6 +14,8 @@ const SHORT_FOLLOW_UP_WORDS = 5;
 const ABSTAIN = "I can't answer that from the retrieved runbooks and postmortems.";
 /** The citation for a fact read from <state>, which no document holds. */
 const STATE_ID = "state";
+/** The <state> line for an incident no remediation has been applied to. */
+const NO_RUN = "none; nothing has been applied to this incident yet, so there is no fix to verify";
 
 export type ChatRole = "user" | "assistant";
 
@@ -77,7 +79,7 @@ export function citableIds(context: ChatContext): string[] {
  */
 export function buildChatPrompt(context: ChatContext, message: string): ChatMessage[] {
 	const docs = [...context.runbooks, ...context.postmortems].map((d) => `[${d.id}] (${d.kind}) ${d.title}\n${d.snippet}`).join("\n\n");
-	const run = context.lastRun === null ? "none; nothing has been applied to this incident yet, so there is no fix to verify" : `${context.lastRun.runId} applied ${context.lastRun.actionId}, verdict ${context.lastRun.verdict ?? "pending"}`;
+	const run = context.lastRun === null ? NO_RUN : `${context.lastRun.runId} applied ${context.lastRun.actionId}, verdict ${context.lastRun.verdict ?? "pending"}`;
 	const state = `health: ${context.health.status}${context.health.failureType === null ? "" : ` (${context.health.failureType})`}\nlatest remediation: ${run}`;
 	return [
 		{
@@ -88,6 +90,9 @@ export function buildChatPrompt(context: ChatContext, message: string): ChatMess
 				"Answer in at most 3 sentences and cite every document you rely on by its id in square brackets, like [rb-incident-triage]. " +
 				`Cite a fact from <state>, such as the current health or whether the latest remediation was verified, as [${STATE_ID}], never with a document id. ` +
 				"The documents describe past incidents: cite them for causes and fixes, not as evidence of what happened in the current incident. " +
+				"Cite a document only for a claim its text supports; never cite documents to say they do not apply. " +
+				`For example, when <state> says "latest remediation: ${NO_RUN}" and the question is "Did the fix work?", answer: ` +
+				`"No fix has been applied to this incident yet, so there is nothing to verify [${STATE_ID}]." ` +
 				`Cite only ids listed in <documents>, or [${STATE_ID}]. If neither the documents nor the state support an answer, reply exactly: ${ABSTAIN} Never add that sentence to an answer you did give.`,
 		},
 		...context.history.map((entry): ChatMessage => ({ role: entry.role, content: entry.content })),
