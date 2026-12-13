@@ -100,7 +100,8 @@ export function buildDiagnosisPrompt(telemetry: Telemetry, evidence: Evidence[])
 				"then propose exactly one remediation. actionId must be one of these ids:\n" +
 				actions +
 				"\nconfidence is your probability, from 0 to 1, that the action resolves the incident. " +
-				"summary is one sentence on what users see, rootCause names the most likely cause, rationale cites the documents by id. " +
+				"summary is one sentence on what users see, rootCause names the most likely cause, " +
+				"rationale is one or two sentences on which log evidence points to that cause and why the action fixes it, naming the supporting documents by id in square brackets. " +
 				"Reply with only a JSON object with the keys actionId, confidence, summary, rootCause and rationale.",
 		},
 		{

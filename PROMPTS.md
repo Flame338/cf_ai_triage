@@ -718,3 +718,51 @@ Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `cc625c0`
 ```text
 Create PR, then merge to main on CI success
 ```
+
+## 2026-12-13 21:30:20 +05:30
+
+Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `3730eae`
+
+```text
+delete the claude/chat-state-none branch too
+```
+
+## 2026-12-13 21:35:50 +05:30
+
+Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `3730eae`
+
+```text
+Find merged ones
+```
+
+## 2026-12-13 21:38:25 +05:30
+
+Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `3730eae`
+
+```text
+Delete them
+```
+
+## 2026-12-13 21:40:26 +05:30
+
+Session `489c2c55-3f5c-4942-b55b-1b65d3794d5e` · commit `3730eae`
+
+```text
+Be frank with me. Have I lost the plot? My assignment is no longer fun & intuitive https://cf-ai-triage.stevethomas499.workers.dev/. Is it just because I've been crunching this?
+```
+
+## 2026-12-13 21:43:37 +05:30
+
+Session `489c2c55-3f5c-4942-b55b-1b65d3794d5e` · commit `3730eae`
+
+```text
+Yes, do it here
+```
+
+## 2026-12-13 21:52:11 +05:30
+
+Session `489c2c55-3f5c-4942-b55b-1b65d3794d5e` · commit `3730eae`
+
+```text
+Commit the working tree changes with a sensible message.
+```
