@@ -6,47 +6,45 @@ Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCor
 
 | Command | Purpose |
 |---------|---------|
-| `npm run check` | Single verification gate (Workers + test typecheck, architecture fitness, local `workerd` tests). Run before every commit. |
-| `npm run repomap` | Print live exported symbols, DO RPC methods, and HTTP routes across `src/`. |
+| `npm run check` | The single gate: typecheck, architecture fitness, unit tests on Node, then workers tests on `workerd`. Quiet on pass. Run before every commit. |
+| `npm run test:unit` | Pure-core tests on Node, under a second. Use while editing `src/core/`. |
+| `npm run repomap` | Overview of every module and its exports in 60 lines or fewer. `npm run repomap -- <path>` prints full signatures for one folder or file. |
 | `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` after changing bindings in `wrangler.jsonc`. |
-| `npm run dev` | Local Wrangler dev server (`Local Explorer` at `/cdn-cgi/local/explorer/api/...`). |
-| `npm run deploy` | Deploy to Cloudflare Workers by hand. Workers Builds (Cloudflare's Git integration) deploys each push to `main`; GitHub Actions (`.github/workflows/ci.yml`) runs `npm run check` on every PR and push. |
+| `npm run dev` | Local Wrangler dev server. |
+| `npm run deploy` | Deploy by hand. Workers Builds deploys each push to `main`; `.github/workflows/ci.yml` runs `npm run check` on every PR and push. |
 
-## Codebase Map
+## Domain index
 
-| Path | Role |
-|------|------|
-| `src/index.ts` | Thin HTTP router (`/api/search`, `/api/debug/stats`, `/api/state`, `/api/chaos/:type`, `/api/reset`, `/api/ws`, `GET`/`POST /api/kill-switch`, `POST /api/remediations` (optional `{scenario}`), `GET /api/remediations/:id` with its guard checks, `GET`/`DELETE /api/known-errors`, `DELETE /api/postmortems/:id` (generated `pm-learned-*` only), `POST /api/remediations/:id/approval`) and DO and Workflow export surface. |
-| `src/triage-do.ts` | `MyDurableObject` RPC surface (`upsertDocument`, `search`, `collectTelemetry`, `lookupKnownError`, `decideApproval`, `recordApproval`, `applyRemediation`, `emitPostAction`, `verifyHealing`, `knownErrors`, `forgetKnownErrors`, `forgetPostmortem`, `guardChecks`, `killSwitch`, `setKillSwitch`, `debugStats`, `chaos`, `reset`, `state`), LuxCore hydration and in-place rebuild, hibernatable WebSockets. |
-| `src/console.ts` | Wire types the Durable Object hands to the router and the console (`SearchHit`, `DebugStats`, `ConsoleState`, `ConsoleEvent`, `ChaosResult`). |
-| `src/chaos.ts` | Health statuses, verdicts, and the PCG32 generators: chaos bursts (30 `chaos-` log lines per press, newest 200 kept) and post-action lines per scenario (`heals`, `persists`, `silent`). |
-| `src/workflow.ts` | `RemediationWorkflow`: `collect-telemetry`, `kedb-lookup` (a hit skips the next two), `luxcore-search`, `llama-diagnose` (falls back to `needs_human` if Workers AI stays down), `decide-approval`, `await-approval` (`waitForEvent`; timeout means no action), `record-approval`, `apply-remediation`, `emit-post-action`, `stabilize` (`step.sleep`, `VERIFY_STABILIZATION_SECONDS`), `verify-healing`. |
-| `src/policy.ts` | Pure `decideApproval(action, context)`: preconditions deny, irreversible or service-wide actions and the kill switch require approval, else auto. Never reads model confidence. |
-| `src/guard.ts` | SQLite shell around the policy: live context, guard_checks writes per phase, the TOCTOU re-check (`checkApply`), and the idempotent apply that moves health to HEALING. |
-| `src/templates.ts` | Pure log-template normalizer (`templateOf`, `templateSet`) and template-set matching (`overlap`, `matchTemplates`: Jaccard and containment over `MATCH_THRESHOLD`, unique top match). |
-| `src/kedb.ts` | SQLite shell around the KEDB: `lookupNow` (writes the `kedb` phase), `verifyNow` (three-valued verdict, health and incident transitions, retain or demote and write the postmortem once per run), and the `known_errors` and `verifications` queries. |
-| `src/learn.ts` | Pure generated-postmortem builder; `verify-healing` writes one per verified fix and LuxCore indexes it. |
-| `src/remediation.ts` | Telemetry summary, search query, diagnosis prompt and JSON schema, and `diagnose()`: validate, retry once with the error, else propose no action and ask a human. |
-| `src/actions.ts` | Catalog of remediation `actionId`s the model may propose, each with fixed `reversible` and `scope`. |
-| `src/schema.ts` | SQLite DDL and column migrations (`documents`, `incidents`, `messages`, `guard_checks`, `remediations`, `known_errors`, `known_error_templates`, `verifications`, one-row `health` and `controls`) and typed SQLite row queries. |
-| `src/boundaries.ts` | Pure boundary parsers for HTTP params, SQLite enums, and Workers AI JSON responses (`decodeDiagnosis`). |
-| `src/seed.ts` | Deterministic PCG32 seed corpus (8 runbooks, 20 postmortems, 250 logs). |
-| `src/luxcore/index.ts` | TypeScript memory-safe wrapper over LuxCore WASM (`luxcore.mjs`/`luxcore.wasm` stay behind this boundary). |
-| `public/index.html` | Single-screen console: chaos buttons, Reset Demo, health badge, live log tail over `/api/ws`. |
-| `test/` | Local `workerd` tests (`@cloudflare/vitest-plugin`) including Durable Object eviction and re-hydration. |
+Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run check` enforces it.
 
-## Deeper Docs (Load Only When Needed)
+| Layer | Role | May import |
+|-------|------|------------|
+| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, log templates, postmortem builder, seed corpus, boundary parsers, console wire types. Pure, runs on Node. | nothing outside itself |
+| `src/luxcore/` | Memory-safe wrapper over the LuxCore WASM build. | nothing outside itself |
+| `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, and the audit trail. | `src/core/` |
+| `src/remediation/` | `RemediationWorkflow` and its SQLite shells: the approval guard and the Known Error Database (KEDB). | `src/core/`, `src/store/` |
+| `src/triage/` | `MyDurableObject` (RPC surface, hibernatable WebSockets) and the LuxCore `SearchIndex` it rebuilds from SQLite. | everything above |
+| `src/index.ts` | HTTP router and the Worker's export surface. | `src/core/`, `src/triage/`, `src/remediation/` |
+| `public/index.html` | Single-screen console. | |
+| `test/unit/` | Node tests of `src/core/` only. | |
+| `test/workers/` | `workerd` tests of the Durable Object, the Workflow and HTTP routes. | |
 
-- LuxCore WASM build flags and sizes: `src/luxcore/README.md`
+## Deeper docs (load only when needed)
+
+- KEDB fingerprints and the verify loop: `docs/kedb.md`
 - Workers Free plan CPU and memory measurements: `docs/free-plan-fit.md`
-- KEDB fingerprints, why exact hashing drifts, and the verify loop: `docs/kedb.md`
-- Prompt history logging and commit trailers: `CLAUDE.md` (enforced mechanically by `.githooks/commit-msg`)
-- Cloudflare Workers, Durable Objects, and Workers AI current APIs/limits: `https://developers.cloudflare.com/workers/` (retrieve current docs before changing bindings, migrations, or AI calls)
+- LuxCore WASM build flags and sizes: `src/luxcore/README.md`
+- Prompt history and commit trailers: `CLAUDE.md`
+- Current Workers, Durable Objects and Workers AI APIs: https://developers.cloudflare.com/workers/ (read before changing bindings, migrations or AI calls)
 
-## Enforced Invariants
+## Enforced invariants
 
-`npm run check` fails fast with remediation instructions if any of these break:
-- `src/**/*.ts` is strictly Workers-only (no `node:` imports, no Node types in `tsconfig.json`).
-- No `as` type assertions in `src/` (except `as const`); parse at boundaries in `src/boundaries.ts`.
-- No direct imports of `luxcore.mjs` or `luxcore.wasm` outside `src/luxcore/`.
-- No stray `*.json` dumps in the repo root; `.ignore` excludes `worker-configuration.d.ts`, `src/luxcore/luxcore.mjs`, and `PROMPTS.md` from search tools.
+`scripts/check-architecture.mjs` fails with a fix for each of these:
+
+- Layer direction as above. Only `src/triage/` and `src/remediation/` import `cloudflare:*`. `src/core/` never names `SqlStorage`, storage, workflow or `Env` handles.
+- `src/` is Workers-only: no `node:` imports, no `as` casts except `as const` (parse in `src/core/boundaries.ts`), and LuxCore's generated files stay behind `src/luxcore/`.
+- `test/unit/` imports only `vitest` and `src/core/`.
+- No dead exports, and no table that nothing queries. Retire a table through `DROPPED_TABLES` in `src/store/schema.ts`.
+- Workflow step names are unique string literals.
+- `wrangler.jsonc` previews declare the same bindings and vars as the top level, under their own workflow name.
+- Every repo path named in these docs or in `src/` comments exists, and this index lists every layer.

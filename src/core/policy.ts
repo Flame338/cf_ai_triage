@@ -1,6 +1,6 @@
 import { ACTIONS, type ActionId } from "./actions";
 import type { Health } from "./chaos";
-import type { DiagnoseOutcome } from "./remediation";
+import type { DiagnoseOutcome } from "./diagnosis";
 
 export type Verdict = "auto" | "require_approval" | "deny";
 

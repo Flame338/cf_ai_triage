@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildBurst } from "../src/chaos";
-import { summarizeTelemetry } from "../src/remediation";
-import { FAILURE_TYPES } from "../src/seed";
-import { matchTemplates, overlap, templateOf, templateSet } from "../src/templates";
+import { buildBurst } from "../../src/core/chaos";
+import { summarizeTelemetry } from "../../src/core/diagnosis";
+import { FAILURE_TYPES } from "../../src/core/seed";
+import { matchTemplates, overlap, templateOf, templateSet } from "../../src/core/templates";
 
 const NOW = Date.UTC(2026, 11, 13);
 const BURSTS = 100;

@@ -1,11 +1,11 @@
 import { ACTION_IDS, ACTIONS } from "./actions";
 import { aiResponseField, decodeDiagnosis, MAX_QUERY_LENGTH, parseAiJson, type Diagnosis } from "./boundaries";
 import type { Health } from "./chaos";
-import type { LogLine } from "./schema";
+import type { LogLine } from "./chaos";
 import type { FailureType, Kind } from "./seed";
 import { templateSet } from "./templates";
 
-export const DIAGNOSE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const DIAGNOSE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 /** What collect-telemetry hands to the later steps; small enough to store as a step result. */
 export interface Telemetry {
@@ -76,7 +76,7 @@ export function searchQueryFor(telemetry: Telemetry): string {
 	return query;
 }
 
-export const DIAGNOSIS_JSON_SCHEMA = {
+const DIAGNOSIS_JSON_SCHEMA = {
 	type: "object",
 	properties: {
 		actionId: { type: "string", enum: ACTION_IDS },

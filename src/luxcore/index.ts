@@ -8,7 +8,7 @@ import createLuxCore, { type LuxCoreModule } from "./luxcore.mjs";
 
 export type { LuxCoreModule };
 
-export const LuxStatus = {
+const LuxStatus = {
 	OK: 0,
 	INVALID_ARGUMENT: 1,
 	NOT_FOUND: 2,
@@ -20,7 +20,7 @@ export const LuxStatus = {
 	MISSING_POSITIONS: 8,
 } as const;
 
-export class LuxError extends Error {
+class LuxError extends Error {
 	constructor(
 		readonly status: number,
 		message: string,
@@ -60,13 +60,6 @@ export function instantiateLuxCore(): Promise<LuxCoreModule> {
 			return instance.exports;
 		},
 	});
-}
-
-/** Linear memory in use: the heap size, and how far the allocator has handed out memory. */
-export function heapStats(m: LuxCoreModule): { heapBytes: number; probe: number } {
-	const probe = m._malloc(64);
-	m._free(probe);
-	return { heapBytes: m.HEAPU8.length, probe };
 }
 
 /** The allocations of one call into the module, all released together. */

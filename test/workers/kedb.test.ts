@@ -1,10 +1,10 @@
 import { SELF, env, introspectWorkflowInstance, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ActionId } from "../src/actions";
-import type { PostActionScenario } from "../src/chaos";
-import type { RemediationResult } from "../src/index";
-import type { DiagnoseOutcome } from "../src/remediation";
-import type { FailureType } from "../src/seed";
+import type { ActionId } from "../../src/core/actions";
+import type { PostActionScenario } from "../../src/core/chaos";
+import type { RemediationResult } from "../../src/index";
+import type { DiagnoseOutcome } from "../../src/core/diagnosis";
+import type { FailureType } from "../../src/core/seed";
 
 const BASE = "https://triage.test";
 const NOTES = { summary: "Users see errors.", rootCause: "A test fault." };

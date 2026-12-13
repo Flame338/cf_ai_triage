@@ -1,11 +1,11 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
-import type { ActionId } from "./actions";
-import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "./boundaries";
-import type { Health } from "./chaos";
+import type { ActionId } from "../core/actions";
+import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
+import type { Health } from "../core/chaos";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
-import type { DiagnosisNotes } from "./learn";
-import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "./remediation";
+import type { DiagnosisNotes } from "../core/learn";
+import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "../core/diagnosis";
 
 /** Workflow input; a missing scenario means the fix heals. Decoded again in run(), since a direct create can pass anything. */
 export type RemediationInput = Partial<RemediationParams>;
@@ -34,7 +34,7 @@ export type RemediationResult =
 /** The event a human sends to answer a require_approval decision; see POST /api/remediations/:id/approval. */
 export const APPROVAL_EVENT = "approval";
 /** No answer by then means no action. */
-export const APPROVAL_TIMEOUT = "30 minutes";
+const APPROVAL_TIMEOUT = "30 minutes";
 
 const RUNBOOK_HITS = 3;
 const POSTMORTEM_HITS = 2;

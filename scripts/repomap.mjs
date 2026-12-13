@@ -1,78 +1,52 @@
-// Prints a compact symbol and RPC entry-point map of src/**/*.ts.
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { LAYERS } from "./layers.mjs";
+import { parseTree } from "./ts-surface.mjs";
 
-const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const OVERVIEW_BUDGET = 60;
+const LINE_WIDTH = 160;
 
-function walkTs(dir) {
+const modules = parseTree("src");
+const target = process.argv[2]?.replaceAll("\\", "/").replace(/^\.\//, "");
+
+const clip = (text) => (text.length > LINE_WIDTH ? `${text.slice(0, LINE_WIDTH - 1)}…` : text);
+const routes = [...new Set(modules.flatMap((m) => [...m.text.matchAll(/["'](\/api\/[\w/:-]*)["']/g)].map((r) => r[1])))].sort();
+
+function overview() {
+	const out = ["# Repository map (src/). Drill down: npm run repomap -- <path>"];
+	for (const layer of LAYERS) {
+		const inLayer = modules.filter((m) => m.path === layer.path || m.path.startsWith(layer.path));
+		out.push(`${layer.path}  ${layer.role}${layer.mayImport.length ? `  (imports ${layer.mayImport.join(" ")})` : ""}`);
+		for (const m of inLayer) {
+			const names = m.exports.map((e) => e.name).join(" ");
+			out.push(clip(`  ${m.path.slice(layer.path.endsWith("/") ? layer.path.length : 4)} ${m.lines}L  ${names}`));
+		}
+	}
+	out.push(clip(`routes: ${routes.join(" ")}`));
+	if (out.length > OVERVIEW_BUDGET) {
+		return [out[0], ...LAYERS.map((l) => clip(`${l.path}  ${modules.filter((m) => m.path.startsWith(l.path) || m.path === l.path).map((m) => m.path.split("/").pop()).join(" ")}`)), out.at(-1)];
+	}
+	return out;
+}
+
+function drilldown(prefix) {
+	const picked = modules.filter((m) => m.path === prefix || m.path.startsWith(prefix.endsWith("/") || prefix.endsWith(".ts") ? prefix : `${prefix}/`));
+	if (picked.length === 0) {
+		console.error(`repomap: no TypeScript modules under ${prefix}`);
+		process.exit(1);
+	}
 	const out = [];
-	for (const entry of readdirSync(dir).sort()) {
-		const full = join(dir, entry);
-		const st = statSync(full);
-		if (st.isDirectory()) {
-			out.push(...walkTs(full));
-		} else if (entry.endsWith(".ts") && !entry.endsWith(".d.ts")) {
-			out.push(full);
+	for (const m of picked) {
+		const deps = [...new Set(m.imports.map((i) => i.path))].join(" ");
+		out.push(`${m.path} (${m.lines}L)${deps ? `  imports ${deps}` : ""}`);
+		for (const e of m.exports) {
+			if (typeof e.signature === "string") {
+				out.push(`  ${m.path}:${e.line}  ${e.signature}`);
+			} else {
+				out.push(`  ${m.path}:${e.line}  ${e.signature.head}`);
+				for (const member of e.signature.members) out.push(`    ${member}`);
+			}
 		}
 	}
 	return out;
 }
 
-const files = walkTs(join(root, "src"));
-const linesOut = ["# Repository Map (src/)", ""];
-
-for (const full of files) {
-	const rel = relative(root, full).replaceAll("\\", "/");
-	const text = readFileSync(full, "utf8");
-	const lines = text.split(/\r?\n/);
-	const symbols = [];
-	const routes = new Set();
-
-	let inExportedClass = false;
-	let braceDepth = 0;
-
-	for (const line of lines) {
-		for (const match of line.matchAll(/["'](\/api\/[a-zA-Z0-9/_-]+)["']/g)) {
-			routes.add(match[1]);
-		}
-
-		const exp = line.match(/^export\s+(async\s+)?(function|class|interface|type|const)\s+([A-Za-z0-9_]+)(.*)$/);
-		if (exp) {
-			const [, , kind, name, rest] = exp;
-			if (kind === "class") {
-				symbols.push(`class ${name}`);
-				inExportedClass = true;
-				braceDepth = (line.match(/\{/g)?.length ?? 0) - (line.match(/\}/g)?.length ?? 0);
-			} else if (kind === "function") {
-				const sig = rest.replace(/\s*\{.*$/, "").trim();
-				symbols.push(`fn ${name}${sig}`);
-			} else {
-				symbols.push(`${kind} ${name}`);
-			}
-			continue;
-		}
-
-		if (inExportedClass) {
-			if (braceDepth === 1) {
-				const method = line.match(/^\t(async\s+|static\s+)?([a-zA-Z0-9_]+)\s*\(([^)]*)\)(?:\s*:\s*([^{]+))?\s*\{/);
-				if (method && method[2] !== "constructor" && !line.includes("private ")) {
-					const [, mod, name, params, ret] = method;
-					const retPart = ret ? `: ${ret.trim()}` : "";
-					symbols.push(`  .${mod ? mod.trim() + " " : ""}${name}(${params.trim()})${retPart}`);
-				}
-			}
-			braceDepth += (line.match(/\{/g)?.length ?? 0) - (line.match(/\}/g)?.length ?? 0);
-			if (braceDepth <= 0) {
-				inExportedClass = false;
-			}
-		}
-	}
-
-	linesOut.push(`${rel} (${lines.length}L)${routes.size > 0 ? ` routes: ${[...routes].join(", ")}` : ""}`);
-	for (const sym of symbols) {
-		linesOut.push(`  ${sym}`);
-	}
-}
-
-console.log(linesOut.join("\n"));
+console.log((target ? drilldown(target) : overview()).join("\n"));

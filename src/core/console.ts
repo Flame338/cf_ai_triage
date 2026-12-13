@@ -1,5 +1,5 @@
 import type { Health } from "./chaos";
-import type { LogLine } from "./schema";
+import type { LogLine } from "./chaos";
 import type { FailureType, Kind } from "./seed";
 
 /** What the Durable Object hands to the router and the console: search hits, stats, state and WebSocket events. */

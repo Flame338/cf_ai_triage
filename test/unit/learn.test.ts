@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildBurst } from "../src/chaos";
-import { buildPostmortem, LEARNED_POSTMORTEM_PREFIX } from "../src/learn";
-import { templateSet } from "../src/templates";
+import { buildBurst } from "../../src/core/chaos";
+import { buildPostmortem, LEARNED_POSTMORTEM_PREFIX } from "../../src/core/learn";
+import { templateSet } from "../../src/core/templates";
 
 describe("buildPostmortem", () => {
 	it("writes a searchable postmortem marked as generated, with time to resolve and the known error", () => {

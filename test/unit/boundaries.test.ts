@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRecord, parseAiJson, parseSearchQuery } from "../src/boundaries";
+import { isRecord, parseAiJson, parseSearchQuery } from "../../src/core/boundaries";
 
 describe("boundary parsers", () => {
 	it("parses valid search query parameters into typed values", () => {

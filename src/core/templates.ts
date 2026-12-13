@@ -8,7 +8,7 @@
  * template would change the hash completely.
  */
 
-export const WILDCARD = "<*>";
+const WILDCARD = "<*>";
 
 /** Rules applied in order. Each replaces a variable part of a log message with <*>. */
 const VARIABLE_PARTS: readonly RegExp[] = [
@@ -64,7 +64,7 @@ export function overlap(a: readonly string[], b: readonly string[]): Overlap {
  * by at least Jaccard 0.4 and containment 0.67, and bursts of different failures shared no template.
  * Containment carries the match; Jaccard stops a one-template set matching a large entry.
  */
-export const MATCH_THRESHOLD: Overlap = { jaccard: 0.4, containment: 0.6 };
+const MATCH_THRESHOLD: Overlap = { jaccard: 0.4, containment: 0.6 };
 
 /** An active entry is matched on the fast path; a demoted one failed verification and is not. */
 export const KNOWN_ERROR_STATUSES = ["active", "demoted"] as const;
