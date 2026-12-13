@@ -560,3 +560,11 @@ Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `0e83dfa`
 ```text
 open a PR, merge when CI is green, then retest prod
 ```
+
+## 2026-12-13 09:41:43 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `4e7b032`
+
+```text
+For now, yes
+```

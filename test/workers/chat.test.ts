@@ -116,7 +116,7 @@ describe("POST /api/chat", () => {
 
 		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
 		expect((await SELF.fetch(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
-		expect(await stateBlock()).toBe("health: DEGRADED (upstream_502_cascade)\nlatest remediation: none");
+		expect(await stateBlock()).toBe("health: DEGRADED (upstream_502_cascade)\nlatest remediation: none; nothing has been applied to this incident yet, so there is no fix to verify");
 	});
 
 		it("strips a citation the retrieval never returned", async () => {
