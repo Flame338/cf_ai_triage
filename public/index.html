@@ -362,6 +362,12 @@
 			.fail {
 				color: var(--bad);
 			}
+			#approver[aria-invalid='true'] {
+				border-color: var(--bad);
+			}
+			#approver-error {
+				margin: 0.35rem 0 0;
+			}
 			code,
 			.mono {
 				font-family: var(--mono);
@@ -495,10 +501,11 @@
 					<div class="muted">Held by:</div>
 					<ul id="gate-reasons"></ul>
 					<div class="row">
-						<input id="approver" type="text" aria-label="Approver" placeholder="Your name" />
+						<input id="approver" type="text" aria-label="Approver" placeholder="Your name" aria-describedby="approver-error" />
 						<button id="approve" class="primary">Approve</button>
 						<button id="reject" class="danger">Reject</button>
 					</div>
+					<p id="approver-error" class="fail" hidden></p>
 				</div>
 				<div id="run-card" class="card">
 					<div class="row">
@@ -793,7 +800,7 @@
 			function renderGate(run) {
 				const gate = el('gate');
 				gate.hidden = !run?.awaitingApproval;
-				if (gate.hidden) return;
+				if (gate.hidden) return approverError(null);
 				const proposed = run.guardChecks.find((c) => c.phase === 'decide' && c.name === 'outcome_proposed');
 				el('gate-proposal').textContent = `Run ${run.id}: ${proposed?.detail ?? 'a proposed action'}.`;
 				el('gate-reasons').replaceChildren(
@@ -1005,13 +1012,24 @@
 			);
 
 			el('approver').value = localStorage.getItem('approver') ?? '';
+			/** Shows the message next to the name field, or clears it with null. */
+			function approverError(message) {
+				const input = el('approver');
+				if (message) input.setAttribute('aria-invalid', 'true');
+				else input.removeAttribute('aria-invalid');
+				el('approver-error').hidden = !message;
+				el('approver-error').textContent = message ?? '';
+			}
+			el('approver').addEventListener('input', () => el('approver').value.trim() && approverError(null));
+
 			async function answer(approved) {
 				const run = ui.runs.get(ui.selected);
 				const by = el('approver').value.trim();
 				if (!by) {
 					el('approver').focus();
-					return say('Enter your name to sign the decision.', true);
+					return approverError('Enter your name to sign the decision.');
 				}
+				approverError(null);
 				localStorage.setItem('approver', by);
 				await act(approved ? 'Approving' : 'Rejecting', async () => {
 					await call('POST', `/api/remediations/${encodeURIComponent(run.id)}/approval`, { approved, by });
