@@ -46,6 +46,17 @@ CREATE TABLE IF NOT EXISTS remediations (
 	applied_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS remediations_by_incident ON remediations (incident_id);
+CREATE TABLE IF NOT EXISTS known_errors (
+	run_id        TEXT PRIMARY KEY REFERENCES remediations (run_id),
+	signature     TEXT NOT NULL,
+	templates     TEXT NOT NULL,
+	failure_type  TEXT,
+	action_id     TEXT NOT NULL,
+	postmortem_id TEXT NOT NULL,
+	ttr_ms        INTEGER NOT NULL,
+	created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS known_errors_by_signature ON known_errors (signature);
 CREATE TABLE IF NOT EXISTS controls (
 	id          INTEGER PRIMARY KEY CHECK (id = 1),
 	kill_switch INTEGER NOT NULL DEFAULT 0 CHECK (kill_switch IN (0, 1))

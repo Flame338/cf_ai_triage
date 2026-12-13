@@ -17,14 +17,16 @@ Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCor
 | Path | Role |
 |------|------|
 | `src/index.ts` | Thin HTTP router (`/api/search`, `/api/debug/stats`, `/api/state`, `/api/chaos/:type`, `/api/reset`, `/api/ws`, `GET`/`POST /api/kill-switch`, `POST /api/remediations`, `GET /api/remediations/:id` with its guard checks, `POST /api/remediations/:id/approval`) and DO and Workflow export surface. |
-| `src/triage-do.ts` | `MyDurableObject` RPC surface (`upsertDocument`, `search`, `collectTelemetry`, `decideApproval`, `recordApproval`, `applyRemediation`, `guardChecks`, `killSwitch`, `setKillSwitch`, `debugStats`, `chaos`, `reset`, `state`), LuxCore hydration and in-place rebuild, hibernatable WebSockets. |
+| `src/triage-do.ts` | `MyDurableObject` RPC surface (`upsertDocument`, `search`, `collectTelemetry`, `decideApproval`, `recordApproval`, `healAndLearn`, `guardChecks`, `knownErrors`, `killSwitch`, `setKillSwitch`, `debugStats`, `chaos`, `reset`, `state`), LuxCore hydration and in-place rebuild, hibernatable WebSockets. |
 | `src/chaos.ts` | Health statuses and the PCG32 chaos burst generator (30 `chaos-` log lines per press, newest 200 kept). |
-| `src/workflow.ts` | `RemediationWorkflow`: `collect-telemetry` and `luxcore-search` (DO calls), `llama-diagnose` (falls back to `needs_human` if Workers AI stays down), `decide-approval`, `await-approval` (`waitForEvent`; timeout means no action), `record-approval`, `apply-remediation`. |
+| `src/workflow.ts` | `RemediationWorkflow`: `collect-telemetry` and `luxcore-search` (DO calls), `llama-diagnose` (falls back to `needs_human` if Workers AI stays down), `decide-approval`, `await-approval` (`waitForEvent`; timeout means no action), `record-approval`, `heal-and-learn`. Every exit before heal-and-learn resolves to "no change made". |
 | `src/policy.ts` | Pure `decideApproval(action, context)`: preconditions deny, irreversible or service-wide actions and the kill switch require approval, else auto. Never reads model confidence. |
-| `src/guard.ts` | SQLite shell around the policy: live context, guard_checks writes per phase, idempotent apply with a TOCTOU re-check. |
+| `src/guard.ts` | SQLite shell around the policy: live context, guard_checks writes per phase, and the TOCTOU re-check before heal. |
+| `src/heal.ts` | `heal-and-learn` in one transaction, at most once per run: fix (HEALTHY), resolve the incident with time to resolve, write a generated postmortem, save a `known_errors` row linking the log signature to the fix. |
+| `src/learn.ts` | Pure: Drain-style log templates, log signature (sorted templates plus FNV-1a hash), postmortem builder. |
 | `src/remediation.ts` | Telemetry summary, search query, diagnosis prompt and JSON schema, and `diagnose()`: validate, retry once with the error, else propose no action and ask a human. |
 | `src/actions.ts` | Catalog of remediation `actionId`s the model may propose, each with fixed `reversible` and `scope`. |
-| `src/schema.ts` | SQLite DDL and column migrations (`documents`, `incidents`, `messages`, `guard_checks`, `remediations`, one-row `health` and `controls`) and typed SQLite row queries. |
+| `src/schema.ts` | SQLite DDL and column migrations (`documents`, `incidents`, `messages`, `guard_checks`, `remediations`, `known_errors`, one-row `health` and `controls`) and typed SQLite row queries. |
 | `src/boundaries.ts` | Pure boundary parsers for HTTP params, SQLite enums, and Workers AI JSON responses (`decodeDiagnosis`). |
 | `src/seed.ts` | Deterministic PCG32 seed corpus (8 runbooks, 20 postmortems, 250 logs). |
 | `src/luxcore/index.ts` | TypeScript memory-safe wrapper over LuxCore WASM (`luxcore.mjs`/`luxcore.wasm` stay behind this boundary). |

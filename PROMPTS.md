@@ -339,3 +339,21 @@ The workflow enforces the decision:
 • Every check is written to guard_checks.
 • A kill switch forces require_approval for everything.
 ```
+
+## 2026-12-13 05:03:01 +00:00
+
+Session `3d30f859-116f-5b91-96eb-430d216ddd97` · commit `4ea4205`
+
+```text
+/pstack:reframe Approval, heal and learn
+- Build: await-approval with step.waitForEvent inside try/catch, so a timeout or reject ends with "no change made"; heal-and-learn applies the fix, records time to resolve, writes a postmortem into SQLite and LuxCore, and saves a guard check: the failure's log signature linked to the fix that worked.
+- Done when: approve heals the service and adds one postmortem and one guard check; reject and timeout leave everything untouched.
+```
+
+## 2026-12-13 05:04:02 +00:00
+
+Session `3d30f859-116f-5b91-96eb-430d216ddd97` · commit `4ea4205`
+
+```text
+Do this in a separate branch as M7
+```

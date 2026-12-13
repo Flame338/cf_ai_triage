@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ActionId } from "./actions";
-import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, type ApprovalRecord, type RecordedDecision } from "./guard";
+import { decideNow, recordApproval, type Approval, type ApprovalRecord, type RecordedDecision } from "./guard";
+import { healNow, selectKnownErrors, type DiagnosisNotes, type HealResult, type KnownError } from "./heal";
 import { buildBurst, MAX_CHAOS_ROWS, type Health } from "./chaos";
 import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
 import { summarizeTelemetry, type DiagnoseOutcome, type Telemetry } from "./remediation";
@@ -197,15 +198,29 @@ export class MyDurableObject extends DurableObject<Env> {
 		this.ctx.storage.transactionSync(() => recordApproval(sql, runId, record, Date.now()));
 	}
 
-	/** Re-checks the policy against live health and applies the action at most once per run. */
-	applyRemediation(runId: string, action: ActionId, approval: Approval): ApplyResult {
+	/**
+	 * Re-checks the policy against live health, then heals and learns at most once per run: the fix,
+	 * time to resolve, a postmortem in SQLite and LuxCore, and a known error for the log signature.
+	 */
+	healAndLearn(runId: string, action: ActionId, approval: Approval, notes: DiagnosisNotes): HealResult {
 		const sql = this.ctx.storage.sql;
-		const result = this.ctx.storage.transactionSync(() => applyNow(sql, runId, action, approval, Date.now()));
-		if (result.status === "applied" && !result.replayed) {
+		const { result, postmortem } = this.ctx.storage.transactionSync(() => healNow(sql, runId, action, approval, notes, Date.now()));
+		if (postmortem !== null) {
+			try {
+				this.index.remove(postmortem.id);
+				this.index.add(postmortem.id, postmortem.title, postmortem.body);
+			} catch (error) {
+				console.error(JSON.stringify({ event: "luxcore_postmortem_update_failed", id: postmortem.id, error: String(error) }));
+				this.rebuildIndex();
+			}
 			const state = this.state();
 			this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
 		}
 		return result;
+	}
+
+	knownErrors(): KnownError[] {
+		return selectKnownErrors(this.ctx.storage.sql);
 	}
 
 	guardChecks(runId: string): GuardCheckRow[] {

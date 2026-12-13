@@ -1,7 +1,8 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { decodeApprovalAnswer, type ApprovalAnswer } from "./boundaries";
 import type { Health } from "./chaos";
-import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
+import type { Approval, ApprovalRecord, RecordedDecision } from "./guard";
+import type { HealResult } from "./heal";
 import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "./remediation";
 
 export type RemediationParams = Record<string, never>;
@@ -16,9 +17,11 @@ export type RemediationResult =
 			outcome: DiagnoseOutcome;
 			decision: RecordedDecision;
 			approval: ApprovalRecord;
-			/** Null when nothing was attempted: denied, rejected or timed out. */
-			applied: ApplyResult | null;
+			resolution: Resolution;
 	  };
+
+/** "no change made" when the run ends before heal-and-learn: denied, rejected, timed out or unreadable. */
+export type Resolution = HealResult | { status: "no_change"; message: "no change made"; reason: string };
 
 /** The event a human sends to answer a require_approval decision; see POST /api/remediations/:id/approval. */
 export const APPROVAL_EVENT = "approval";
@@ -32,13 +35,14 @@ const DO_STEP: WorkflowStepConfig = { retries: { limit: 3, delay: "1 second", ba
 const AI_STEP: WorkflowStepConfig = { retries: { limit: 2, delay: "5 seconds", backoff: "exponential" }, timeout: "2 minutes" };
 
 /**
- * A remediation: collect telemetry, search runbooks and postmortems, diagnose, decide, approve, apply.
+ * A remediation: collect telemetry, search runbooks and postmortems, diagnose, decide, approve, heal and learn.
  * Each step.do result is stored, so after a crash the instance replays finished steps from storage
  * and resumes at the first unfinished one. Results are kept small and plain JSON for that reason.
  *
- * The approval policy (src/policy.ts) gates the apply step: deny ends the run, require_approval
- * waits for a human, auto goes straight on. The apply step checks the policy again against live
- * health and applies at most once per run.
+ * The approval policy (src/policy.ts) gates heal-and-learn: deny ends the run, require_approval
+ * waits for a human, auto goes straight on. Every way out before heal-and-learn ends with "no
+ * change made". heal-and-learn checks the policy again against live health, then heals and
+ * learns at most once per run (src/heal.ts).
  */
 export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationParams> {
 	async run(event: Readonly<WorkflowEvent<RemediationParams>>, step: WorkflowStep): Promise<RemediationResult> {
@@ -70,7 +74,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationPara
 
 		const action = decision.verdict === "deny" ? null : decision.actionId;
 		if (action === null) {
-			return { ...diagnosed, approval: { status: "not_needed" }, applied: null };
+			return { ...diagnosed, approval: { status: "not_needed" }, resolution: noChange(`denied: ${decision.reason}`) };
 		}
 
 		let approval: Approval = { kind: "policy" };
@@ -79,13 +83,14 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationPara
 			record = await this.awaitApproval(step);
 			await step.do("record-approval", DO_STEP, async () => this.triage().recordApproval(runId, record));
 			if (record.status !== "approved") {
-				return { ...diagnosed, approval: record, applied: null };
+				return { ...diagnosed, approval: record, resolution: noChange(`approval ${record.status}`) };
 			}
 			approval = { kind: "human", by: record.by };
 		}
 
-		const applied = await step.do("apply-remediation", DO_STEP, async (): Promise<ApplyResult> => this.triage().applyRemediation(runId, action, approval));
-		return { ...diagnosed, approval: record, applied };
+		const notes = outcome.status === "proposed" ? { summary: outcome.diagnosis.summary, rootCause: outcome.diagnosis.rootCause } : { summary: "", rootCause: "" };
+		const resolution = await step.do("heal-and-learn", DO_STEP, async (): Promise<HealResult> => this.triage().healAndLearn(runId, action, approval, notes));
+		return { ...diagnosed, approval: record, resolution };
 	}
 
 	/** Waits for a human answer. A timeout, or an answer that does not parse, means no action. */
@@ -105,4 +110,8 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationPara
 	private triage() {
 		return this.env.MY_DURABLE_OBJECT.getByName("triage");
 	}
+}
+
+function noChange(reason: string): Resolution {
+	return { status: "no_change", message: "no change made", reason };
 }
