@@ -26,9 +26,16 @@ function proposal(actionId: ActionId): DiagnoseOutcome {
 
 type Answer = { approved: boolean; by: string } | "timeout" | "none";
 
+/** Everything a run may change, so a run that changes nothing can be compared before and after. */
+async function snapshot() {
+	const { health, docCount, byKind, logs } = await triage().state();
+	return { health, docCount, byKind, logCount: logs.length, knownErrors: await triage().knownErrors() };
+}
+
 /** Injects a failure, runs one instance with a scripted diagnosis, and answers the approval step as told. */
-async function run(id: string, failureType: FailureType, actionId: ActionId, answer: Answer): Promise<Extract<RemediationResult, { status: "diagnosed" }>> {
+async function run(id: string, failureType: FailureType, actionId: ActionId, answer: Answer) {
 	expect((await post(`/api/chaos/${failureType}`)).status).toBe(200);
+	const before = await snapshot();
 	await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, id);
 	await instance.modify(async (m) => {
 		await m.disableRetryDelays();
@@ -41,7 +48,7 @@ async function run(id: string, failureType: FailureType, actionId: ActionId, ans
 	await instance.waitForStatus("complete");
 	const output = (await instance.getOutput()) as RemediationResult;
 	if (output.status !== "diagnosed") throw new Error(`expected a diagnosis, got ${output.status}`);
-	return output;
+	return { ...output, before };
 }
 
 /** Read from the Durable Object: once the introspector is disposed, the instance is gone, so /api/remediations/:id is 404. */
@@ -84,6 +91,7 @@ describe("approval policy in RemediationWorkflow", () => {
 		expect(out.decision.verdict).toBe("require_approval");
 		expect(out.approval).toEqual({ status: "timed_out" });
 		expect(out.applied).toBeNull();
+		expect(await snapshot()).toEqual(out.before);
 		expect((await triage().state()).health.status).toBe("DEGRADED");
 		expect(await guardChecks("timeout-1")).toContainEqual(expect.objectContaining({ phase: "approval", name: "human_approval", passed: false }));
 	});
@@ -92,6 +100,7 @@ describe("approval policy in RemediationWorkflow", () => {
 		const out = await run("reject-1", "oom_memory_leak", "rollback_last_deploy", { approved: false, by: "oncall" });
 		expect(out.approval).toEqual({ status: "rejected", by: "oncall" });
 		expect(out.applied).toBeNull();
+		expect(await snapshot()).toEqual(out.before);
 		expect((await triage().state()).health.status).toBe("DEGRADED");
 	});
 

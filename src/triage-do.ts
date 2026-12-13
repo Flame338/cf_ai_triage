@@ -141,7 +141,8 @@ export class MyDurableObject extends DurableObject<Env> {
 		if (!outcome.ok) return outcome;
 
 		const { burst, docs, trimmed } = outcome;
-		const state = this.indexLogs(docs, trimmed);
+		this.reindex(docs, trimmed);
+		const state = this.announce(docs);
 		return { ok: true, burst, lines: docs.length, state };
 	}
 
@@ -158,7 +159,10 @@ export class MyDurableObject extends DurableObject<Env> {
 			for (const doc of docs) writeDocument(sql, doc);
 			return { docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
 		});
-		if (outcome.docs.length > 0) this.indexLogs(outcome.docs, outcome.trimmed);
+		if (outcome.docs.length > 0) {
+			this.reindex(outcome.docs, outcome.trimmed);
+			this.announce(outcome.docs);
+		}
 		return outcome.docs.length;
 	}
 
@@ -203,12 +207,10 @@ export class MyDurableObject extends DurableObject<Env> {
 	/** Judges the fix from the lines logged after it, once per run, and updates health, the incident and the KEDB. */
 	verifyHealing(runId: string, request: VerifyRequest): Verification {
 		const sql = this.ctx.storage.sql;
-		const result = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
-		if (!result.replayed) {
-			const state = this.state();
-			this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
-		}
-		return result;
+		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
+		if (postmortem !== null) this.reindex([postmortem], []);
+		if (!verification.replayed) this.announce([]);
+		return verification;
 	}
 
 	knownErrors(): KnownErrorRow[] {
@@ -310,8 +312,8 @@ export class MyDurableObject extends DurableObject<Env> {
 		this.hydration = { hydrateMs: performance.now() - started, hydratedAt: new Date().toISOString() };
 	}
 
-	/** Brings the index in line with new and trimmed log rows, then pushes the lines and health to every console. */
-	private indexLogs(docs: Document[], trimmed: string[]): ConsoleState {
+	/** Brings the index in line with new and trimmed rows, rebuilding it if an update fails. */
+	private reindex(docs: Document[], trimmed: string[]): void {
 		try {
 			for (const id of trimmed) this.index.remove(id);
 			for (const doc of docs) {
@@ -319,12 +321,18 @@ export class MyDurableObject extends DurableObject<Env> {
 				this.index.add(doc.id, doc.title, doc.body);
 			}
 		} catch (error) {
-			console.error(JSON.stringify({ event: "luxcore_log_update_failed", first: docs[0]?.id, error: String(error) }));
+			console.error(JSON.stringify({ event: "luxcore_update_failed", first: docs[0]?.id, error: String(error) }));
 			this.rebuildIndex();
 		}
+	}
+
+	/** Pushes health, and any new log lines, to every console. */
+	private announce(lines: Document[]): ConsoleState {
 		const state = this.state();
 		this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
-		this.broadcast({ type: "logs", replace: false, lines: docs.map(({ id, failureType, title, body, createdAtMs }) => ({ id, failureType, title, body, createdAtMs })) });
+		if (lines.length > 0) {
+			this.broadcast({ type: "logs", replace: false, lines: lines.map(({ id, failureType, title, body, createdAtMs }) => ({ id, failureType, title, body, createdAtMs })) });
+		}
 		return state;
 	}
 

@@ -4,6 +4,7 @@ import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSecon
 import type { Health } from "./chaos";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
+import type { DiagnosisNotes } from "./learn";
 import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "./remediation";
 
 /** Workflow input; a missing scenario means the fix heals. Decoded again in run(), since a direct create can pass anything. */
@@ -101,6 +102,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 				actionId: action,
 				templates: telemetry.templates,
 				knownErrorId: proposal.source === "kedb" ? proposal.match.knownErrorId : null,
+				notes: notesFor(proposal),
 			}),
 		);
 		return { ...diagnosed, approval: record, applied, verification };
@@ -156,4 +158,16 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 function proposedAction(proposal: Proposal): ActionId | null {
 	if (proposal.source === "kedb") return proposal.match.actionId;
 	return proposal.outcome.status === "proposed" ? proposal.outcome.diagnosis.actionId : null;
+}
+
+/** What the postmortem says about the incident: the model's diagnosis, or the known error that matched. */
+function notesFor(proposal: Proposal): DiagnosisNotes {
+	if (proposal.source === "kedb") {
+		const { knownErrorId, overlap } = proposal.match;
+		return {
+			summary: `The incident's log templates matched known error ${knownErrorId}.`,
+			rootCause: `The same as ${knownErrorId}, whose fix was verified before (jaccard ${overlap.jaccard.toFixed(2)}, containment ${overlap.containment.toFixed(2)}).`,
+		};
+	}
+	return proposal.outcome.status === "proposed" ? { summary: proposal.outcome.diagnosis.summary, rootCause: proposal.outcome.diagnosis.rootCause } : { summary: "", rootCause: "" };
 }

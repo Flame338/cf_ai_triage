@@ -1,8 +1,9 @@
 import { isActionId, type ActionId } from "./actions";
 import { isFailureType, isKnownErrorStatus, isVerdict } from "./boundaries";
 import type { Health, Verdict } from "./chaos";
-import { CHAOS_GLOB, ensureOpenIncident, readHealth, resolveOpenIncidents, toLogLine, writeGuardChecks, writeHealth, type LogLine } from "./schema";
-import type { FailureType } from "./seed";
+import { buildPostmortem, postmortemId, type DiagnosisNotes } from "./learn";
+import { CHAOS_GLOB, ensureOpenIncident, readHealth, resolveOpenIncidents, selectRemediation, toLogLine, writeDocument, writeGuardChecks, writeHealth, type LogLine } from "./schema";
+import type { Document, FailureType } from "./seed";
 import { matchTemplates, type KnownErrorStatus, type Overlap } from "./templates";
 
 /**
@@ -50,6 +51,8 @@ export interface VerifyRequest {
 	templates: string[];
 	/** The entry that proposed the fix on the fast path; null when the diagnosis did. */
 	knownErrorId: string | null;
+	/** For the postmortem a verified fix leaves. */
+	notes: DiagnosisNotes;
 }
 
 export interface Verification {
@@ -59,6 +62,8 @@ export interface Verification {
 	failing: number;
 	/** The entry the KEDB retained (verified) or demoted (failed); null when the KEDB did not change. */
 	knownErrorId: string | null;
+	/** The generated postmortem a verified fix leaves; null otherwise. */
+	postmortemId: string | null;
 	health: Health;
 	/** True when this run was already verified and the stored verdict is returned unchanged. */
 	replayed: boolean;
@@ -66,15 +71,16 @@ export interface Verification {
 
 /**
  * Reads the lines logged after the fix and decides once per run:
- * - verified (lines, none failing): HEALING becomes HEALTHY, the incident is resolved, and the KEDB keeps the fix.
+ * - verified (lines, none failing): HEALING becomes HEALTHY, the incident is resolved, the KEDB keeps the
+ *   fix, and a generated postmortem is written; the caller indexes the returned document.
  * - failed (any WARN or ERROR line): HEALING becomes DEGRADED, the incident stays open, the fix is not kept,
  *   and an entry that proposed it on the fast path is demoted.
  * - inconclusive (no lines): nothing changes, and a human is asked to check.
  * A run that was already verified returns its stored verdict, so a retried step changes nothing.
  */
-export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest, nowMs: number): Verification {
+export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest, nowMs: number): { verification: Verification; postmortem: Document | null } {
 	const done = selectVerification(sql, runId);
-	if (done !== null) return toVerification(done, readHealth(sql), true);
+	if (done !== null) return { verification: toVerification(done, readHealth(sql), true), postmortem: null };
 
 	const lines = selectChaosLogsAfter(sql, request.appliedAtMs);
 	const failing = lines.filter((line) => !line.title.endsWith(" INFO")).length;
@@ -84,9 +90,22 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 	const incidentId = ensureOpenIncident(sql, before);
 	const healing = before.status === "HEALING";
 	let knownErrorId: string | null = null;
+	let postmortem: Document | null = null;
 	let transition = `health stays ${before.status}`;
 	if (verdict === "verified") {
 		knownErrorId = retainNow(sql, runId, request, before, nowMs);
+		postmortem = buildPostmortem({
+			runId,
+			failureType: before.failureType,
+			actionId: request.actionId,
+			approvedBy: selectRemediation(sql, runId)?.approvedBy ?? "policy",
+			openedAtMs: incidentId === null ? request.appliedAtMs : openedAt(sql, incidentId),
+			resolvedAtMs: nowMs,
+			knownErrorId,
+			templates: request.templates,
+			...request.notes,
+		});
+		writeDocument(sql, postmortem);
 		if (healing) {
 			writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: nowMs });
 			resolveOpenIncidents(sql, nowMs);
@@ -118,7 +137,11 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 		],
 		nowMs,
 	);
-	return toVerification(row, readHealth(sql), false);
+	return { verification: toVerification(row, readHealth(sql), false), postmortem };
+}
+
+function openedAt(sql: SqlStorage, incidentId: string): number {
+	return sql.exec<{ opened_at: number }>("SELECT opened_at FROM incidents WHERE id = ?", incidentId).one().opened_at;
 }
 
 /**
@@ -153,7 +176,15 @@ function describeKedbUpdate(verdict: Verdict, request: VerifyRequest, knownError
 }
 
 function toVerification(row: VerificationRow, health: Health, replayed: boolean): Verification {
-	return { verdict: row.verdict, lines: row.lines, failing: row.failing, knownErrorId: row.knownErrorId, health, replayed };
+	return {
+		verdict: row.verdict,
+		lines: row.lines,
+		failing: row.failing,
+		knownErrorId: row.knownErrorId,
+		postmortemId: row.verdict === "verified" ? postmortemId(row.runId) : null,
+		health,
+		replayed,
+	};
 }
 
 export interface KnownErrorRow {

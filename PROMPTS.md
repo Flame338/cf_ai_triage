@@ -340,6 +340,48 @@ The workflow enforces the decision:
 • A kill switch forces require_approval for everything.
 ```
 
+## 2026-12-13 05:03:01 +00:00
+
+Session `3d30f859-116f-5b91-96eb-430d216ddd97` · commit `4ea4205`
+
+```text
+/pstack:reframe Approval, heal and learn
+- Build: await-approval with step.waitForEvent inside try/catch, so a timeout or reject ends with "no change made"; heal-and-learn applies the fix, records time to resolve, writes a postmortem into SQLite and LuxCore, and saves a guard check: the failure's log signature linked to the fix that worked.
+- Done when: approve heals the service and adds one postmortem and one guard check; reject and timeout leave everything untouched.
+```
+
+## 2026-12-13 05:04:02 +00:00
+
+Session `3d30f859-116f-5b91-96eb-430d216ddd97` · commit `4ea4205`
+
+```text
+Do this in a separate branch as M7
+```
+
+## 2026-12-13 05:16:35 +00:00
+
+Session `3d30f859-116f-5b91-96eb-430d216ddd97` · commit `8327a69`
+
+```text
+open a PR to main when the goal is considered done
+```
+
+## 2026-12-13 05:24:32 +00:00
+
+Session `3d30f859-116f-5b91-96eb-430d216ddd97` · commit `5cdf259`
+
+```text
+yes, watch PR #5
+```
+
+## 2026-12-13 05:28:32 +00:00
+
+Session `3d30f859-116f-5b91-96eb-430d216ddd97` · commit `27ec7ec`
+
+```text
+delete the stale claude/m7-heal-and-learn branch
+```
+
 ## 2026-12-13 06:06:27 +00:00
 
 Session `82387d1d-27a6-53cb-a325-a78a17651bc0` · commit `f7951e9`
@@ -363,4 +405,12 @@ Session `82387d1d-27a6-53cb-a325-a78a17651bc0` · commit `73518b4`
 
 ```text
 open a PR, check if CI is green to merge. Check prod to see if it works as intended
+```
+
+## 2026-12-13 06:24:59 +00:00
+
+Session `82387d1d-27a6-53cb-a325-a78a17651bc0` · commit `de62849`
+
+```text
+Pick the most sensible option
 ```

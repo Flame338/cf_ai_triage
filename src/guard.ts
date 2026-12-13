@@ -1,6 +1,7 @@
 import type { ActionId } from "./actions";
 import { decideApproval, DISRUPTION_BUDGET, type ApprovalDecision, type PolicyCheck } from "./policy";
 import type { DiagnoseOutcome } from "./remediation";
+import type { Health } from "./chaos";
 import { countRemediations, ensureOpenIncident, insertRemediation, readHealth, readKillSwitch, selectRemediation, writeGuardChecks, writeHealth } from "./schema";
 
 /**
@@ -24,9 +25,14 @@ export interface RecordedDecision extends ApprovalDecision {
 	incidentId: string | null;
 }
 
-export type ApplyResult =
-	| { status: "applied"; actionId: ActionId; incidentId: string; approvedBy: string; appliedAtMs: number; replayed: boolean }
-	| { status: "skipped"; actionId: ActionId; reason: string; checks: PolicyCheck[] };
+/** The apply-time re-check: whether this run may change anything now, and what it saw. */
+export interface ApplyCheck {
+	permitted: boolean;
+	reason: string;
+	health: Health;
+	incidentId: string | null;
+	checks: PolicyCheck[];
+}
 
 export function decideNow(sql: SqlStorage, runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"], nowMs: number): RecordedDecision {
 	const health = readHealth(sql);
@@ -48,16 +54,11 @@ export function recordApproval(sql: SqlStorage, runId: string, record: ApprovalR
 }
 
 /**
- * Applies the action once per run. A run that already applied returns its stored result, so a
- * retried step changes nothing. Otherwise the preconditions are checked again against live health,
- * because it can change while the run waits for a human (time of check to time of use).
+ * Checks the policy again against live health, because it can change while a run waits for a
+ * human (time of check to time of use), and records every check under the run's "apply" phase.
+ * Changes nothing else; applyNow acts on the answer in the same transaction.
  */
-export function applyNow(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyResult {
-	const done = selectRemediation(sql, runId);
-	if (done !== null) {
-		return { status: "applied", actionId: action, incidentId: done.incidentId, approvedBy: done.approvedBy, appliedAtMs: done.appliedAtMs, replayed: true };
-	}
-
+export function checkApply(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyCheck {
 	const health = readHealth(sql);
 	const incidentId = ensureOpenIncident(sql, health);
 	const decision = decideApproval(action, {
@@ -67,28 +68,41 @@ export function applyNow(sql: SqlStorage, runId: string, action: ActionId, appro
 		disruptionBudget: DISRUPTION_BUDGET,
 		killSwitch: readKillSwitch(sql),
 	});
-	const permitted = decision.verdict === "auto" || (decision.verdict === "require_approval" && approval.kind === "human");
-	const permission = {
-		name: "permission",
-		passed: permitted,
-		detail:
-			decision.verdict === "deny"
-				? "the live checks deny the action"
-				: approval.kind === "human"
-					? `approved by ${approval.by}`
-					: decision.verdict === "auto"
-						? "the live checks allow it without a human"
-						: "the live checks now require a human, and none approved this run",
-	};
-	writeGuardChecks(sql, runId, "apply", incidentId, [...decision.checks.map(toRow), permission], nowMs);
+	const permitted = incidentId !== null && (decision.verdict === "auto" || (decision.verdict === "require_approval" && approval.kind === "human"));
+	const detail =
+		decision.verdict === "deny"
+			? "the live checks deny the action"
+			: approval.kind === "human"
+				? `approved by ${approval.by}`
+				: decision.verdict === "auto"
+					? "the live checks allow it without a human"
+					: "the live checks now require a human, and none approved this run";
+	writeGuardChecks(sql, runId, "apply", incidentId, [...decision.checks.map(toRow), { name: "permission", passed: permitted, detail }], nowMs);
+	return { permitted, reason: permitted ? detail : `${detail}: ${decision.reason}`, health, incidentId, checks: decision.checks };
+}
 
-	if (!permitted || incidentId === null) {
-		return { status: "skipped", actionId: action, reason: permitted ? "no open incident" : `${permission.detail}: ${decision.reason}`, checks: decision.checks };
+export type ApplyResult =
+	| { status: "applied"; actionId: ActionId; incidentId: string; approvedBy: string; appliedAtMs: number; replayed: boolean }
+	| { status: "skipped"; actionId: ActionId; reason: string; checks: PolicyCheck[] };
+
+/**
+ * Applies the action once per run and moves health to HEALING; verify-healing decides later
+ * whether it worked. A run that already applied returns its stored result, so a retried step
+ * changes nothing.
+ */
+export function applyNow(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyResult {
+	const done = selectRemediation(sql, runId);
+	if (done !== null) {
+		return { status: "applied", actionId: action, incidentId: done.incidentId, approvedBy: done.approvedBy, appliedAtMs: done.appliedAtMs, replayed: true };
+	}
+	const check = checkApply(sql, runId, action, approval, nowMs);
+	if (!check.permitted || check.incidentId === null) {
+		return { status: "skipped", actionId: action, reason: check.reason, checks: check.checks };
 	}
 	const approvedBy = approval.kind === "human" ? approval.by : "policy";
-	insertRemediation(sql, { runId, incidentId, actionId: action, approvedBy, appliedAtMs: nowMs });
-	writeHealth(sql, { status: "HEALING", failureType: health.failureType, startedAtMs: nowMs });
-	return { status: "applied", actionId: action, incidentId, approvedBy, appliedAtMs: nowMs, replayed: false };
+	insertRemediation(sql, { runId, incidentId: check.incidentId, actionId: action, approvedBy, appliedAtMs: nowMs });
+	writeHealth(sql, { status: "HEALING", failureType: check.health.failureType, startedAtMs: nowMs });
+	return { status: "applied", actionId: action, incidentId: check.incidentId, approvedBy, appliedAtMs: nowMs, replayed: false };
 }
 
 function toRow(check: PolicyCheck): { name: string; passed: boolean; detail: string } {

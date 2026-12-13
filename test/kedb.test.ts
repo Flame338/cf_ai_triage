@@ -7,6 +7,7 @@ import type { DiagnoseOutcome } from "../src/remediation";
 import type { FailureType } from "../src/seed";
 
 const BASE = "https://triage.test";
+const NOTES = { summary: "Users see errors.", rootCause: "A test fault." };
 
 function post(path: string, body?: unknown): Promise<Response> {
 	return SELF.fetch(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
@@ -82,8 +83,9 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(await (await SELF.fetch(`${BASE}/api/known-errors`, { method: "DELETE" })).json()).toMatchObject({ deleted: expect.any(Number) });
 	});
 
-	it("learns a fix on the slow path only once it is verified", async () => {
+	it("learns a fix on the slow path only once it is verified, and leaves a searchable postmortem", async () => {
 		await chaos("upstream_502_cascade");
+		const before = await triage().state();
 		const out = await run("learn-1", { diagnosis: "enable_circuit_breaker" });
 
 		expect(out.proposal.source).toBe("llama");
@@ -95,6 +97,12 @@ describe("KEDB fast path and post-action verification", () => {
 		const entry = await knownError(out.verification?.knownErrorId ?? "");
 		expect(entry).toMatchObject({ actionId: "enable_circuit_breaker", failureType: "upstream_502_cascade", status: "active", verifiedCount: 1, failedCount: 0 });
 		expect(entry.templates).toEqual(out.templates);
+
+		const after = await triage().state();
+		expect(after.byKind.postmortem).toBe(before.byKind.postmortem + 1);
+		expect(out.verification?.postmortemId).toBe("pm-learned-learn-1");
+		const hits = await triage().search("generated remediation run reviewed", 5, "postmortem");
+		expect(hits.map((h) => h.id)).toContain("pm-learned-learn-1");
 
 		const checks = await triage().guardChecks("learn-1");
 		expect(checks).toContainEqual(expect.objectContaining({ phase: "kedb", name: "source", passed: false, detail: "llama" }));
@@ -161,7 +169,7 @@ describe("KEDB fast path and post-action verification", () => {
 
 		expect(out.proposal.source).toBe("kedb");
 		expect(out.applied).toMatchObject({ status: "applied" });
-		expect(out.verification).toMatchObject({ verdict: "failed", lines: 6, failing: 6, knownErrorId: id, health: { status: "DEGRADED" } });
+		expect(out.verification).toMatchObject({ verdict: "failed", lines: 6, failing: 6, knownErrorId: id, postmortemId: null, health: { status: "DEGRADED" } });
 		expect((await triage().state()).health).toMatchObject({ status: "DEGRADED", failureType: "oom_memory_leak" });
 		expect(await openIncidents()).toBe(1);
 		expect(await knownError(id)).toMatchObject({ status: "demoted", verifiedCount: 1, failedCount: 1 });
@@ -198,7 +206,7 @@ describe("KEDB fast path and post-action verification", () => {
 		const stub = triage();
 		const applied = await stub.applyRemediation("watermark-1", "reduce_worker_concurrency", { kind: "policy" });
 		if (applied.status !== "applied") throw new Error("expected the fix to apply");
-		const verification = await stub.verifyHealing("watermark-1", { appliedAtMs: applied.appliedAtMs, actionId: "reduce_worker_concurrency", templates: [], knownErrorId: null });
+		const verification = await stub.verifyHealing("watermark-1", { appliedAtMs: applied.appliedAtMs, actionId: "reduce_worker_concurrency", templates: [], knownErrorId: null, notes: NOTES });
 		expect(verification).toMatchObject({ verdict: "inconclusive", lines: 0 });
 	});
 
@@ -219,9 +227,11 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(await stub.emitPostAction("retry-1", applied.appliedAtMs, "heals")).toBe(6);
 		expect((await stub.state()).logs.length).toBe(logsAfterFirst);
 
-		const request = { appliedAtMs: applied.appliedAtMs, actionId: "cap_retries" as const, templates, knownErrorId: id };
+		const request = { appliedAtMs: applied.appliedAtMs, actionId: "cap_retries" as const, templates, knownErrorId: id, notes: NOTES };
 		const first = await stub.verifyHealing("retry-1", request);
+		const corpus = (await stub.state()).byKind;
 		const second = await stub.verifyHealing("retry-1", request);
+		expect((await stub.state()).byKind).toEqual(corpus);
 		expect(first).toMatchObject({ verdict: "verified", replayed: false });
 		expect(second).toEqual({ ...first, replayed: true });
 		expect(await knownError(id)).toMatchObject({ verifiedCount: 2 });

@@ -41,7 +41,7 @@ After a fix applies, `emit-post-action` writes 6 lines just after `appliedAtMs`.
 
 | Verdict | When | Health | Incident | KEDB |
 |---|---|---|---|---|
-| verified | lines, none WARN or ERROR | HEALING to HEALTHY | resolved | retain: the fast-path entry, the active entry with the same action that matches, or a new `ke-<runId>`. Templates are merged and `verified_count` goes up by one. |
+| verified | lines, none WARN or ERROR | HEALING to HEALTHY | resolved | retain: the fast-path entry, the active entry with the same action that matches, or a new `ke-<runId>`. Templates are merged and `verified_count` goes up by one. A generated postmortem `pm-learned-<runId>` is written and indexed, so later searches find it. |
 | failed | any WARN or ERROR line | HEALING to DEGRADED | open | not retained. A fast-path entry gets `failed_count + 1` and becomes `demoted`, so later runs take the slow path. |
 | inconclusive | no lines | unchanged | open | unchanged. `escalated_to_human` is written as a failed check. |
 
