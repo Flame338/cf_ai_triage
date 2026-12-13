@@ -6,7 +6,7 @@
 	import { live } from "#lib/live.svelte.ts";
 	import type { Kind, SearchHit } from "#lib/types.ts";
 	import HitCard from "#lib/search/HitCard.svelte";
-	import DocumentDrawer from "#lib/search/DocumentDrawer.svelte";
+	import DocumentDrawer from "#lib/components/DocumentDrawer.svelte";
 	import IndexStats from "#lib/search/IndexStats.svelte";
 	import KnownErrorMatches from "#lib/search/KnownErrorMatches.svelte";
 	import { KIND_CHIPS, MAX_QUERY_LENGTH, QUICK_QUERIES, matchKnownErrors, parseKind } from "#lib/search/text.ts";
