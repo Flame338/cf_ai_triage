@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ActionId } from "./actions";
 import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, type ApprovalRecord, type RecordedDecision } from "./guard";
-import { buildBurst, MAX_CHAOS_ROWS, type Health } from "./chaos";
+import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type PostActionScenario } from "./chaos";
+import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "./kedb";
 import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
 import { summarizeTelemetry, type DiagnoseOutcome, type Telemetry } from "./remediation";
 import {
@@ -10,9 +11,11 @@ import {
 	ensureOpenIncident,
 	migrate,
 	nextBurstNumber,
+	readBurstNumber,
 	readHealth,
 	readKillSwitch,
 	resolveOpenIncidents,
+	selectBurstLogs,
 	selectGuardChecks,
 	selectRankedDocuments,
 	selectRecentChaosLogs,
@@ -60,8 +63,6 @@ export type ConsoleEvent =
 export type ChaosResult = { ok: true; burst: number; lines: number; state: ConsoleState } | { ok: false; health: Health };
 
 const SNAPSHOT_LOG_LINES = 60;
-/** One burst is 30 lines, so this covers the current incident with room to spare. */
-const TELEMETRY_LOG_LINES = 60;
 
 export class MyDurableObject extends DurableObject<Env> {
 	private index!: LuxIndex;
@@ -140,18 +141,29 @@ export class MyDurableObject extends DurableObject<Env> {
 		if (!outcome.ok) return outcome;
 
 		const { burst, docs, trimmed } = outcome;
-		try {
-			for (const id of trimmed) this.index.remove(id);
-			for (const doc of docs) this.index.add(doc.id, doc.title, doc.body);
-		} catch (error) {
-			console.error(JSON.stringify({ event: "luxcore_chaos_update_failed", burst, error: String(error) }));
-			this.rebuildIndex();
-		}
-
-		const state = this.state();
-		this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
-		this.broadcast({ type: "logs", replace: false, lines: docs.map(({ id, failureType, title, body, createdAtMs }) => ({ id, failureType, title, body, createdAtMs })) });
+		this.reindex(docs, trimmed);
+		const state = this.announce(docs);
 		return { ok: true, burst, lines: docs.length, state };
+	}
+
+	/**
+	 * Writes the lines the system logs after a fix, timed after `appliedAtMs`, and returns how many.
+	 * The lines are deterministic per run, so a retry rewrites the same rows.
+	 */
+	emitPostAction(runId: string, appliedAtMs: number, scenario: PostActionScenario): number {
+		const sql = this.ctx.storage.sql;
+		const outcome = this.ctx.storage.transactionSync(() => {
+			const { failureType } = readHealth(sql);
+			if (failureType === null) return { docs: [], trimmed: [] };
+			const docs = buildPostActionLines(failureType, readBurstNumber(sql), runId, scenario, appliedAtMs);
+			for (const doc of docs) writeDocument(sql, doc);
+			return { docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
+		});
+		if (outcome.docs.length > 0) {
+			this.reindex(outcome.docs, outcome.trimmed);
+			this.announce(outcome.docs);
+		}
+		return outcome.docs.length;
 	}
 
 	/** Deletes every chaos row, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
@@ -180,10 +192,35 @@ export class MyDurableObject extends DurableObject<Env> {
 		};
 	}
 
-	/** Health plus a summary of the newest chaos log lines, for the remediation workflow. */
+	/** Health plus a summary of every log line of the open incident, for the remediation workflow. */
 	collectTelemetry(): Telemetry {
 		const sql = this.ctx.storage.sql;
-		return summarizeTelemetry(readHealth(sql), selectRecentChaosLogs(sql, TELEMETRY_LOG_LINES));
+		return summarizeTelemetry(readHealth(sql), selectBurstLogs(sql, readBurstNumber(sql)));
+	}
+
+	/** Looks the incident's templates up in the KEDB and records the result under the run's "kedb" phase. */
+	lookupKnownError(runId: string, templates: string[]): KedbLookup {
+		const sql = this.ctx.storage.sql;
+		return this.ctx.storage.transactionSync(() => lookupNow(sql, runId, templates, Date.now()));
+	}
+
+	/** Judges the fix from the lines logged after it, once per run, and updates health, the incident and the KEDB. */
+	verifyHealing(runId: string, request: VerifyRequest): Verification {
+		const sql = this.ctx.storage.sql;
+		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
+		if (postmortem !== null) this.reindex([postmortem], []);
+		if (!verification.replayed) this.announce([]);
+		return verification;
+	}
+
+	knownErrors(): KnownErrorRow[] {
+		return selectKnownErrors(this.ctx.storage.sql, false);
+	}
+
+	/** Empties the KEDB. Reset Demo keeps it, so a second press of the same failure takes the fast path. */
+	forgetKnownErrors(): number {
+		const sql = this.ctx.storage.sql;
+		return this.ctx.storage.transactionSync(() => deleteKnownErrors(sql));
 	}
 
 	/** Runs the approval policy against live state and records every check under the run's "decide" phase. */
@@ -273,6 +310,30 @@ export class MyDurableObject extends DurableObject<Env> {
 		this.index = next;
 		previous.free();
 		this.hydration = { hydrateMs: performance.now() - started, hydratedAt: new Date().toISOString() };
+	}
+
+	/** Brings the index in line with new and trimmed rows, rebuilding it if an update fails. */
+	private reindex(docs: Document[], trimmed: string[]): void {
+		try {
+			for (const id of trimmed) this.index.remove(id);
+			for (const doc of docs) {
+				this.index.remove(doc.id);
+				this.index.add(doc.id, doc.title, doc.body);
+			}
+		} catch (error) {
+			console.error(JSON.stringify({ event: "luxcore_update_failed", first: docs[0]?.id, error: String(error) }));
+			this.rebuildIndex();
+		}
+	}
+
+	/** Pushes health, and any new log lines, to every console. */
+	private announce(lines: Document[]): ConsoleState {
+		const state = this.state();
+		this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
+		if (lines.length > 0) {
+			this.broadcast({ type: "logs", replace: false, lines: lines.map(({ id, failureType, title, body, createdAtMs }) => ({ id, failureType, title, body, createdAtMs })) });
+		}
+		return state;
 	}
 
 	private broadcast(event: ConsoleEvent): void {

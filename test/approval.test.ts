@@ -26,12 +26,20 @@ function proposal(actionId: ActionId): DiagnoseOutcome {
 
 type Answer = { approved: boolean; by: string } | "timeout" | "none";
 
+/** Everything a run may change, so a run that changes nothing can be compared before and after. */
+async function snapshot() {
+	const { health, docCount, byKind, logs } = await triage().state();
+	return { health, docCount, byKind, logCount: logs.length, knownErrors: await triage().knownErrors() };
+}
+
 /** Injects a failure, runs one instance with a scripted diagnosis, and answers the approval step as told. */
-async function run(id: string, failureType: FailureType, actionId: ActionId, answer: Answer): Promise<Extract<RemediationResult, { status: "diagnosed" }>> {
+async function run(id: string, failureType: FailureType, actionId: ActionId, answer: Answer) {
 	expect((await post(`/api/chaos/${failureType}`)).status).toBe(200);
+	const before = await snapshot();
 	await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, id);
 	await instance.modify(async (m) => {
 		await m.disableRetryDelays();
+		await m.disableSleeps();
 		await m.mockStepResult({ name: "llama-diagnose" }, proposal(actionId));
 		if (answer === "timeout") await m.forceEventTimeout({ name: "await-approval" });
 		else if (answer !== "none") await m.mockEvent({ type: "approval", payload: answer });
@@ -40,7 +48,7 @@ async function run(id: string, failureType: FailureType, actionId: ActionId, ans
 	await instance.waitForStatus("complete");
 	const output = (await instance.getOutput()) as RemediationResult;
 	if (output.status !== "diagnosed") throw new Error(`expected a diagnosis, got ${output.status}`);
-	return output;
+	return { ...output, before };
 }
 
 /** Read from the Durable Object: once the introspector is disposed, the instance is gone, so /api/remediations/:id is 404. */
@@ -52,6 +60,7 @@ describe("approval policy in RemediationWorkflow", () => {
 	beforeEach(async () => {
 		expect((await post("/api/kill-switch", { enabled: false })).status).toBe(200);
 		expect((await post("/api/reset")).status).toBe(200);
+		await triage().forgetKnownErrors();
 	});
 
 	it("applies a reversible component action on its own and writes every check", async () => {
@@ -59,12 +68,14 @@ describe("approval policy in RemediationWorkflow", () => {
 		expect(out.decision.verdict).toBe("auto");
 		expect(out.approval).toEqual({ status: "not_needed" });
 		expect(out.applied).toMatchObject({ status: "applied", actionId: "enable_circuit_breaker", approvedBy: "policy", replayed: false });
-		expect((await triage().state()).health).toMatchObject({ status: "HEALING", failureType: "upstream_502_cascade" });
+		expect(out.verification).toMatchObject({ verdict: "verified" });
+		expect((await triage().state()).health.status).toBe("HEALTHY");
 
 		const checks = await guardChecks("auto-1");
 		expect(checks.filter((c) => c.phase === "decide").map((c) => c.name)).toEqual(["outcome_proposed", "failure_type_match", "disruption_budget", "reversible", "scope", "kill_switch"]);
 		expect(checks.filter((c) => c.phase === "apply").map((c) => c.name)).toContain("permission");
-		expect(checks.every((c) => c.passed && c.detail.length > 0)).toBe(true);
+		// The KEDB was empty, so the lookup missed; every policy, apply and verify check passed.
+		expect(checks.filter((c) => c.phase !== "kedb").every((c) => c.passed && c.detail.length > 0)).toBe(true);
 	});
 
 	it("waits for a human before an irreversible action and applies once approved", async () => {
@@ -80,6 +91,7 @@ describe("approval policy in RemediationWorkflow", () => {
 		expect(out.decision.verdict).toBe("require_approval");
 		expect(out.approval).toEqual({ status: "timed_out" });
 		expect(out.applied).toBeNull();
+		expect(await snapshot()).toEqual(out.before);
 		expect((await triage().state()).health.status).toBe("DEGRADED");
 		expect(await guardChecks("timeout-1")).toContainEqual(expect.objectContaining({ phase: "approval", name: "human_approval", passed: false }));
 	});
@@ -88,6 +100,7 @@ describe("approval policy in RemediationWorkflow", () => {
 		const out = await run("reject-1", "oom_memory_leak", "rollback_last_deploy", { approved: false, by: "oncall" });
 		expect(out.approval).toEqual({ status: "rejected", by: "oncall" });
 		expect(out.applied).toBeNull();
+		expect(await snapshot()).toEqual(out.before);
 		expect((await triage().state()).health.status).toBe("DEGRADED");
 	});
 
@@ -114,6 +127,7 @@ describe("approval policy in RemediationWorkflow", () => {
 		await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "http-1");
 		await instance.modify(async (m) => {
 			await m.disableRetryDelays();
+			await m.disableSleeps();
 			await m.mockStepResult({ name: "llama-diagnose" }, proposal("rollback_last_deploy"));
 		});
 		await env.REMEDIATION_WORKFLOW.create({ id: "http-1", params: {} });
@@ -126,7 +140,7 @@ describe("approval policy in RemediationWorkflow", () => {
 
 		const status = await SELF.fetch(`${BASE}/api/remediations/http-1`);
 		const { guardChecks: checks } = (await status.json()) as { guardChecks: { phase: string; name: string; passed: boolean }[] };
-		expect(new Set(checks.map((c) => c.phase))).toEqual(new Set(["decide", "approval", "apply"]));
+		expect(new Set(checks.map((c) => c.phase))).toEqual(new Set(["kedb", "decide", "approval", "apply", "verify"]));
 	});
 });
 
@@ -134,6 +148,7 @@ describe("apply step guards", () => {
 	beforeEach(async () => {
 		expect((await post("/api/kill-switch", { enabled: false })).status).toBe(200);
 		expect((await post("/api/reset")).status).toBe(200);
+		await triage().forgetKnownErrors();
 	});
 
 	it("re-checks live health at apply time and skips when the incident is gone", async () => {

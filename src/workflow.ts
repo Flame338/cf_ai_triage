@@ -1,23 +1,34 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
-import { decodeApprovalAnswer, type ApprovalAnswer } from "./boundaries";
+import type { ActionId } from "./actions";
+import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "./boundaries";
 import type { Health } from "./chaos";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
+import type { KedbLookup, Verification } from "./kedb";
+import type { DiagnosisNotes } from "./learn";
 import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "./remediation";
 
-export type RemediationParams = Record<string, never>;
+/** Workflow input; a missing scenario means the fix heals. Decoded again in run(), since a direct create can pass anything. */
+export type RemediationInput = Partial<RemediationParams>;
+
+/** Where the proposed action came from: a known error on the fast path, or search and diagnosis on the slow path. */
+export type Proposal =
+	| { source: "kedb"; match: Extract<KedbLookup, { hit: true }> }
+	| { source: "llama"; query: string; evidence: string[]; outcome: DiagnoseOutcome };
 
 export type RemediationResult =
 	| { status: "no_incident"; health: Health }
 	| {
 			status: "diagnosed";
 			health: Health;
-			query: string;
-			evidence: string[];
-			outcome: DiagnoseOutcome;
+			/** The incident's fingerprint, looked up in the KEDB. */
+			templates: string[];
+			proposal: Proposal;
 			decision: RecordedDecision;
 			approval: ApprovalRecord;
 			/** Null when nothing was attempted: denied, rejected or timed out. */
 			applied: ApplyResult | null;
+			/** Null unless the action was applied. */
+			verification: Verification | null;
 	  };
 
 /** The event a human sends to answer a require_approval decision; see POST /api/remediations/:id/approval. */
@@ -32,21 +43,73 @@ const DO_STEP: WorkflowStepConfig = { retries: { limit: 3, delay: "1 second", ba
 const AI_STEP: WorkflowStepConfig = { retries: { limit: 2, delay: "5 seconds", backoff: "exponential" }, timeout: "2 minutes" };
 
 /**
- * A remediation: collect telemetry, search runbooks and postmortems, diagnose, decide, approve, apply.
+ * A remediation as a MAPE-K loop over the Known Error Database (KEDB):
+ * collect telemetry, look the incident's log templates up in the KEDB, and on a match take the
+ * known fix (fast path); otherwise search runbooks and postmortems and ask the model (slow path).
+ * Both paths then pass the same gates: decide, approve, apply. After a fix, the run waits for the
+ * system to settle and verifies it from the lines logged since; only a verified fix is kept in the KEDB.
+ *
  * Each step.do result is stored, so after a crash the instance replays finished steps from storage
  * and resumes at the first unfinished one. Results are kept small and plain JSON for that reason.
- *
- * The approval policy (src/policy.ts) gates the apply step: deny ends the run, require_approval
- * waits for a human, auto goes straight on. The apply step checks the policy again against live
- * health and applies at most once per run.
  */
-export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationParams> {
-	async run(event: Readonly<WorkflowEvent<RemediationParams>>, step: WorkflowStep): Promise<RemediationResult> {
+export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInput> {
+	async run(event: Readonly<WorkflowEvent<RemediationInput>>, step: WorkflowStep): Promise<RemediationResult> {
+		const params = decodeRemediationParams(event.payload);
+		if (!params.ok) throw new Error(`invalid remediation params: ${params.error}`);
+		const runId = event.instanceId;
+
 		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => this.triage().collectTelemetry());
 		if (telemetry.health.status === "HEALTHY") {
 			return { status: "no_incident", health: telemetry.health };
 		}
 
+		const lookup = await step.do("kedb-lookup", DO_STEP, async (): Promise<KedbLookup> => this.triage().lookupKnownError(runId, telemetry.templates));
+		const proposal: Proposal = lookup.hit ? { source: "kedb", match: lookup } : await this.diagnose(step, telemetry);
+		const proposed = proposedAction(proposal);
+
+		const decision = await step.do("decide-approval", DO_STEP, async (): Promise<RecordedDecision> =>
+			this.triage().decideApproval(runId, proposed, proposed === null ? "needs_human" : "proposed"),
+		);
+		const diagnosed = { status: "diagnosed" as const, health: telemetry.health, templates: telemetry.templates, proposal, decision };
+
+		const action = decision.verdict === "deny" ? null : decision.actionId;
+		if (action === null) {
+			return { ...diagnosed, approval: { status: "not_needed" }, applied: null, verification: null };
+		}
+
+		let approval: Approval = { kind: "policy" };
+		let record: ApprovalRecord = { status: "not_needed" };
+		if (decision.verdict === "require_approval") {
+			record = await this.awaitApproval(step);
+			await step.do("record-approval", DO_STEP, async () => this.triage().recordApproval(runId, record));
+			if (record.status !== "approved") {
+				return { ...diagnosed, approval: record, applied: null, verification: null };
+			}
+			approval = { kind: "human", by: record.by };
+		}
+
+		const applied = await step.do("apply-remediation", DO_STEP, async (): Promise<ApplyResult> => this.triage().applyRemediation(runId, action, approval));
+		if (applied.status !== "applied") {
+			return { ...diagnosed, approval: record, applied, verification: null };
+		}
+
+		const { appliedAtMs } = applied;
+		await step.do("emit-post-action", DO_STEP, async (): Promise<number> => this.triage().emitPostAction(runId, appliedAtMs, params.value.scenario));
+		await step.sleep("stabilize", `${this.stabilizationSeconds()} seconds`);
+		const verification = await step.do("verify-healing", DO_STEP, async (): Promise<Verification> =>
+			this.triage().verifyHealing(runId, {
+				appliedAtMs,
+				actionId: action,
+				templates: telemetry.templates,
+				knownErrorId: proposal.source === "kedb" ? proposal.match.knownErrorId : null,
+				notes: notesFor(proposal),
+			}),
+		);
+		return { ...diagnosed, approval: record, applied, verification };
+	}
+
+	/** The slow path: search runbooks and postmortems, then ask the model. */
+	private async diagnose(step: WorkflowStep, telemetry: Telemetry): Promise<Proposal> {
 		const query = searchQueryFor(telemetry);
 		const evidence = await step.do("luxcore-search", DO_STEP, async (): Promise<Evidence[]> => {
 			if (query === "") return [];
@@ -62,30 +125,15 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationPara
 			// Retries are spent (Workers AI down or over quota); fall back rather than fail the instance.
 			outcome = needsHuman("Workers AI did not answer", 0, [error instanceof Error ? error.message : String(error)]);
 		}
+		return { source: "llama", query, evidence: evidence.map((e) => e.id), outcome };
+	}
 
-		const runId = event.instanceId;
-		const proposed = outcome.status === "proposed" ? outcome.diagnosis.actionId : null;
-		const decision = await step.do("decide-approval", DO_STEP, async (): Promise<RecordedDecision> => this.triage().decideApproval(runId, proposed, outcome.status));
-		const diagnosed = { status: "diagnosed" as const, health: telemetry.health, query, evidence: evidence.map((e) => e.id), outcome, decision };
-
-		const action = decision.verdict === "deny" ? null : decision.actionId;
-		if (action === null) {
-			return { ...diagnosed, approval: { status: "not_needed" }, applied: null };
-		}
-
-		let approval: Approval = { kind: "policy" };
-		let record: ApprovalRecord = { status: "not_needed" };
-		if (decision.verdict === "require_approval") {
-			record = await this.awaitApproval(step);
-			await step.do("record-approval", DO_STEP, async () => this.triage().recordApproval(runId, record));
-			if (record.status !== "approved") {
-				return { ...diagnosed, approval: record, applied: null };
-			}
-			approval = { kind: "human", by: record.by };
-		}
-
-		const applied = await step.do("apply-remediation", DO_STEP, async (): Promise<ApplyResult> => this.triage().applyRemediation(runId, action, approval));
-		return { ...diagnosed, approval: record, applied };
+	/** How long the system gets to settle after a fix before it is judged; VERIFY_STABILIZATION_SECONDS in wrangler.jsonc. */
+	private stabilizationSeconds(): number {
+		const parsed = decodeStabilizationSeconds(this.env.VERIFY_STABILIZATION_SECONDS);
+		if (parsed.ok) return parsed.value;
+		console.error(JSON.stringify({ event: "invalid_stabilization_window", error: parsed.error, fallback: DEFAULT_STABILIZATION_SECONDS }));
+		return DEFAULT_STABILIZATION_SECONDS;
 	}
 
 	/** Waits for a human answer. A timeout, or an answer that does not parse, means no action. */
@@ -105,4 +153,21 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationPara
 	private triage() {
 		return this.env.MY_DURABLE_OBJECT.getByName("triage");
 	}
+}
+
+function proposedAction(proposal: Proposal): ActionId | null {
+	if (proposal.source === "kedb") return proposal.match.actionId;
+	return proposal.outcome.status === "proposed" ? proposal.outcome.diagnosis.actionId : null;
+}
+
+/** What the postmortem says about the incident: the model's diagnosis, or the known error that matched. */
+function notesFor(proposal: Proposal): DiagnosisNotes {
+	if (proposal.source === "kedb") {
+		const { knownErrorId, overlap } = proposal.match;
+		return {
+			summary: `The incident's log templates matched known error ${knownErrorId}.`,
+			rootCause: `The same as ${knownErrorId}, whose fix was verified before (jaccard ${overlap.jaccard.toFixed(2)}, containment ${overlap.containment.toFixed(2)}).`,
+		};
+	}
+	return proposal.outcome.status === "proposed" ? { summary: proposal.outcome.diagnosis.summary, rootCause: proposal.outcome.diagnosis.rootCause } : { summary: "", rootCause: "" };
 }

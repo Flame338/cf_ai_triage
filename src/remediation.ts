@@ -3,6 +3,7 @@ import { aiResponseField, decodeDiagnosis, MAX_QUERY_LENGTH, parseAiJson, type D
 import type { Health } from "./chaos";
 import type { LogLine } from "./schema";
 import type { FailureType, Kind } from "./seed";
+import { templateSet } from "./templates";
 
 export const DIAGNOSE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
@@ -15,6 +16,8 @@ export interface Telemetry {
 	services: string[];
 	/** The newest WARN and ERROR messages, without their timestamps. */
 	samples: string[];
+	/** The distinct templates of every WARN and ERROR line in the incident, not just the samples; the KEDB fingerprint. */
+	templates: string[];
 }
 
 export interface Evidence {
@@ -56,7 +59,7 @@ export function summarizeTelemetry(health: Health, lines: LogLine[]): Telemetry 
 		}
 	}
 	const services = [...byService].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([s]) => s);
-	return { health, lineCount: lines.length, levels, services, samples };
+	return { health, lineCount: lines.length, levels, services, samples, templates: templateSet(lines.map((line) => line.body)) };
 }
 
 /** A keyword query from the sampled messages: distinct words, no numbers, within the search limit. */

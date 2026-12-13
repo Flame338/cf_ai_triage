@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { buildBurst } from "../src/chaos";
+import { summarizeTelemetry } from "../src/remediation";
+import { FAILURE_TYPES } from "../src/seed";
+import { matchTemplates, overlap, templateOf, templateSet } from "../src/templates";
+
+const NOW = Date.UTC(2026, 11, 13);
+const BURSTS = 100;
+
+function burstTemplates(failureType: (typeof FAILURE_TYPES)[number], burst: number): string[] {
+	return templateSet(buildBurst(failureType, burst, NOW).map((d) => d.body));
+}
+
+describe("templateOf", () => {
+	it("replaces timestamps, numbers with units, IPs, and service and pod names", () => {
+		expect(templateOf("2026-12-13T10:00:00.000Z ERROR orders-api: timeout acquiring connection from pool after 12000ms (active=32, idle=0, waiting=140)")).toBe(
+			"ERROR <*>: timeout acquiring connection from pool after <*> (active=<*>, idle=<*>, waiting=<*>)",
+		);
+		expect(templateOf("2026-12-13T10:00:00.000Z ERROR nginx: upstream prematurely closed connection while reading response header from upstream, client: 10.0.7.31")).toBe(
+			"ERROR nginx: upstream prematurely closed connection while reading response header from upstream, client: <*>",
+		);
+		expect(templateOf("2026-12-13T10:00:00.000Z ERROR kubelet: container image-resizer in pod image-resizer-412x terminated, reason OOMKilled, exit code 137")).toBe(
+			"ERROR kubelet: container <*> in pod <*> terminated, reason OOMKilled, exit code <*>",
+		);
+		expect(templateOf("2026-12-13T10:00:00.000Z WARN session-svc: heap used 1990MB of 2048MB after GC, reclaimed only 3MB at 2026-12-13T09:59:58Z")).toBe(
+			"WARN <*>: heap used <*> of <*> after GC, reclaimed only <*> at <*>",
+		);
+	});
+
+	it("gives the same template for every service a line rotates through", () => {
+		const bodies = ["orders-api", "billing-worker", "accounts-api"].map((s) => `2026-12-13T10:00:00.000Z WARN ${s}: connection pool saturated, 71% of requests waited more than 1s for a connection`);
+		expect(templateSet(bodies)).toHaveLength(1);
+	});
+
+	it("skips lines below WARN", () => {
+		expect(templateOf("2026-12-13T10:00:00.000Z INFO orders-api: GET /v1/orders 200 12ms")).toBeNull();
+	});
+});
+
+describe("template-set matching over consecutive PCG32 bursts", () => {
+	// One entry per failure, learned from a single burst, as the KEDB learns from one verified run.
+	const entries = FAILURE_TYPES.map((failureType) => ({ id: failureType, templates: burstTemplates(failureType, 1) }));
+
+	it.each(FAILURE_TYPES)("recalls %s in every one of 100 bursts and never matches another failure", (failureType) => {
+		let recalled = 0;
+		let crossMatches = 0;
+		for (let burst = 2; burst < 2 + BURSTS; burst++) {
+			const match = matchTemplates(burstTemplates(failureType, burst), entries);
+			if (match.hit && match.entry.id === failureType) recalled++;
+			if (match.hit && match.entry.id !== failureType) crossMatches++;
+		}
+		expect(recalled).toBe(BURSTS);
+		expect(crossMatches).toBe(0);
+	});
+
+	it("shares no template between bursts of different failures", () => {
+		for (const a of FAILURE_TYPES) {
+			for (const b of FAILURE_TYPES) {
+				if (a === b) continue;
+				for (let burst = 1; burst <= BURSTS; burst++) {
+					expect(overlap(burstTemplates(a, burst), burstTemplates(b, burst)).jaccard).toBe(0);
+				}
+			}
+		}
+	});
+
+	it("needs overlap matching: exact whole-set equality misses bursts that dropped a template", () => {
+		let exactMisses = 0;
+		for (const failureType of FAILURE_TYPES) {
+			const full = new Set<string>();
+			const sets = Array.from({ length: BURSTS }, (_, i) => burstTemplates(failureType, i + 2));
+			for (const set of sets) for (const t of set) full.add(t);
+			exactMisses += sets.filter((set) => set.length !== full.size).length;
+		}
+		// Each template has roughly a 1-in-6 chance per line, so some of 300 bursts miss one.
+		expect(exactMisses).toBeGreaterThan(0);
+	});
+
+	it("fingerprints the whole incident, not just the 12 sampled lines", () => {
+		let samplesShort = 0;
+		for (let burst = 2; burst < 2 + BURSTS; burst++) {
+			const docs = buildBurst("upstream_502_cascade", burst, NOW);
+			const telemetry = summarizeTelemetry({ status: "DEGRADED", failureType: "upstream_502_cascade", startedAtMs: NOW }, docs);
+			expect(telemetry.templates).toEqual(templateSet(docs.map((d) => d.body)));
+			if (templateSet(telemetry.samples.map((s) => `${NOW} WARN ${s}`)).length < telemetry.templates.length) samplesShort++;
+		}
+		expect(samplesShort).toBeGreaterThan(0);
+	});
+
+	it("misses on a tie for the top match", () => {
+		const templates = burstTemplates("db_pool_exhaustion", 2);
+		const match = matchTemplates(templates, [
+			{ id: "a", templates },
+			{ id: "b", templates },
+		]);
+		expect(match).toMatchObject({ hit: false, reason: "a and b tie for the top match" });
+	});
+});

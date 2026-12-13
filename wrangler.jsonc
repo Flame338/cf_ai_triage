@@ -39,6 +39,10 @@
 		"binding": "AI",
 		"remote": true
 	},
+	"vars": {
+		// How long verify-healing waits after a fix before it reads the logs logged since.
+		"VERIFY_STABILIZATION_SECONDS": "30"
+	},
 	"observability": {
 		"enabled": true
 	},
@@ -63,6 +67,9 @@
 		],
 		"ai": {
 			"binding": "AI"
+		},
+		"vars": {
+			"VERIFY_STABILIZATION_SECONDS": "30"
 		}
 	}
 	/**
