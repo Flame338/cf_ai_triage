@@ -3,8 +3,7 @@ import { FAILURES, type Document, type FailureType } from "./seed";
 
 /**
  * The postmortem a verified fix leaves behind, in the seed corpus's shape, so the next incident's
- * luxcore-search can find it. Pure; src/remediation/kedb.ts writes it to SQLite when verify-healing says
- * verified, and the Durable Object indexes it in LuxCore after the commit.
+ * luxcore-search can find it.
  */
 
 export const LEARNED_POSTMORTEM_PREFIX = "pm-learned-";

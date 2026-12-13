@@ -11,7 +11,6 @@ describe("schema migration", () => {
 		const stub = env.MY_DURABLE_OBJECT.getByName("schema-upgrade");
 		await runInDurableObject(stub, (_instance, state) => {
 			const sql = state.storage.sql;
-			// The shape every store had before messages was retired.
 			sql.exec("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL)");
 			sql.exec("CREATE INDEX messages_by_incident ON messages (incident_id, id)");
 			sql.exec("ALTER TABLE guard_checks ADD COLUMN message_id INTEGER REFERENCES messages (id)");

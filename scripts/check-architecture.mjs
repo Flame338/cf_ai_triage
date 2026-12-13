@@ -10,7 +10,6 @@ const ALLOWED_ROOT_JSON = new Set(["package.json", "package-lock.json", "tsconfi
 const MAX_MODULE_LINES = 350;
 const SIZE_EXEMPT = new Set(["src/luxcore/index.ts"]);
 
-/** Runtime handles the Functional Core must never touch, even as types: it stays runnable on plain Node. */
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
@@ -25,14 +24,13 @@ const src = parseTree("src");
 const tests = parseTree("test");
 const layerOf = (path) => LAYERS.find((l) => path === l.path || path.startsWith(l.path));
 
-// 1. Root hygiene: no stray JSON dumps (context rot).
+// Root hygiene: no stray JSON dumps (context rot).
 for (const entry of readdirSync(root)) {
 	if (entry.endsWith(".json") && !ALLOWED_ROOT_JSON.has(entry)) {
 		fail("no-stray-root-json", entry, null, "Stray JSON file in repo root.", `Delete ${entry} or move fixtures into test/fixtures/ so agent searches do not ingest raw dumps.`);
 	}
 }
 
-// 2. Per-line source invariants.
 for (const mod of src) {
 	const lines = mod.text.split(/\r?\n/);
 	if (!SIZE_EXEMPT.has(mod.path) && lines.length > MAX_MODULE_LINES) {
@@ -57,7 +55,6 @@ for (const mod of src) {
 	});
 }
 
-// 3. Dependency direction between layers.
 for (const mod of src) {
 	const layer = layerOf(mod.path);
 	if (!layer) {
@@ -66,17 +63,16 @@ for (const mod of src) {
 	}
 	for (const imp of mod.imports) {
 		if (imp.spec.startsWith("cloudflare:")) {
-			if (!layer.runtime) fail("runtime-import", mod.path, imp.line, `${layer.path} may not import ${imp.spec}.`, "Keep Workers runtime classes in src/triage/ or src/remediation/; give this layer plain data.");
+			if (!layer.mayImportCloudflare) fail("runtime-import", mod.path, imp.line, `${layer.path} may not import ${imp.spec}.`, "Keep Workers runtime classes in src/triage/ or src/remediation/; give this layer plain data.");
 			continue;
 		}
 		if (!imp.path.startsWith("src/")) continue;
 		const target = layerOf(imp.path);
-		if (target === layer || layer.may.includes(target?.path)) continue;
-		fail("layer-direction", mod.path, imp.line, `${layer.path} may not import ${imp.path}.`, `Allowed: its own folder${layer.may.length ? ` and ${layer.may.join(", ")}` : ""}. Move the shared code down a layer.`);
+		if (target === layer || layer.mayImport.includes(target?.path)) continue;
+		fail("layer-direction", mod.path, imp.line, `${layer.path} may not import ${imp.path}.`, `Allowed: its own folder${layer.mayImport.length ? ` and ${layer.mayImport.join(", ")}` : ""}. Move the shared code down a layer.`);
 	}
 }
 
-// 4. Test speed tiers: unit tests run on Node, so they reach only the Functional Core.
 for (const mod of tests) {
 	if (!mod.path.startsWith("test/unit/")) continue;
 	for (const imp of mod.imports) {
@@ -85,7 +81,6 @@ for (const mod of tests) {
 	}
 }
 
-// 5. Dead exports: an exported value that no other module imports loses its export, or goes.
 const imported = new Set(tests.concat(src).flatMap((m) => m.imports.flatMap((i) => i.names.map((n) => `${i.path}#${n}`))));
 for (const mod of src) {
 	if (mod.path === "src/index.ts") continue;
@@ -97,7 +92,6 @@ for (const mod of src) {
 	}
 }
 
-// 6. Dead schema: every table the DDL creates is read or written outside the DDL.
 const schema = src.find((m) => m.path === "src/store/schema.ts");
 const queries = src.filter((m) => m !== schema).map((m) => m.text).join("\n");
 for (const [, table] of schema.text.matchAll(/^CREATE TABLE IF NOT EXISTS (\w+) \(/gm)) {
@@ -106,7 +100,6 @@ for (const [, table] of schema.text.matchAll(/^CREATE TABLE IF NOT EXISTS (\w+) 
 	}
 }
 
-// 7. Rules of Workflows: step names are string literals, unique within the workflow, so replay finds each cached result.
 for (const mod of src.filter((m) => /extends\s+WorkflowEntrypoint\b/.test(m.text))) {
 	const source = ts.createSourceFile(mod.path, mod.text, ts.ScriptTarget.Latest, true);
 	const seen = new Map();
@@ -125,7 +118,7 @@ for (const mod of src.filter((m) => /extends\s+WorkflowEntrypoint\b/.test(m.text
 	visit(source);
 }
 
-// 8. Wrangler parity: PR previews do not inherit top-level bindings, so previews must declare the same set.
+// PR previews do not inherit top-level bindings, so previews must declare the same set.
 const wrangler = parseJsonc(readFileSync(join(root, "wrangler.jsonc"), "utf8"));
 const bindingsOf = (env) => ({
 	durable_objects: Object.fromEntries((env.durable_objects?.bindings ?? []).map((b) => [b.name, b.class_name])),
@@ -147,7 +140,6 @@ for (const w of wrangler.workflows ?? []) {
 	}
 }
 
-// 9. Doc gardening: every repo path a doc or comment names exists, and AGENTS.md indexes every layer.
 for (const file of DOC_FILES) {
 	const text = readFileSync(join(root, file), "utf8");
 	for (const [, token] of text.matchAll(/`([^`\s]+)`/g)) {
@@ -172,7 +164,6 @@ for (const entry of readdirSync(join(root, "src"))) {
 	}
 }
 
-/** JSONC: drops comments outside strings and trailing commas, then parses. */
 function parseJsonc(text) {
 	let out = "";
 	for (let i = 0; i < text.length; i++) {

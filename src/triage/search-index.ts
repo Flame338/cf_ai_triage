@@ -8,10 +8,6 @@ export interface Hydration {
 	hydratedAt: string;
 }
 
-/**
- * The LuxCore index over every SQLite document. SQLite is the source of truth: the index is rebuilt
- * from it on every wake and swapped in place whenever an incremental update fails.
- */
 export class SearchIndex {
 	private constructor(
 		private readonly sql: SqlStorage,
@@ -20,11 +16,10 @@ export class SearchIndex {
 		private hydrated: Hydration,
 	) {}
 
-	/** Builds the index from SQLite; `startedMs` is when hydration began, so its time includes migration and seeding. */
-	static async open(sql: SqlStorage, startedMs: number): Promise<SearchIndex> {
+	static async open(sql: SqlStorage, hydrationStartedMs: number): Promise<SearchIndex> {
 		const lux = await instantiateLuxCore();
 		const index = buildIndex(sql, lux);
-		return new SearchIndex(sql, lux, index, { hydrateMs: performance.now() - startedMs, hydratedAt: new Date().toISOString() });
+		return new SearchIndex(sql, lux, index, { hydrateMs: performance.now() - hydrationStartedMs, hydratedAt: new Date().toISOString() });
 	}
 
 	get hydration(): Hydration {
@@ -39,7 +34,6 @@ export class SearchIndex {
 		return this.lux.HEAPU8.length;
 	}
 
-	/** Replaces one document; throws if the index cannot take it. */
 	upsert(doc: Document): void {
 		this.index.remove(doc.id);
 		this.index.add(doc.id, doc.title, doc.body);

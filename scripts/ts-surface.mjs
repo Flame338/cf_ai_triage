@@ -1,5 +1,3 @@
-// Parses the TypeScript sources once with the compiler API and returns what each module exports and imports.
-// Shared by repomap.mjs (signatures) and check-architecture.mjs (dependency direction, dead exports).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +19,6 @@ export function walkTs(dir) {
 	return out;
 }
 
-/** Resolves a relative import to a repo path such as "src/core/seed.ts"; bare and "cloudflare:" specifiers stay as written. */
 function resolveSpecifier(fromRel, spec) {
 	if (!spec.startsWith(".")) return spec;
 	const base = rel(resolve(root, dirname(fromRel), spec));
@@ -54,7 +51,6 @@ function signatureOf(node, source) {
 	return `${kind} ${node.name?.text ?? ""}`;
 }
 
-/** One entry per source file: its exports (name, line, signature) and imports (resolved path, imported names). */
 export function parseModule(full) {
 	const path = rel(full);
 	const text = readFileSync(full, "utf8");

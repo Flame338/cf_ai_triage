@@ -80,14 +80,12 @@ const ADDED_COLUMNS = [
 	["guard_checks", "phase", "TEXT"],
 ] as const;
 
-// Never written: the chat `messages` table and the column that referenced it. The column goes first, since a
-// foreign key naming a dropped table makes every later guard_checks insert fail with "no such table".
+// Columns go before tables: SQLite fails every later insert into a table whose foreign key names a dropped table, with "no such table".
 const DROPPED_COLUMNS = [["guard_checks", "message_id"]] as const;
 const DROPPED_TABLES = ["messages"] as const;
 
 const hasColumn = (sql: SqlStorage, table: string, column: string) => sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
 
-/** Applies SCHEMA, adds columns that older stores lack, drops retired ones, then builds indexes over those columns. */
 export function migrate(sql: SqlStorage, nowMs: number): void {
 	sql.exec(SCHEMA);
 	for (const [table, column, type] of ADDED_COLUMNS) {

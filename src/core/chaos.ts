@@ -21,7 +21,6 @@ export type Verdict = (typeof VERDICTS)[number];
 export const POST_ACTION_SCENARIOS = ["heals", "persists", "silent"] as const;
 export type PostActionScenario = (typeof POST_ACTION_SCENARIOS)[number];
 
-/** One log line as the console and diagnosis see it: a chaos document without its kind. */
 export interface LogLine {
 	id: string;
 	failureType: FailureType | null;

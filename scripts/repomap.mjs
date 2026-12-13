@@ -1,6 +1,3 @@
-// Token-budgeted repository map.
-//   npm run repomap               compact overview: one line per module, at most OVERVIEW_BUDGET lines
-//   npm run repomap -- src/triage full signatures of every export under a path, multi-line signatures joined
 import { LAYERS } from "./layers.mjs";
 import { parseTree } from "./ts-surface.mjs";
 
@@ -17,7 +14,7 @@ function overview() {
 	const out = ["# Repository map (src/). Drill down: npm run repomap -- <path>"];
 	for (const layer of LAYERS) {
 		const inLayer = modules.filter((m) => m.path === layer.path || m.path.startsWith(layer.path));
-		out.push(`${layer.path}  ${layer.role}${layer.may.length ? `  (imports ${layer.may.join(" ")})` : ""}`);
+		out.push(`${layer.path}  ${layer.role}${layer.mayImport.length ? `  (imports ${layer.mayImport.join(" ")})` : ""}`);
 		for (const m of inLayer) {
 			const names = m.exports.map((e) => e.name).join(" ");
 			out.push(clip(`  ${m.path.slice(layer.path.endsWith("/") ? layer.path.length : 4)} ${m.lines}L  ${names}`));
@@ -25,7 +22,6 @@ function overview() {
 	}
 	out.push(clip(`routes: ${routes.join(" ")}`));
 	if (out.length > OVERVIEW_BUDGET) {
-		// Over budget: one line per layer instead of one per module.
 		return [out[0], ...LAYERS.map((l) => clip(`${l.path}  ${modules.filter((m) => m.path.startsWith(l.path) || m.path === l.path).map((m) => m.path.split("/").pop()).join(" ")}`)), out.at(-1)];
 	}
 	return out;
