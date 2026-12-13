@@ -113,6 +113,11 @@ export function writeDocument(sql: SqlStorage, doc: Document): void {
 	sql.exec(UPSERT_DOCUMENT, doc.id, doc.kind, doc.failureType, doc.title, doc.body, doc.createdAtMs);
 }
 
+/** Deletes one document and says whether it existed. */
+export function deleteDocument(sql: SqlStorage, id: string): boolean {
+	return sql.exec("DELETE FROM documents WHERE id = ?", id).rowsWritten > 0;
+}
+
 export function countDocumentsByKind(sql: SqlStorage): Record<Kind, number> {
 	const byKind: Record<Kind, number> = { runbook: 0, postmortem: 0, log: 0 };
 	for (const row of sql.exec<{ kind: string; n: number }>("SELECT kind, COUNT(*) AS n FROM documents GROUP BY kind")) {

@@ -2,11 +2,13 @@ import { DurableObject } from "cloudflare:workers";
 import type { ActionId } from "./actions";
 import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, type ApprovalRecord, type RecordedDecision } from "./guard";
 import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type PostActionScenario } from "./chaos";
+import { LEARNED_POSTMORTEM_PREFIX } from "./learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "./kedb";
 import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
 import { summarizeTelemetry, type DiagnoseOutcome, type Telemetry } from "./remediation";
 import {
 	countDocumentsByKind,
+	deleteDocument,
 	deleteChaosLogs,
 	ensureOpenIncident,
 	migrate,
@@ -24,43 +26,9 @@ import {
 	writeHealth,
 	writeKillSwitch,
 	type GuardCheckRow,
-	type LogLine,
 } from "./schema";
+import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, SearchHit } from "./console";
 import { buildSeed, type Document, type FailureType, type Kind } from "./seed";
-
-export interface SearchHit {
-	rank: number;
-	id: string;
-	kind: Kind;
-	failure_type: FailureType | null;
-	title: string;
-	score: number;
-	snippet: string;
-}
-
-export interface DebugStats {
-	/** Documents in the LuxCore index; byKind counts SQLite rows, so the two disagree if the index drifts. */
-	docCount: number;
-	byKind: Record<Kind, number>;
-	hydrateMs: number;
-	heapBytes: number;
-	hydratedAt: string;
-}
-
-export interface ConsoleState {
-	health: Health;
-	docCount: number;
-	byKind: Record<Kind, number>;
-	/** The newest chaos log lines, oldest first. */
-	logs: LogLine[];
-}
-
-export type ConsoleEvent =
-	| { type: "snapshot"; state: ConsoleState }
-	| { type: "health"; health: Health; docCount: number }
-	| { type: "logs"; replace: boolean; lines: LogLine[] };
-
-export type ChaosResult = { ok: true; burst: number; lines: number; state: ConsoleState } | { ok: false; health: Health };
 
 const SNAPSHOT_LOG_LINES = 60;
 
@@ -215,6 +183,18 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	knownErrors(): KnownErrorRow[] {
 		return selectKnownErrors(this.ctx.storage.sql, false);
+	}
+
+	/**
+	 * Deletes one generated postmortem from SQLite and the index. Only pm-learned-* documents can go;
+	 * the seed corpus stays. Reset Demo keeps generated postmortems, so this is the way to remove one.
+	 */
+	forgetPostmortem(id: string): "deleted" | "not_found" | "not_generated" {
+		if (!id.startsWith(LEARNED_POSTMORTEM_PREFIX)) return "not_generated";
+		if (!deleteDocument(this.ctx.storage.sql, id)) return "not_found";
+		this.reindex([], [id]);
+		this.announce([]);
+		return "deleted";
 	}
 
 	/** Empties the KEDB. Reset Demo keeps it, so a second press of the same failure takes the fast path. */

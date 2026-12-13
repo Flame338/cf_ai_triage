@@ -1,5 +1,6 @@
 import { decodeApprovalAnswer, decodeKillSwitch, decodeRemediationParams, isFailureType, parseSearchQuery, type ParseResult } from "./boundaries";
-import { MyDurableObject, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type SearchHit } from "./triage-do";
+import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, SearchHit } from "./console";
+import { MyDurableObject } from "./triage-do";
 
 import { APPROVAL_EVENT, RemediationWorkflow, type RemediationResult } from "./workflow";
 
@@ -7,6 +8,7 @@ export { MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEve
 
 const CHAOS_PREFIX = "/api/chaos/";
 const REMEDIATIONS = "/api/remediations";
+const POSTMORTEMS = "/api/postmortems/";
 const APPROVAL_SUFFIX = "/approval";
 
 export default {
@@ -44,6 +46,14 @@ export default {
 			if (!params.ok) return json({ error: params.error }, 400);
 			const instance = await env.REMEDIATION_WORKFLOW.create({ params: params.value });
 			return json({ id: instance.id, params: params.value, status: await instance.status() }, 202);
+		}
+		if (pathname.startsWith(POSTMORTEMS)) {
+			if (method !== "DELETE") return methodNotAllowed("DELETE");
+			const id = decodeURIComponent(pathname.slice(POSTMORTEMS.length));
+			const outcome = await triage(env).forgetPostmortem(id);
+			if (outcome === "not_found") return json({ error: `unknown postmortem: ${id}` }, 404);
+			if (outcome === "not_generated") return json({ error: `${id} is not a generated postmortem; only pm-learned-* can be deleted` }, 400);
+			return json({ deleted: id });
 		}
 		if (pathname === "/api/known-errors") {
 			if (method === "GET") return json({ knownErrors: await triage(env).knownErrors() });

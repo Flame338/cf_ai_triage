@@ -104,6 +104,14 @@ describe("KEDB fast path and post-action verification", () => {
 		const hits = await triage().search("generated remediation run reviewed", 5, "postmortem");
 		expect(hits.map((h) => h.id)).toContain("pm-learned-learn-1");
 
+		// A generated postmortem can be deleted over HTTP; the seed corpus cannot.
+		const del = (id: string) => SELF.fetch(`${BASE}/api/postmortems/${id}`, { method: "DELETE" });
+		expect((await del("pm-001")).status).toBe(400);
+		expect((await del("pm-learned-learn-1")).status).toBe(200);
+		expect((await del("pm-learned-learn-1")).status).toBe(404);
+		expect((await triage().state()).byKind.postmortem).toBe(before.byKind.postmortem);
+		expect((await triage().search("generated remediation run reviewed", 5, "postmortem")).map((h) => h.id)).not.toContain("pm-learned-learn-1");
+
 		const checks = await triage().guardChecks("learn-1");
 		expect(checks).toContainEqual(expect.objectContaining({ phase: "kedb", name: "source", passed: false, detail: "llama" }));
 		expect(checks).toContainEqual(expect.objectContaining({ phase: "verify", name: "healing_verified", passed: true, detail: "verified: HEALING -> HEALTHY; incident resolved" }));
