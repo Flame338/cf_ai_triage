@@ -55,6 +55,8 @@
 	"upload_source_maps": true,
 	// PR previews (Workers Builds runs `wrangler preview`) don't inherit top-level bindings.
 	// Each preview gets its own isolated Durable Object storage; the class and migration stay above.
+	// A preview only binds to a Workflow that already exists and never creates one, and none named
+	// cf-ai-triage-remediation-preview has been deployed, so previews answer 503 to POST /api/remediations.
 	"previews": {
 		"durable_objects": {
 			"bindings": [
