@@ -528,3 +528,35 @@ Session `d0c775da-1261-4c1e-9e23-e7677512f6e4` · commit `7b71ce2`
 ```text
 Yes, fix it here
 ```
+
+## 2026-12-13 09:01:55 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `b785452`
+
+```text
+Re-testing production: a fresh incident should report no remediation. Then I'll run a real remediation and check that chat reports this incident's own verdict.
+```
+
+## 2026-12-13 09:20:05 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `c24935e`
+
+```text
+Remediation applied, ask chat if the fix worked
+```
+
+## 2026-12-13 09:21:46 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `2c32269`
+
+```text
+yes, fix the state citations
+```
+
+## 2026-12-13 09:23:30 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `0e83dfa`
+
+```text
+open a PR, merge when CI is green, then retest prod
+```
