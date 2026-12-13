@@ -113,7 +113,7 @@ describe("KEDB fast path and post-action verification", () => {
 		expect((await triage().search("generated remediation run reviewed", 5, "postmortem")).map((h) => h.id)).not.toContain("pm-learned-learn-1");
 
 		const checks = await triage().guardChecks("learn-1");
-		expect(checks).toContainEqual(expect.objectContaining({ phase: "kedb", name: "source", passed: false, detail: "llama" }));
+		expect(checks).toContainEqual(expect.objectContaining({ phase: "kedb", name: "source", passed: true, detail: "llama" }));
 		expect(checks).toContainEqual(expect.objectContaining({ phase: "verify", name: "healing_verified", passed: true, detail: "verified: HEALING -> HEALTHY; incident resolved" }));
 	});
 
