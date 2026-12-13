@@ -51,7 +51,7 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner): Promi
 		if (method !== "POST") return methodNotAllowed("POST");
 		const body = await readJson(request, decodeChatRequest);
 		if (!body.ok) return json({ error: body.error }, 400);
-		return chat(env, chatRunner, body.value.message);
+		return chat(env, chatRunner, body.value.message, body.value.approver);
 	}
 	if (pathname === "/api/reset") {
 		if (method !== "POST") return methodNotAllowed("POST");
@@ -126,17 +126,17 @@ function triage(env: Env) {
  * Reads the context from the Durable Object, asks the model outside it, and writes the turn back only once
  * the model has answered, so a failed call leaves no half turn behind.
  */
-async function chat(env: Env, run: ModelRunner, message: string): Promise<Response> {
+async function chat(env: Env, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
 	const stub = triage(env);
 	// Taken by every message, so a held command can only be sent by the message right after it.
 	const pending = await stub.takeChatCommand();
-	if (isConfirm(message)) return commandReply(env, message, pending === null ? NOTHING_TO_CONFIRM : await sendHeld(env, pending));
+	if (isConfirm(message)) return commandReply(env, message, pending === null ? NOTHING_TO_CONFIRM : await sendHeld(env, pending, approver ?? CHAT_APPROVER));
 	const command = parseChatCommand(message);
 	if (command.kind === "malformed") return commandReply(env, message, command.reply);
 	if (command.kind === "command") {
 		const held = holdChatCommand(command, await waitingRuns(env));
 		if (held.pending !== null) await stub.holdChatCommand(held.pending);
-		return commandReply(env, message, held.reply);
+		return commandReply(env, message, held.reply, held.pending);
 	}
 
 	const context = await stub.chatContext(message);
@@ -151,21 +151,21 @@ async function chat(env: Env, run: ModelRunner, message: string): Promise<Respon
 		return json({ error: "the assistant is unavailable; try again shortly" }, 503);
 	}
 	const answer = verifyCitations(text.value, citableIds(context));
-	const messages = await stub.recordChat(message, answer);
 	const sources = [...context.runbooks, ...context.postmortems].filter((doc) => answer.citedIds.includes(doc.id));
+	const messages = await stub.recordChat(message, { answer, sources, held: null });
 	return json({ ...answer, sources, messages });
 }
 
 /** Sends a confirmed chat command the same way as POST /api/remediations/:id/approval. */
-async function sendHeld(env: Env, pending: PendingCommand): Promise<string> {
-	const sent = await sendApproval(env, pending.runId, { approved: pending.approved, by: CHAT_APPROVER });
+async function sendHeld(env: Env, pending: PendingCommand, by: string): Promise<string> {
+	const sent = await sendApproval(env, pending.runId, { approved: pending.approved, by });
 	return sent.ok ? sentReply(pending) : `Nothing was sent: ${sent.error}.`;
 }
 
 /** A chat turn the model took no part in: stored and pushed like any other, with nothing to cite. */
-async function commandReply(env: Env, message: string, reply: string): Promise<Response> {
+async function commandReply(env: Env, message: string, reply: string, held: PendingCommand | null = null): Promise<Response> {
 	const answer = { reply, citedIds: [], droppedIds: [] };
-	const messages = await triage(env).recordChat(message, answer);
+	const messages = await triage(env).recordChat(message, { answer, sources: [], held });
 	return json({ ...answer, sources: [], messages });
 }
 

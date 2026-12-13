@@ -5,14 +5,14 @@ import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type Pos
 import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
 import { summarizeTelemetry, type Evidence, type Telemetry } from "../core/diagnosis";
-import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, trimChaosLogs, writeDocument } from "../store/documents";
+import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, trimChaosLogs, writeDocument, selectNewestLearnedPostmortem } from "../store/documents";
 import { SearchIndex } from "./search-index";
-import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
+import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch, readNewestIncidentFailureType } from "../store/state";
 import { migrate } from "../store/schema";
 import { selectGuardChecks, selectLatestRunOutcome, selectRecentRunIds, selectRunProposal, writeRunProposal } from "../store/audit";
-import { deleteChatMessages, insertChatTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
+import { deleteChatMessages, insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
 import type { PendingCommand } from "../core/command";
-import { CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, type ChatContext, type ChatEntry, type VerifiedReply } from "../core/chat";
+import { CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, withNewestLearned, type ChatContext, type ChatEntry } from "../core/chat";
 import { proposedActionOf, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
 import { buildSeed, type Document, type FailureType, type Kind } from "../core/seed";
 
@@ -159,6 +159,7 @@ export class MyDurableObject extends DurableObject<Env> {
 			logs: selectRecentChaosLogs(sql, SNAPSHOT_LOG_LINES),
 			killSwitch: readKillSwitch(sql),
 			runIds: selectRecentRunIds(sql, RECENT_RUNS),
+			chat: selectChatHistory(sql, CHAT_HISTORY_ROWS),
 		};
 	}
 
@@ -275,19 +276,23 @@ export class MyDurableObject extends DurableObject<Env> {
 		const query = chatSearchQuery(message, health);
 		const evidence = (kind: Kind, limit: number): Evidence[] =>
 			query === "" ? [] : this.index.search(query, limit, kind).map((hit) => ({ id: hit.id, kind: hit.kind, failureType: hit.failure_type, title: hit.title, snippet: hit.snippet }));
+		const failureType = health.failureType ?? readNewestIncidentFailureType(sql);
+		const learned = failureType === null ? null : selectNewestLearnedPostmortem(sql, failureType);
+		const newest: Evidence | null =
+			learned === null ? null : { id: learned.id, kind: learned.kind, failureType: learned.failureType, title: learned.title, snippet: this.index.snippet(learned, query) };
 		return {
 			health,
 			runbooks: evidence("runbook", CHAT_RUNBOOKS),
-			postmortems: evidence("postmortem", CHAT_POSTMORTEMS),
+			postmortems: withNewestLearned(evidence("postmortem", CHAT_POSTMORTEMS), newest, CHAT_POSTMORTEMS),
 			lastRun: selectLatestRunOutcome(sql),
 			history: selectChatHistory(sql, CHAT_HISTORY_ROWS),
 		};
 	}
 
-	/** Stores a question and its verified answer as one pair, keeps the newest rows, and pushes the pair to every console. */
-	recordChat(message: string, answer: VerifiedReply): ChatEntry[] {
+	/** Stores a question and its answer as one pair, keeps the newest rows, and pushes the pair to every console. */
+	recordChat(message: string, reply: AssistantTurn): ChatEntry[] {
 		const sql = this.ctx.storage.sql;
-		const messages = this.ctx.storage.transactionSync(() => insertChatTurn(sql, message, answer, Date.now(), CHAT_HISTORY_ROWS));
+		const messages = this.ctx.storage.transactionSync(() => insertChatTurn(sql, message, reply, Date.now(), CHAT_HISTORY_ROWS));
 		this.broadcast({ type: "chat", replace: false, messages });
 		return messages;
 	}

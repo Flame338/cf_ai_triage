@@ -1,6 +1,7 @@
 import { ACTION_IDS, isActionId, type ActionId } from "./actions";
 import { HEALTH_STATUSES, POST_ACTION_SCENARIOS, VERDICTS, type HealthStatus, type PostActionScenario, type Verdict } from "./chaos";
 import type { ProposalView } from "./console";
+import type { Evidence } from "./diagnosis";
 import { FAILURE_TYPES, KINDS, type FailureType, type Kind } from "./seed";
 import { KNOWN_ERROR_STATUSES, type KnownErrorStatus } from "./templates";
 
@@ -184,12 +185,18 @@ export function decodeStabilizationSeconds(value: unknown): ParseResult<number> 
 const MAX_CHAT_MESSAGE_LENGTH = 500;
 
 /** The body of POST /api/chat. */
-export function decodeChatRequest(value: unknown): ParseResult<{ message: string }> {
+/** The body of POST /api/chat. `approver` names who signs a "confirm"; without it chat signs as itself. */
+export function decodeChatRequest(value: unknown): ParseResult<{ message: string; approver: string | null }> {
 	const message = isRecord(value) && typeof value.message === "string" ? value.message.trim() : "";
 	if (message === "" || message.length > MAX_CHAT_MESSAGE_LENGTH) {
 		return { ok: false, error: `message must be a string of 1 to ${MAX_CHAT_MESSAGE_LENGTH} characters` };
 	}
-	return { ok: true, value: { message } };
+	if (!isRecord(value) || value.approver === undefined) return { ok: true, value: { message, approver: null } };
+	const approver = typeof value.approver === "string" ? value.approver.trim() : "";
+	if (approver === "" || approver.length > MAX_APPROVER_LENGTH) {
+		return { ok: false, error: `approver must be 1 to ${MAX_APPROVER_LENGTH} characters` };
+	}
+	return { ok: true, value: { message, approver } };
 }
 
 /** A text-mode model reply: a non-empty string. */
@@ -199,13 +206,26 @@ export function decodeModelText(raw: unknown): ParseResult<string> {
 }
 
 /** The cited_ids column: a JSON array of document ids; anything else reads as no citations. */
-export function decodeCitedIds(column: string): string[] {
+function parseJsonArray(column: string): unknown[] {
 	try {
 		const parsed: unknown = JSON.parse(column);
-		return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+		return Array.isArray(parsed) ? parsed : [];
 	} catch {
 		return [];
 	}
+}
+
+export function decodeCitedIds(column: string): string[] {
+	return parseJsonArray(column).filter((id): id is string => typeof id === "string");
+}
+
+export function decodeSources(column: string): Evidence[] {
+	const sources: Evidence[] = [];
+	for (const item of parseJsonArray(column)) {
+		if (!isRecord(item) || typeof item.id !== "string" || !isKind(item.kind) || typeof item.title !== "string" || typeof item.snippet !== "string") continue;
+		sources.push({ id: item.id, kind: item.kind, failureType: isFailureType(item.failureType) ? item.failureType : null, title: item.title, snippet: item.snippet });
+	}
+	return sources;
 }
 
 function stringArray(value: unknown): string[] | null {

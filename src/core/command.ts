@@ -38,16 +38,20 @@ export interface HeldCommand {
 }
 
 const CONFIRM = "confirm";
-const COMMAND = /^(approve|reject)\s+([A-Za-z0-9_-]+)$/i;
-const STARTS_AS_COMMAND = /^(approve|reject)\b/i;
-const USAGE = 'To answer a run waiting for approval, send only "approve <run id>" or "reject <run id>". Nothing was held or sent.';
+/** The slash form may leave out the run id, which then matches the one waiting run; the plain words may not. */
+const COMMAND = /^(?:\/(approve|reject)(?:\s+([A-Za-z0-9_-]+))?|(approve|reject)\s+([A-Za-z0-9_-]+))$/i;
+const STARTS_AS_COMMAND = /^(\/|(approve|reject)\b)/i;
+const USAGE = 'To answer a run waiting for approval, send only "/approve [run id]" or "/reject [run id]". Nothing was held or sent.';
 
 export const NOTHING_TO_CONFIRM = 'Nothing is waiting for "confirm", so nothing was sent. Send "approve <run id>" or "reject <run id>" first.';
 
 /** Reads a whole chat message as a command. The message arrives trimmed. */
 export function parseChatCommand(message: string): ChatCommand {
 	const match = COMMAND.exec(message);
-	if (match !== null) return { kind: "command", approved: match[1].toLowerCase() === "approve", prefix: match[2] };
+	if (match !== null) {
+		const verb = match[1] ?? match[3];
+		return { kind: "command", approved: verb.toLowerCase() === "approve", prefix: match[2] ?? match[4] ?? "" };
+	}
 	return STARTS_AS_COMMAND.test(message) ? { kind: "malformed", reply: USAGE } : { kind: "none" };
 }
 
@@ -68,10 +72,12 @@ export function holdChatCommand(command: Extract<ChatCommand, { kind: "command" 
 	const prefix = command.prefix.toLowerCase();
 	const matches = waiting.filter((run) => run.id.toLowerCase().startsWith(prefix));
 	if (matches.length === 0) {
-		return { pending: null, reply: `No run waiting for approval has an id starting with "${command.prefix}". Nothing was held or sent.` };
+		const none = prefix === "" ? "No run is waiting for approval." : `No run waiting for approval has an id starting with "${command.prefix}".`;
+		return { pending: null, reply: `${none} Nothing was held or sent.` };
 	}
 	if (matches.length > 1) {
-		return { pending: null, reply: `"${command.prefix}" matches ${matches.length} waiting runs (${matches.map((run) => run.id).join(", ")}). Send more of the id. Nothing was held or sent.` };
+		const which = prefix === "" ? `${matches.length} runs are waiting` : `"${command.prefix}" matches ${matches.length} waiting runs`;
+		return { pending: null, reply: `${which} (${matches.map((run) => run.id).join(", ")}). Send more of the id. Nothing was held or sent.` };
 	}
 	const [run] = matches;
 	const verb = command.approved ? "Approve" : "Reject";

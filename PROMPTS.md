@@ -57,6 +57,7 @@ Goal M1: Compile LuxCore (F:\LuxCore) into a Workers-compatible WASM reactor mod
 
 I consider the task done when `.wasm` + wrapper build cleanly in `F:\cf_ai_tirage` with `-sFILESYSTEM=0` & no Node/FS dependencies. Raw + gzipped `.wasm` sizes are recorded
 ```
+
 ## 2026-12-13 01:24:30 +05:30
 
 Session `c3853767-1133-442b-9134-258c0815d82c` · commit `e6ec758`
@@ -629,4 +630,91 @@ Session `a5202498-e22d-59d8-bf37-ab9101fcee2c` · commit `d9550b3`
 
 ```text
 Create a pr, look for a green CI then merge to main
+```
+
+## 2026-12-13 20:30:17 +05:30
+
+Session `90ac3668-07b3-4ef9-8693-d0e984759059` · commit `b785452`
+
+```text
+/pstack:reframe 
+
+<pasted_content id="f426">
+Goal: add a Chat tab to public/index.html beside Incident, KEDB and Search.
+
+* A message list, an input, and citations rendered as links that open the Search tab on that document
+* The confirmation card for approve and reject commands
+* Only if time is left: a mic button that records with MediaRecorder and posts the audio to POST /api/transcribe, which calls @cf/openai/whisper-large-v3-turbo and puts the text in the input for me to send. Never auto-send
+
+Done when: in wrangler dev, asking "what fixed the last pool exhaustion?" returns an answer that cites a pm-learned-* postmortem.
+</pasted_content id="f426">
+
+```
+
+## 2026-12-13 20:35:25 +05:30
+
+Session `ec73103e-ddac-4835-9cda-1c5e44ca2bed` · commit `b785452`
+
+```text
+
+
+<pasted_content id="52f2">
+Add a Chat tab beside Incident, KEDB and Search: a ChatOps surface over the existing attributed-QA endpoint.
+
+* Render the message list from the Durable Object's `chat` WebSocket events, inside a polite live region. Show `citedIds` as fragment links (`#search/<id>`) that open the Search tab on that document, reusing the `sources[]` snippet, and show `droppedIds` as a muted note.
+* Explicit `/approve` and `/reject` slash commands, parsed by code and never by the model, open a human-in-the-loop confirmation card. It names the run awaiting approval, its action and its guard checks, uses the saved approver name, and sends once. It disables itself when the run leaves the waiting state.
+* Add a recency boost to chat retrieval: when the active failure type has a `pm-learned-*`, the newest one always takes one of the `CHAT_POSTMORTEMS` slots.
+* Only if time is left: a push-to-talk mic that records with MediaRecorder and posts `{body, contentType}` to `POST /api/transcribe`, which calls `@cf/openai/whisper-large-v3-turbo`. The returned `text` goes into the input for review, and it is never sent automatically.
+
+Done when: in `wrangler dev`, after a `db_pool_exhaustion` chaos run has been approved and verified, asking "what fixed the last pool exhaustion?" returns an answer whose citations include that run's `pm-learned-*` postmortem.
+</pasted_content id="52f2">
+
+```
+
+## 2026-12-13 20:37:17 +05:30
+
+Session `ec73103e-ddac-4835-9cda-1c5e44ca2bed` · commit `b785452`
+
+```text
+Use /pstack:poteto-mode
+```
+
+## 2026-12-13 20:38:02 +05:30
+
+Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `b785452`
+
+```text
+/pstack:poteto-mode continue with your work
+```
+
+## 2026-12-13 20:51:19 +05:30
+
+Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `b785452`
+
+```text
+I don't want microphone support. Drop it. Also, commit as M7
+```
+
+## 2026-12-13 20:57:05 +05:30
+
+Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `5b2967c`
+
+```text
+/pstack:no-comments
+```
+
+## 2026-12-13 21:01:55 +05:30
+
+Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `5b2967c`
+
+```text
+commit as M7. Test in wrangler.
+```
+
+## 2026-12-13 21:04:08 +05:30
+
+Session `55dad808-8038-4e18-af2e-2fb686b3cb97` · commit `cc625c0`
+
+```text
+Create PR, then merge to main on CI success
 ```

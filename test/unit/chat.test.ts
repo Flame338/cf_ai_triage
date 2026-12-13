@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { decodeChatRequest, MAX_QUERY_LENGTH } from "../../src/core/boundaries";
+import { decodeChatRequest, decodeSources, MAX_QUERY_LENGTH } from "../../src/core/boundaries";
 import type { Health } from "../../src/core/chaos";
-import { buildChatPrompt, chatSearchQuery, citableIds, verifyCitations, type ChatContext } from "../../src/core/chat";
+import { buildChatPrompt, chatSearchQuery, citableIds, verifyCitations, withNewestLearned, type ChatContext } from "../../src/core/chat";
+import type { Evidence } from "../../src/core/diagnosis";
 
 const HEALTHY: Health = { status: "HEALTHY", failureType: null, startedAtMs: 0 };
 const DEGRADED: Health = { status: "DEGRADED", failureType: "db_pool_exhaustion", startedAtMs: 0 };
@@ -12,8 +13,8 @@ const CONTEXT: ChatContext = {
 	postmortems: [{ id: "pm-2024-03-db", kind: "postmortem", failureType: "db_pool_exhaustion", title: "March pool outage", snippet: "A leaked transaction pinned the pool." }],
 	lastRun: { runId: "run-1", actionId: "terminate_idle_transactions", appliedAtMs: 5, verdict: null },
 	history: [
-		{ id: 1, role: "user", content: "what broke?", citedIds: [], createdAtMs: 1 },
-		{ id: 2, role: "assistant", content: "The DB pool [rb-db-pool-exhaustion].", citedIds: ["rb-db-pool-exhaustion"], createdAtMs: 2 },
+		{ id: 1, role: "user", content: "what broke?", citedIds: [], droppedIds: [], sources: [], held: null, createdAtMs: 1 },
+		{ id: 2, role: "assistant", content: "The DB pool [rb-db-pool-exhaustion].", citedIds: ["rb-db-pool-exhaustion"], droppedIds: [], sources: [], held: null, createdAtMs: 2 },
 	],
 };
 
@@ -116,11 +117,46 @@ describe("citation verification", () => {
 
 describe("chat request boundary", () => {
 	it("accepts 1 to 500 characters after trimming", () => {
-		expect(decodeChatRequest({ message: "  what now?  " })).toEqual({ ok: true, value: { message: "what now?" } });
+		expect(decodeChatRequest({ message: "  what now?  " })).toEqual({ ok: true, value: { message: "what now?", approver: null } });
 		expect(decodeChatRequest({ message: "a".repeat(500) }).ok).toBe(true);
 	});
 
 	it.each([undefined, {}, { message: "" }, { message: "   " }, { message: 42 }, { message: "a".repeat(501) }])("rejects %j", (body) => {
 		expect(decodeChatRequest(body).ok).toBe(false);
+	});
+});
+
+describe("chat request approver", () => {
+	it("is absent unless given, and trimmed when it is", () => {
+		expect(decodeChatRequest({ message: "confirm" })).toEqual({ ok: true, value: { message: "confirm", approver: null } });
+		expect(decodeChatRequest({ message: "confirm", approver: "  oncall  " })).toEqual({ ok: true, value: { message: "confirm", approver: "oncall" } });
+	});
+
+	it.each(["", "   ", 7, "a".repeat(65)])("rejects the approver %j", (approver) => {
+		expect(decodeChatRequest({ message: "confirm", approver }).ok).toBe(false);
+	});
+});
+
+describe("recency boost", () => {
+	const pm = (id: string): Evidence => ({ id, kind: "postmortem", failureType: "db_pool_exhaustion", title: id, snippet: "" });
+
+	it("puts the newest learned postmortem in the last slot when the search missed it", () => {
+		expect(withNewestLearned([pm("pm-001"), pm("pm-002")], pm("pm-learned-run-9"), 2).map((d) => d.id)).toEqual(["pm-001", "pm-learned-run-9"]);
+		expect(withNewestLearned([], pm("pm-learned-run-9"), 2).map((d) => d.id)).toEqual(["pm-learned-run-9"]);
+	});
+
+	it("keeps the ranking when the search already returned it, or when there is none", () => {
+		const ranked = [pm("pm-learned-run-9"), pm("pm-001")];
+		expect(withNewestLearned(ranked, pm("pm-learned-run-9"), 2)).toEqual(ranked);
+		expect(withNewestLearned(ranked, null, 2)).toEqual(ranked);
+	});
+});
+
+describe("stored chat sources", () => {
+	it("keeps well-formed documents and skips the rest", () => {
+		const good = { id: "pm-001", kind: "postmortem", failureType: "db_pool_exhaustion", title: "t", snippet: "s" };
+		const column = JSON.stringify([good, { ...good, id: 7 }, { ...good, kind: "memo" }, { ...good, id: "rb-x", failureType: "unknown" }]);
+		expect(decodeSources(column)).toEqual([good, { ...good, id: "rb-x", failureType: null }]);
+		expect(decodeSources("not json")).toEqual([]);
 	});
 });
