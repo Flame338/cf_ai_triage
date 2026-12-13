@@ -1,10 +1,4 @@
-export interface GuardCheckRow {
-	phase: string;
-	name: string;
-	passed: boolean;
-	detail: string;
-	createdAtMs: number;
-}
+import type { GuardCheck } from "../core/console";
 
 export function writeGuardChecks(sql: SqlStorage, runId: string, phase: string, incidentId: string | null, checks: { name: string; passed: boolean; detail: string }[], nowMs: number): void {
 	for (const c of checks) {
@@ -23,7 +17,7 @@ export function writeGuardChecks(sql: SqlStorage, runId: string, phase: string, 
 	}
 }
 
-export function selectGuardChecks(sql: SqlStorage, runId: string): GuardCheckRow[] {
+export function selectGuardChecks(sql: SqlStorage, runId: string): GuardCheck[] {
 	return sql
 		.exec<{ phase: string; check_name: string; passed: number; detail: string | null; created_at: number }>(
 			"SELECT phase, check_name, passed, detail, created_at FROM guard_checks WHERE run_id = ? ORDER BY id",
@@ -31,6 +25,14 @@ export function selectGuardChecks(sql: SqlStorage, runId: string): GuardCheckRow
 		)
 		.toArray()
 		.map((row) => ({ phase: row.phase, name: row.check_name, passed: row.passed === 1, detail: row.detail ?? "", createdAtMs: row.created_at }));
+}
+
+/** Runs that wrote any audit row, newest activity first. */
+export function selectRecentRunIds(sql: SqlStorage, limit: number): string[] {
+	return sql
+		.exec<{ run_id: string }>("SELECT run_id FROM guard_checks WHERE run_id IS NOT NULL GROUP BY run_id ORDER BY MAX(id) DESC LIMIT ?", limit)
+		.toArray()
+		.map((row) => row.run_id);
 }
 
 export interface RemediationRow {

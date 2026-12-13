@@ -1,10 +1,10 @@
-import { decodeApprovalAnswer, decodeKillSwitch, decodeRemediationParams, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
-import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, SearchHit } from "./core/console";
+import { decodeApprovalAnswer, decodeKillSwitch, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
+import { projectRun, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 
 import { APPROVAL_EVENT, RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
 
-export { MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RemediationResult, type SearchHit };
+export { MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RemediationResult, type RunView, type SearchHit };
 
 const CHAOS_PREFIX = "/api/chaos/";
 const REMEDIATIONS = "/api/remediations";
@@ -41,7 +41,12 @@ export default {
 			return json(await triage(env).reset());
 		}
 		if (pathname === REMEDIATIONS) {
-			if (method !== "POST") return methodNotAllowed("POST");
+			if (method === "GET") {
+				const { runIds } = await triage(env).state();
+				const runs = await Promise.all(runIds.map((id) => viewRun(env, id)));
+				return json({ runs: runs.filter((run) => run !== null) });
+			}
+			if (method !== "POST") return methodNotAllowed("GET, POST");
 			const params = await readOptionalJson(request, decodeRemediationParams);
 			if (!params.ok) return json({ error: params.error }, 400);
 			const instance = await env.REMEDIATION_WORKFLOW.create({ params: params.value });
@@ -80,9 +85,9 @@ export default {
 		if (pathname.startsWith(`${REMEDIATIONS}/`)) {
 			if (method !== "GET") return methodNotAllowed("GET");
 			const id = pathname.slice(REMEDIATIONS.length + 1);
-			const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
-			if (instance === null) return json({ error: `unknown remediation: ${id}` }, 404);
-			return json({ id, ...(await instance.status()), guardChecks: await triage(env).guardChecks(id) });
+			const run = await viewRun(env, id);
+			if (run === null) return json({ error: `unknown remediation: ${id}` }, 404);
+			return json(run);
 		}
 		if (pathname.startsWith(CHAOS_PREFIX)) {
 			const failureType = pathname.slice(CHAOS_PREFIX.length);
@@ -100,6 +105,15 @@ export default {
 
 function triage(env: Env) {
 	return env.MY_DURABLE_OBJECT.getByName("triage");
+}
+
+/** A run's stages for the console, or null when the Workflows binding no longer knows the instance. */
+async function viewRun(env: Env, id: string): Promise<RunView | null> {
+	const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
+	if (instance === null) return null;
+	const [{ status, output, error }, guardChecks] = await Promise.all([instance.status(), triage(env).guardChecks(id)]);
+	const stabilization = decodeStabilizationSeconds(env.VERIFY_STABILIZATION_SECONDS);
+	return projectRun(id, status, guardChecks, stabilization.ok ? stabilization.value : DEFAULT_STABILIZATION_SECONDS, output ?? null, error?.message ?? null);
 }
 
 async function readJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>): Promise<ParseResult<T>> {

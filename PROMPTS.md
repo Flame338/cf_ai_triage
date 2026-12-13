@@ -442,3 +442,24 @@ Session `dac95ad2-0552-44d6-a0cb-947fb2c19617` · commit `6f4976a`
 ```text
 /pstack:no-comments , then open a PR, check CI then merge to main
 ```
+
+## 2026-12-13 13:07:58 +05:30
+
+Session `5cffd276-2e55-4026-83f2-005f52ed1010` · commit `56975ac`
+
+```text
+/pstack:poteto-mode 
+
+<pasted_content id="bbbc">
+Bring public/index.html to full product surface parity with src/index.ts as a single-screen operator control-plane console while respecting the Visual Information-Seeking Mantra (overview first, zoom and filter, details-on-demand) and UI progressive disclosure. First, add the minimal Backend for Frontend (BFF) projection in src/core/console.ts, src/triage/durable-object.ts, and src/index.ts (killSwitch and recent/active remediation runIds in ConsoleState / GET /api/state, plus GET /api/remediations and WebSocket broadcasts for kill-switch and remediation/KEDB updates) so page reloads never strand a paused workflow. Then upgrade the console with: (1) a persistent kill-switch interlock (GET/POST /api/kill-switch) and Remediate trigger (POST /api/remediations with a progressive-disclosure heals | persists | silent scenario selector); (2) a Workflow Execution Timeline for the active/selected run showing KEDB fast-path vs. LuxCore+Llama slow-path, stabilization countdown (stabilize), and a Decision Log audit table of guardChecks; (3) a Human-in-the-Loop approval gate card when paused in await-approval (POST /api/remediations/:id/approval); (4) a KEDB tab (GET/DELETE /api/known-errors) showing active/demoted entries, templates, and verified/failed counts alongside clear "Reset Demo (keeps KEDB)" vs. "Clear KEDB" actions; and (5) a Faceted Search tab (GET /api/search) with kind facets, rendered **...** highlight snippets, DELETE /api/postmortems/:id on pm-learned-* items, and an expandable /api/debug/stats readout. Preserve all enforced layer invariants in npm run check and add contract tests (and an optional Playwright E2E smoke check) covering the updated ConsoleState and remediation UI flows.
+</pasted_content id="bbbc">
+
+```
+
+## 2026-12-13 13:19:34 +05:30
+
+Session `5cffd276-2e55-4026-83f2-005f52ed1010` · commit `f182b33`
+
+```text
+Test in wrangler then reate a PR, check if CI is green then merge to main
+```
