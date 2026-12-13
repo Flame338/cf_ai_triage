@@ -690,7 +690,9 @@
 			// ---------- runs ----------
 
 			function upsertRun(run) {
-				ui.runs.set(run.id, run);
+				// A Map keeps insertion order, so an unseen run goes in front to stay newest-first like loadRuns.
+				if (ui.runs.has(run.id)) ui.runs.set(run.id, run);
+				else ui.runs = new Map([[run.id, run], ...ui.runs]);
 				const selected = ui.runs.get(ui.selected);
 				// Follow the run that needs attention: one waiting for a human, else the newest live one.
 				if (run.awaitingApproval || !selected || (!isLive(selected) && isLive(run))) ui.selected = run.id;
