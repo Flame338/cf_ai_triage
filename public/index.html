@@ -5,57 +5,334 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>Triage</title>
 		<style>
-			body {
-				font-family: system-ui, sans-serif;
-				margin: 2rem;
-				color: #1f2328;
+			:root {
+				--bg: #0d1117;
+				--panel: #161b22;
+				--line: #30363d;
+				--text: #e6edf3;
+				--muted: #8b949e;
+				--ok: #3fb950;
+				--warn: #d29922;
+				--bad: #f85149;
+				--heal: #58a6ff;
 			}
-			#status {
-				display: inline-flex;
-				flex-direction: column;
-				gap: 0.25rem;
-				padding: 0.5rem 0.75rem;
-				border: 1px solid #d0d7de;
-				border-radius: 6px;
+			* {
+				box-sizing: border-box;
+			}
+			html,
+			body {
+				height: 100%;
+				margin: 0;
+			}
+			body {
+				display: grid;
+				grid-template-rows: auto 1fr;
+				grid-template-columns: 17rem 1fr;
+				background: var(--bg);
+				color: var(--text);
+				font: 14px/1.4 system-ui, sans-serif;
+			}
+			header {
+				grid-column: 1 / -1;
+				display: flex;
+				align-items: center;
+				gap: 1rem;
+				padding: 0.75rem 1rem;
+				border-bottom: 1px solid var(--line);
+			}
+			h1 {
+				margin: 0;
+				font-size: 1.1rem;
+			}
+			#health {
+				display: flex;
+				align-items: center;
+				gap: 0.5rem;
+				padding: 0.25rem 0.75rem;
+				border: 1px solid var(--line);
+				border-radius: 999px;
+				font-weight: 600;
+			}
+			#health::before {
+				content: "";
+				width: 0.6rem;
+				height: 0.6rem;
+				border-radius: 50%;
+				background: var(--muted);
+			}
+			#health[data-status="HEALTHY"]::before {
+				background: var(--ok);
+			}
+			#health[data-status="DEGRADED"] {
+				border-color: var(--bad);
+				color: var(--bad);
+			}
+			#health[data-status="DEGRADED"]::before {
+				background: var(--bad);
+			}
+			#health[data-status="HEALING"] {
+				border-color: var(--heal);
+				color: var(--heal);
+			}
+			#health[data-status="HEALING"]::before {
+				background: var(--heal);
+			}
+			#health small,
+			header .meta {
+				color: var(--muted);
+				font-weight: 400;
+			}
+			header .meta {
+				margin-left: auto;
 				font-variant-numeric: tabular-nums;
 			}
-			#status small {
-				color: #59636e;
+			#conn[data-state="open"] {
+				color: var(--ok);
 			}
-			#status.error {
-				border-color: #d1242f;
-				color: #d1242f;
+			#conn[data-state="closed"] {
+				color: var(--warn);
+			}
+			aside {
+				display: flex;
+				flex-direction: column;
+				gap: 0.5rem;
+				padding: 1rem;
+				border-right: 1px solid var(--line);
+			}
+			aside h2 {
+				margin: 0 0 0.25rem;
+				font-size: 0.75rem;
+				letter-spacing: 0.05em;
+				text-transform: uppercase;
+				color: var(--muted);
+			}
+			button {
+				padding: 0.55rem 0.75rem;
+				border: 1px solid var(--line);
+				border-radius: 6px;
+				background: var(--panel);
+				color: var(--text);
+				font: inherit;
+				text-align: left;
+				cursor: pointer;
+			}
+			button:hover:not(:disabled) {
+				border-color: var(--muted);
+			}
+			button:disabled {
+				opacity: 0.45;
+				cursor: not-allowed;
+			}
+			button.chaos small {
+				display: block;
+				color: var(--muted);
+				font-family: ui-monospace, monospace;
+				font-size: 0.75rem;
+			}
+			#reset {
+				margin-top: 1rem;
+				text-align: center;
+			}
+			#message {
+				min-height: 2.5rem;
+				color: var(--muted);
+				font-size: 0.85rem;
+			}
+			#message.error {
+				color: var(--bad);
+			}
+			main {
+				display: flex;
+				flex-direction: column;
+				min-height: 0;
+			}
+			main .bar {
+				display: flex;
+				justify-content: space-between;
+				padding: 0.5rem 1rem;
+				border-bottom: 1px solid var(--line);
+				color: var(--muted);
+			}
+			#logs {
+				flex: 1;
+				margin: 0;
+				padding: 0.5rem 1rem;
+				overflow-y: auto;
+				list-style: none;
+				font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+			}
+			#logs li {
+				white-space: pre-wrap;
+				word-break: break-word;
+			}
+			#logs .WARN {
+				color: var(--warn);
+			}
+			#logs .ERROR {
+				color: var(--bad);
+			}
+			#logs .INFO {
+				color: var(--muted);
+			}
+			#logs .empty {
+				color: var(--muted);
+				font-family: system-ui, sans-serif;
 			}
 		</style>
 	</head>
 	<body>
-		<h1>Triage</h1>
-		<div id="status" role="status" aria-live="polite">
-			<strong id="summary">Loading index stats…</strong>
-			<small id="detail"></small>
-		</div>
+		<header>
+			<h1>Triage</h1>
+			<div id="health" data-status="" role="status" aria-live="polite">
+				<span id="health-status">Loading…</span>
+				<small id="health-detail"></small>
+			</div>
+			<span class="meta"><span id="docs">–</span> · <span id="conn" data-state="connecting">connecting</span></span>
+		</header>
+		<aside>
+			<h2>Inject a failure</h2>
+			<button class="chaos" data-type="db_pool_exhaustion">DB pool exhaustion<small>db_pool_exhaustion</small></button>
+			<button class="chaos" data-type="upstream_502_cascade">Upstream 502 cascade<small>upstream_502_cascade</small></button>
+			<button class="chaos" data-type="oom_memory_leak">OOM memory leak<small>oom_memory_leak</small></button>
+			<button id="reset">Reset Demo</button>
+			<div id="message" aria-live="polite"></div>
+		</aside>
+		<main>
+			<div class="bar"><span>Live logs</span><span id="log-count">0 lines</span></div>
+			<ol id="logs"></ol>
+		</main>
 		<script>
-			const status = document.getElementById('status');
-			const summary = document.getElementById('summary');
-			const detail = document.getElementById('detail');
+			const MAX_LINES = 300;
+			const el = (id) => document.getElementById(id);
+			const healthBox = el('health');
+			const logList = el('logs');
+			const chaosButtons = [...document.querySelectorAll('button.chaos')];
+			let currentHealth = null;
+			let busy = false;
 
-			async function refresh() {
+			function renderHealth(health, docCount) {
+				currentHealth = health;
+				healthBox.dataset.status = health.status;
+				el('health-status').textContent = health.status;
+				const since = new Date(health.startedAtMs).toLocaleTimeString();
+				el('health-detail').textContent = health.failureType ? `${health.failureType} since ${since}` : `since ${since}`;
+				if (docCount !== undefined) el('docs').textContent = `${docCount} docs indexed`;
+				updateButtons();
+			}
+
+			function updateButtons() {
+				const healthy = currentHealth?.status === 'HEALTHY';
+				for (const b of chaosButtons) b.disabled = busy || !healthy;
+				el('reset').disabled = busy;
+			}
+
+			function renderLogs(lines, replace) {
+				if (replace) logList.replaceChildren();
+				logList.querySelector('.empty')?.remove();
+				const pinned = logList.scrollHeight - logList.scrollTop - logList.clientHeight < 40;
+				for (const line of lines) {
+					const li = document.createElement('li');
+					li.className = line.title.split(' ').pop();
+					li.dataset.id = line.id;
+					li.textContent = line.body;
+					logList.append(li);
+				}
+				while (logList.children.length > MAX_LINES) logList.firstElementChild.remove();
+				if (logList.children.length === 0) {
+					const li = document.createElement('li');
+					li.className = 'empty';
+					li.textContent = 'No incident logs. Inject a failure to start a burst.';
+					logList.append(li);
+				}
+				if (pinned || replace) logList.scrollTop = logList.scrollHeight;
+				const n = logList.querySelectorAll('li:not(.empty)').length;
+				el('log-count').textContent = `${n} line${n === 1 ? '' : 's'}`;
+			}
+
+			function renderState(state) {
+				renderHealth(state.health, state.docCount);
+				renderLogs(state.logs, true);
+			}
+
+			function say(text, isError = false) {
+				el('message').textContent = text;
+				el('message').classList.toggle('error', isError);
+			}
+
+			async function refreshState() {
+				const resp = await fetch('/api/state');
+				if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+				renderState(await resp.json());
+			}
+
+			async function act(path, label) {
+				busy = true;
+				updateButtons();
+				say(`${label}…`);
 				try {
-					const resp = await fetch('/api/debug/stats');
-					if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-					const stats = await resp.json();
-					summary.textContent = `${stats.docCount} docs · ${stats.hydrateMs.toFixed(1)} ms hydrate`;
-					const kinds = Object.entries(stats.byKind).map(([kind, n]) => `${n} ${kind}`).join(' · ');
-					detail.textContent = `${kinds} · hydrated ${new Date(stats.hydratedAt).toLocaleTimeString()}`;
-					status.classList.remove('error');
+					const resp = await fetch(path, { method: 'POST' });
+					const body = await resp.json();
+					if (!resp.ok) {
+						say(body.error ?? `HTTP ${resp.status}`, true);
+						if (body.health) renderHealth(body.health);
+						return;
+					}
+					// The socket delivers the same update; render now so the page works while it reconnects.
+					renderState(body.state ?? body);
+					say(body.burst ? `Burst #${body.burst}: ${body.lines} log lines.` : 'Reset to the seed corpus.');
 				} catch (error) {
-					summary.textContent = `Index stats unavailable: ${error.message}`;
-					detail.textContent = '';
-					status.classList.add('error');
+					say(`${label} failed: ${error.message}`, true);
+				} finally {
+					busy = false;
+					updateButtons();
 				}
 			}
 
-			refresh();
+			for (const b of chaosButtons) b.addEventListener('click', () => act(`/api/chaos/${b.dataset.type}`, `Injecting ${b.dataset.type}`));
+			el('reset').addEventListener('click', () => act('/api/reset', 'Resetting'));
+
+			let socket = null;
+			let retryMs = 500;
+			let connectedOnce = false;
+			let keepalive = null;
+
+			function setConn(state, text) {
+				el('conn').dataset.state = state;
+				el('conn').textContent = text;
+			}
+
+			function connect() {
+				const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+				socket = new WebSocket(`${proto}//${location.host}/api/ws`);
+				socket.addEventListener('open', () => {
+					setConn('open', 'live');
+					retryMs = 500;
+					// The snapshot arrives on connect, but events sent while the socket was down are gone.
+					if (connectedOnce) refreshState().catch((error) => say(`State refresh failed: ${error.message}`, true));
+					connectedOnce = true;
+					keepalive = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send('ping'), 30000);
+				});
+				socket.addEventListener('message', (event) => {
+					if (event.data === 'pong') return;
+					const msg = JSON.parse(event.data);
+					if (msg.type === 'snapshot') renderState(msg.state);
+					else if (msg.type === 'health') renderHealth(msg.health, msg.docCount);
+					else if (msg.type === 'logs') {
+						// The POST response may already have rendered this burst.
+						const known = new Set([...logList.children].map((li) => li.dataset.id));
+						renderLogs(msg.lines.filter((l) => !known.has(l.id)), msg.replace);
+					}
+				});
+				socket.addEventListener('close', () => {
+					clearInterval(keepalive);
+					setConn('closed', `reconnecting in ${Math.round(retryMs / 1000)}s`);
+					setTimeout(connect, retryMs);
+					retryMs = Math.min(retryMs * 2, 15000);
+				});
+			}
+
+			refreshState().catch((error) => say(`State unavailable: ${error.message}`, true));
+			connect();
 		</script>
 	</body>
 </html>
