@@ -1,10 +1,10 @@
-import { SELF, env, runInDurableObject } from "cloudflare:test";
+import { SELF, env, introspectWorkflowInstance, runInDurableObject } from "cloudflare:test";
 import { insertRemediation, selectLatestRunOutcome } from "../../src/store/audit";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHandler, type ConsoleEvent } from "../../src/index";
 import type { ChatEntry, VerifiedReply } from "../../src/core/chat";
 import type { ChatMessage, ModelRunner } from "../../src/core/diagnosis";
-import type { Evidence } from "../../src/core/diagnosis";
+import type { DiagnoseOutcome, Evidence } from "../../src/core/diagnosis";
 
 const BASE = "https://triage.test";
 
@@ -179,6 +179,66 @@ describe("POST /api/chat", () => {
 		expect(wrong.status).toBe(405);
 		expect(wrong.headers.get("Allow")).toBe("POST");
 		expect(model.prompts).toHaveLength(0);
+	});
+});
+
+describe("approving a run from chat", () => {
+	const rollback: DiagnoseOutcome = {
+		status: "proposed",
+		diagnosis: { actionId: "rollback_last_deploy", confidence: 0.99, summary: "Users see errors.", rootCause: "A test fault.", rationale: "Scripted for the test." },
+		attempts: 1,
+	};
+
+	beforeEach(async () => {
+		expect((await SELF.fetch(`${BASE}/api/kill-switch`, { method: "POST", body: JSON.stringify({ enabled: false }) })).status).toBe(200);
+		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		await env.MY_DURABLE_OBJECT.getByName("triage").forgetKnownErrors();
+		expect((await SELF.fetch(`${BASE}/api/chaos/oom_memory_leak`, { method: "POST" })).status).toBe(200);
+	});
+
+	it("holds the command, drops it on any other message, and applies the run once confirmed", async () => {
+		await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "chat-run-1");
+		await instance.modify(async (m) => {
+			await m.disableRetryDelays();
+			await m.disableSleeps();
+			await m.mockStepResult({ name: "llama-diagnose" }, rollback);
+		});
+		await env.REMEDIATION_WORKFLOW.create({ id: "chat-run-1", params: {} });
+		await instance.waitForStepResult({ name: "decide-approval" });
+
+		const model = fakeModel(() => "Ask the on-call engineer [state].");
+		const say = async (message: string) => {
+			const res = await ask(model, { message });
+			expect(res.status, message).toBe(200);
+			return ((await res.json()) as ChatResponse).reply;
+		};
+
+		// Said in other words, the model answers and nothing is held.
+		await say("yes approve it");
+		expect(model.prompts).toHaveLength(1);
+		expect(await say("confirm")).toContain("Nothing is waiting");
+		expect(await say("approve")).toContain("Nothing was held or sent");
+		expect(await say("approve no-such-run")).toContain("Nothing was held or sent");
+
+		// A held command is dropped by any message that is not exactly "confirm".
+		expect(await say("approve CHAT-RUN")).toContain("chat-run-1");
+		await say("what does a rollback do?");
+		expect(await say("confirm")).toContain("Nothing is waiting");
+
+		const echo = await say("Approve chat-run");
+		expect(echo).toContain("chat-run-1");
+		expect(echo).toContain("rollback_last_deploy");
+		expect(echo).toContain("scope:");
+		// Only the two messages that were not commands reached the model.
+		expect(model.prompts).toHaveLength(2);
+		expect(await env.MY_DURABLE_OBJECT.getByName("triage").guardChecks("chat-run-1")).not.toContainEqual(expect.objectContaining({ phase: "approval" }));
+
+		expect(await say("confirm")).toContain("Sent the approval for run chat-run-1");
+		await instance.waitForStatus("complete");
+		expect(await instance.getOutput()).toMatchObject({ approval: { status: "approved", by: "chat" }, applied: { status: "applied", actionId: "rollback_last_deploy", approvedBy: "chat" } });
+		// The apply step re-checked live health, as it does for an approval over HTTP.
+		expect(await env.MY_DURABLE_OBJECT.getByName("triage").guardChecks("chat-run-1")).toContainEqual(expect.objectContaining({ phase: "apply", name: "permission", passed: true }));
+		expect(await say("confirm")).toContain("Nothing is waiting");
 	});
 });
 

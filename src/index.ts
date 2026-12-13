@@ -1,6 +1,7 @@
 import { buildChatPrompt, citableIds, verifyCitations, workersAiChatRunner } from "./core/chat";
 import type { ModelRunner } from "./core/diagnosis";
-import { decodeApprovalAnswer, decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
+import { CHAT_APPROVER, holdChatCommand, isConfirm, NOTHING_TO_CONFIRM, parseChatCommand, sentReply, waitingRunOf, type PendingCommand, type WaitingRun } from "./core/command";
+import { decodeApprovalAnswer, decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, isFailureType, parseSearchQuery, type ApprovalAnswer, type ParseResult } from "./core/boundaries";
 import { projectRun, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 
@@ -91,12 +92,11 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner): Promi
 	if (pathname.startsWith(`${REMEDIATIONS}/`) && pathname.endsWith(APPROVAL_SUFFIX)) {
 		if (method !== "POST") return methodNotAllowed("POST");
 		const id = pathname.slice(REMEDIATIONS.length + 1, -APPROVAL_SUFFIX.length);
-		const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
-		if (instance === null) return json({ error: `unknown remediation: ${id}` }, 404);
-		const answer = await readJson(request, decodeApprovalAnswer);
-		if (!answer.ok) return json({ error: answer.error }, 400);
-		await instance.sendEvent({ type: APPROVAL_EVENT, payload: answer.value });
-		return json({ id, sent: answer.value }, 202);
+		const body = await readJson(request, (value) => ({ ok: true, value }));
+		if (!body.ok) return json({ error: body.error }, 400);
+		const sent = await sendApproval(env, id, body.value);
+		if (!sent.ok) return json({ error: sent.error }, sent.status);
+		return json({ id, sent: sent.answer }, 202);
 	}
 	if (pathname.startsWith(`${REMEDIATIONS}/`)) {
 		if (method !== "GET") return methodNotAllowed("GET");
@@ -128,6 +128,17 @@ function triage(env: Env) {
  */
 async function chat(env: Env, run: ModelRunner, message: string): Promise<Response> {
 	const stub = triage(env);
+	// Taken by every message, so a held command can only be sent by the message right after it.
+	const pending = await stub.takeChatCommand();
+	if (isConfirm(message)) return commandReply(env, message, pending === null ? NOTHING_TO_CONFIRM : await sendHeld(env, pending));
+	const command = parseChatCommand(message);
+	if (command.kind === "malformed") return commandReply(env, message, command.reply);
+	if (command.kind === "command") {
+		const held = holdChatCommand(command, await waitingRuns(env));
+		if (held.pending !== null) await stub.holdChatCommand(held.pending);
+		return commandReply(env, message, held.reply);
+	}
+
 	const context = await stub.chatContext(message);
 	let text: ReturnType<typeof decodeModelText>;
 	try {
@@ -143,6 +154,41 @@ async function chat(env: Env, run: ModelRunner, message: string): Promise<Respon
 	const messages = await stub.recordChat(message, answer);
 	const sources = [...context.runbooks, ...context.postmortems].filter((doc) => answer.citedIds.includes(doc.id));
 	return json({ ...answer, sources, messages });
+}
+
+/** Sends a confirmed chat command the same way as POST /api/remediations/:id/approval. */
+async function sendHeld(env: Env, pending: PendingCommand): Promise<string> {
+	const sent = await sendApproval(env, pending.runId, { approved: pending.approved, by: CHAT_APPROVER });
+	return sent.ok ? sentReply(pending) : `Nothing was sent: ${sent.error}.`;
+}
+
+/** A chat turn the model took no part in: stored and pushed like any other, with nothing to cite. */
+async function commandReply(env: Env, message: string, reply: string): Promise<Response> {
+	const answer = { reply, citedIds: [], droppedIds: [] };
+	const messages = await triage(env).recordChat(message, answer);
+	return json({ ...answer, sources: [], messages });
+}
+
+/** The recent runs paused for a human, which a chat command may answer. */
+async function waitingRuns(env: Env): Promise<WaitingRun[]> {
+	const { runIds } = await triage(env).state();
+	const runs = await Promise.all(runIds.map((id) => viewRun(env, id)));
+	return runs.flatMap((run) => {
+		const waiting = run === null ? null : waitingRunOf(run);
+		return waiting === null ? [] : [waiting];
+	});
+}
+
+type SendResult = { ok: true; answer: ApprovalAnswer } | { ok: false; status: 400 | 404; error: string };
+
+/** The one way an approval answer reaches a run. The workflow still re-checks live health before it applies anything. */
+async function sendApproval(env: Env, id: string, payload: unknown): Promise<SendResult> {
+	const instance = await env.REMEDIATION_WORKFLOW.get(id).catch(() => null);
+	if (instance === null) return { ok: false, status: 404, error: `unknown remediation: ${id}` };
+	const answer = decodeApprovalAnswer(payload);
+	if (!answer.ok) return { ok: false, status: 400, error: answer.error };
+	await instance.sendEvent({ type: APPROVAL_EVENT, payload: answer.value });
+	return { ok: true, answer: answer.value };
 }
 
 /** A run's stages for the console, or null when the Workflows binding no longer knows the instance. */

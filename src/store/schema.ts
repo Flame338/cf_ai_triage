@@ -84,6 +84,12 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 	cited_ids  TEXT NOT NULL DEFAULT '[]',
 	created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_pending (
+	id         INTEGER PRIMARY KEY CHECK (id = 1),
+	run_id     TEXT NOT NULL,
+	approved   INTEGER NOT NULL CHECK (approved IN (0, 1)),
+	created_at INTEGER NOT NULL
+);
 `;
 
 /** Columns added after a table first shipped; CREATE TABLE IF NOT EXISTS leaves existing tables alone. */

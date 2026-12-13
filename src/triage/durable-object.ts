@@ -10,7 +10,8 @@ import { SearchIndex } from "./search-index";
 import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
 import { migrate } from "../store/schema";
 import { selectGuardChecks, selectLatestRunOutcome, selectRecentRunIds, selectRunProposal, writeRunProposal } from "../store/audit";
-import { deleteChatMessages, insertChatTurn, selectChatHistory } from "../store/chat";
+import { deleteChatMessages, insertChatTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
+import type { PendingCommand } from "../core/command";
 import { CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, type ChatContext, type ChatEntry, type VerifiedReply } from "../core/chat";
 import { proposedActionOf, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
 import { buildSeed, type Document, type FailureType, type Kind } from "../core/seed";
@@ -289,6 +290,17 @@ export class MyDurableObject extends DurableObject<Env> {
 		const messages = this.ctx.storage.transactionSync(() => insertChatTurn(sql, message, answer, Date.now(), CHAT_HISTORY_ROWS));
 		this.broadcast({ type: "chat", replace: false, messages });
 		return messages;
+	}
+
+	/** Holds a chat approve or reject until the next message. */
+	holdChatCommand(pending: PendingCommand): void {
+		writePendingCommand(this.ctx.storage.sql, pending, Date.now());
+	}
+
+	/** Every chat message takes the held command, so only the message right after it can send it. */
+	takeChatCommand(): PendingCommand | null {
+		const sql = this.ctx.storage.sql;
+		return this.ctx.storage.transactionSync(() => takePendingCommand(sql));
 	}
 
 	search(query: string, limit: number, kind: Kind | null): SearchHit[] {

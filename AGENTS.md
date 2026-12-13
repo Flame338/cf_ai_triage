@@ -19,7 +19,7 @@ Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run 
 
 | Layer | Role | May import |
 |-------|------|------------|
-| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types. Pure, runs on Node. | nothing outside itself |
+| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types. Pure, runs on Node. | nothing outside itself |
 | `src/luxcore/` | Memory-safe wrapper over the LuxCore WASM build. | nothing outside itself |
 | `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, and chat history. | `src/core/` |
 | `src/remediation/` | `RemediationWorkflow` and its SQLite shells: the approval guard and the Known Error Database (KEDB). | `src/core/`, `src/store/` |
