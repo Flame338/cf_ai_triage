@@ -28,7 +28,7 @@ export const BURST_SIZE = 30;
 
 const BURST_SEQUENCE_BASE = 0xc4a05n;
 const POST_ACTION_SEQUENCE_BASE = 0x9057n;
-export const POST_ACTION_LINES = 6;
+const POST_ACTION_LINES = 6;
 const LINE_SPACING_MS = 3_000;
 /** The first lines of a burst lean toward warnings, as a real incident escalates. */
 const EARLY_LINES = 6;

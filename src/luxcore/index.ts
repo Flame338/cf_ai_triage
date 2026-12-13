@@ -62,13 +62,6 @@ export function instantiateLuxCore(): Promise<LuxCoreModule> {
 	});
 }
 
-/** Linear memory in use: the heap size, and how far the allocator has handed out memory. */
-export function heapStats(m: LuxCoreModule): { heapBytes: number; probe: number } {
-	const probe = m._malloc(64);
-	m._free(probe);
-	return { heapBytes: m.HEAPU8.length, probe };
-}
-
 /** The allocations of one call into the module, all released together. */
 class Frame {
 	private readonly cleanups: (() => void)[] = [];

@@ -58,7 +58,7 @@ export function recordApproval(sql: SqlStorage, runId: string, record: ApprovalR
  * human (time of check to time of use), and records every check under the run's "apply" phase.
  * Changes nothing else; applyNow acts on the answer in the same transaction.
  */
-export function checkApply(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyCheck {
+function checkApply(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyCheck {
 	const health = readHealth(sql);
 	const incidentId = ensureOpenIncident(sql, health);
 	const decision = decideApproval(action, {

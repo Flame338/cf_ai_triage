@@ -422,3 +422,15 @@ Session `82387d1d-27a6-53cb-a325-a78a17651bc0` · commit `776f9bd`
 ```text
 remove the two test postmortems from prod
 ```
+
+## 2026-12-13 12:40:41 +05:30
+
+Session `dac95ad2-0552-44d6-a0cb-947fb2c19617` · commit `7c40225`
+
+```text
+/pstack:poteto-mode Run a second-stage modular monolith and harness-scaling retro on cf_ai_triage now that M3–M8 have landed. Refactor the flat src/ layout and 348-line src/schema.ts / 330-line `src/triage-do.ts` into bounded contexts (src/core/ for the Functional Core and domain folders for the Imperative Shells), and enforce dependency-direction rules in `scripts/check-architecture.mjs` so pure core modules can never import cloudflare:workers or SqlStorage. 
+
+Add doc-gardening and parity checks (wrangler.jsonc top-level vs. previews bindings, Rules of Workflows static step-name checks, and dead-schema/dead-export pruning starting with the unused messages table). Upgrade `scripts/repomap.mjs` into a token-budgeted repository map (compact <=60-line overview by default, per-path drilldown, fixed multi-line signatures) and trim `AGENTS.md` back into a lean domain index. Split `vitest.config.mts` into dual-speed Vitest projects (unit on Node for sub-second pure-core feedback, workers on `workerd` for DO/Workflow integration) while keeping `npm run check` as the single quiet gate. 
+
+Keep all behaviour pinned by existing tests.
+```

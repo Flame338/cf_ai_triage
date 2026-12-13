@@ -34,7 +34,7 @@ export type RemediationResult =
 /** The event a human sends to answer a require_approval decision; see POST /api/remediations/:id/approval. */
 export const APPROVAL_EVENT = "approval";
 /** No answer by then means no action. */
-export const APPROVAL_TIMEOUT = "30 minutes";
+const APPROVAL_TIMEOUT = "30 minutes";
 
 const RUNBOOK_HITS = 3;
 const POSTMORTEM_HITS = 2;

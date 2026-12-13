@@ -3,7 +3,7 @@ import { burstIdPrefix, CHAOS_ID_PREFIX, HEALTH_STATUSES, VERDICTS, type Health 
 import { KNOWN_ERROR_STATUSES } from "./templates";
 import { KINDS, type Document, type FailureType, type Kind } from "./seed";
 
-export const SCHEMA = `
+const SCHEMA = `
 CREATE TABLE IF NOT EXISTS documents (
 	id           TEXT PRIMARY KEY,
 	kind         TEXT NOT NULL CHECK (kind IN (${KINDS.map((k) => `'${k}'`).join(", ")})),
@@ -20,18 +20,9 @@ CREATE TABLE IF NOT EXISTS incidents (
 	opened_at    INTEGER NOT NULL,
 	resolved_at  INTEGER
 );
-CREATE TABLE IF NOT EXISTS messages (
-	id          INTEGER PRIMARY KEY AUTOINCREMENT,
-	incident_id TEXT NOT NULL REFERENCES incidents (id),
-	role        TEXT NOT NULL,
-	content     TEXT NOT NULL,
-	created_at  INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS messages_by_incident ON messages (incident_id, id);
 CREATE TABLE IF NOT EXISTS guard_checks (
 	id          INTEGER PRIMARY KEY AUTOINCREMENT,
 	incident_id TEXT REFERENCES incidents (id),
-	message_id  INTEGER REFERENCES messages (id),
 	check_name  TEXT NOT NULL,
 	passed      INTEGER NOT NULL CHECK (passed IN (0, 1)),
 	detail      TEXT,
@@ -90,13 +81,23 @@ const ADDED_COLUMNS = [
 	["guard_checks", "phase", "TEXT"],
 ] as const;
 
-/** Applies SCHEMA, adds columns that older stores lack, then builds indexes over those columns. */
+// Never written: the chat `messages` table and the column that referenced it. The column goes first, since a
+// foreign key naming a dropped table makes every later guard_checks insert fail with "no such table".
+const DROPPED_COLUMNS = [["guard_checks", "message_id"]] as const;
+const DROPPED_TABLES = ["messages"] as const;
+
+const hasColumn = (sql: SqlStorage, table: string, column: string) => sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
+
+/** Applies SCHEMA, adds columns that older stores lack, drops retired ones, then builds indexes over those columns. */
 export function migrate(sql: SqlStorage, nowMs: number): void {
 	sql.exec(SCHEMA);
 	for (const [table, column, type] of ADDED_COLUMNS) {
-		const present = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
-		if (!present) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+		if (!hasColumn(sql, table, column)) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 	}
+	for (const [table, column] of DROPPED_COLUMNS) {
+		if (hasColumn(sql, table, column)) sql.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+	}
+	for (const table of DROPPED_TABLES) sql.exec(`DROP TABLE IF EXISTS ${table}`);
 	// One row per check per phase of a run, so a retried step overwrites its rows instead of adding more.
 	sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS guard_checks_by_run ON guard_checks (run_id, phase, check_name)");
 	sql.exec("INSERT OR IGNORE INTO controls (id, kill_switch) VALUES (1, 0)");
@@ -165,7 +166,7 @@ export function selectRankedDocuments(sql: SqlStorage, keys: string[], kind: Kin
 	return rows;
 }
 
-export function ensureHealthRow(sql: SqlStorage, nowMs: number): void {
+function ensureHealthRow(sql: SqlStorage, nowMs: number): void {
 	sql.exec("INSERT OR IGNORE INTO health (id, status, failure_type, started_at) VALUES (1, 'HEALTHY', NULL, ?)", nowMs);
 }
 

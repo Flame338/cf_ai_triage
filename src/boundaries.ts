@@ -4,8 +4,8 @@ import { FAILURE_TYPES, KINDS, type FailureType, type Kind } from "./seed";
 import { KNOWN_ERROR_STATUSES, type KnownErrorStatus } from "./templates";
 
 export const MAX_QUERY_LENGTH = 256;
-export const DEFAULT_LIMIT = 5;
-export const MAX_LIMIT = 20;
+const DEFAULT_LIMIT = 5;
+const MAX_LIMIT = 20;
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -83,7 +83,7 @@ export function parseAiJson<T>(raw: unknown, decode: (value: unknown) => ParseRe
 }
 
 /** Strings from the model are cut to this length so workflow step results stay small. */
-export const MAX_DIAGNOSIS_FIELD = 600;
+const MAX_DIAGNOSIS_FIELD = 600;
 
 export interface Diagnosis {
 	actionId: ActionId;
@@ -124,7 +124,7 @@ export function aiResponseField(output: unknown): unknown {
 	return isRecord(output) ? output.response : undefined;
 }
 
-export const MAX_APPROVER_LENGTH = 64;
+const MAX_APPROVER_LENGTH = 64;
 
 /** The payload of a human approval event, from POST /api/remediations/:id/approval or a direct sendEvent. */
 export interface ApprovalAnswer {
@@ -169,7 +169,7 @@ export function decodeRemediationParams(value: unknown): ParseResult<Remediation
 }
 
 export const DEFAULT_STABILIZATION_SECONDS = 30;
-export const MAX_STABILIZATION_SECONDS = 3_600;
+const MAX_STABILIZATION_SECONDS = 3_600;
 
 /** The VERIFY_STABILIZATION_SECONDS var: whole seconds from 0 to an hour. */
 export function decodeStabilizationSeconds(value: unknown): ParseResult<number> {
