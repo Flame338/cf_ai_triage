@@ -1,10 +1,10 @@
 import { SELF, env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ActionId } from "../src/actions";
-import type { RemediationResult } from "../src/index";
-import { DISRUPTION_BUDGET } from "../src/policy";
-import type { DiagnoseOutcome } from "../src/remediation";
-import type { FailureType } from "../src/seed";
+import type { ActionId } from "../../src/core/actions";
+import type { RemediationResult } from "../../src/index";
+import { DISRUPTION_BUDGET } from "../../src/core/policy";
+import type { DiagnoseOutcome } from "../../src/core/diagnosis";
+import type { FailureType } from "../../src/core/seed";
 
 const BASE = "https://triage.test";
 

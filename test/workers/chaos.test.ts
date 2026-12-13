@@ -1,8 +1,8 @@
 import { SELF, env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { BURST_SIZE, buildBurst } from "../src/chaos";
-import type { ChaosResult, ConsoleEvent, ConsoleState } from "../src/index";
-import { FAILURE_TYPES, FAILURES, Pcg32 } from "../src/seed";
+import { BURST_SIZE, buildBurst } from "../../src/core/chaos";
+import type { ChaosResult, ConsoleEvent, ConsoleState } from "../../src/index";
+import { FAILURE_TYPES, FAILURES, Pcg32 } from "../../src/core/seed";
 
 const BASE = "https://triage.test";
 const NOW = Date.UTC(2026, 11, 13, 12);

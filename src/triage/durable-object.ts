@@ -1,41 +1,22 @@
 import { DurableObject } from "cloudflare:workers";
-import type { ActionId } from "./actions";
-import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, type ApprovalRecord, type RecordedDecision } from "./guard";
-import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type PostActionScenario } from "./chaos";
-import { LEARNED_POSTMORTEM_PREFIX } from "./learn";
-import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "./kedb";
-import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "./luxcore";
-import { summarizeTelemetry, type DiagnoseOutcome, type Telemetry } from "./remediation";
-import {
-	countDocumentsByKind,
-	deleteDocument,
-	deleteChaosLogs,
-	ensureOpenIncident,
-	migrate,
-	nextBurstNumber,
-	readBurstNumber,
-	readHealth,
-	readKillSwitch,
-	resolveOpenIncidents,
-	selectBurstLogs,
-	selectGuardChecks,
-	selectRankedDocuments,
-	selectRecentChaosLogs,
-	trimChaosLogs,
-	writeDocument,
-	writeHealth,
-	writeKillSwitch,
-	type GuardCheckRow,
-} from "./schema";
-import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, SearchHit } from "./console";
-import { buildSeed, type Document, type FailureType, type Kind } from "./seed";
+import type { ActionId } from "../core/actions";
+import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, type ApprovalRecord, type RecordedDecision } from "../remediation/guard";
+import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type PostActionScenario } from "../core/chaos";
+import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
+import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
+import { summarizeTelemetry, type DiagnoseOutcome, type Telemetry } from "../core/diagnosis";
+import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, trimChaosLogs, writeDocument } from "../store/documents";
+import { SearchIndex } from "./search-index";
+import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
+import { migrate } from "../store/schema";
+import { selectGuardChecks, type GuardCheckRow } from "../store/audit";
+import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, SearchHit } from "../core/console";
+import { buildSeed, type Document, type FailureType, type Kind } from "../core/seed";
 
 const SNAPSHOT_LOG_LINES = 60;
 
 export class MyDurableObject extends DurableObject<Env> {
-	private index!: LuxIndex;
-	private lux!: LuxCoreModule;
-	private hydration!: { hydrateMs: number; hydratedAt: string };
+	private index!: SearchIndex;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -54,11 +35,8 @@ export class MyDurableObject extends DurableObject<Env> {
 				return docs.length;
 			});
 
-			const lux = await instantiateLuxCore();
-			this.index = this.buildIndex(lux);
-			this.lux = lux;
-			this.hydration = { hydrateMs: performance.now() - started, hydratedAt: new Date().toISOString() };
-			console.log(JSON.stringify({ event: "luxcore_hydrated", seeded, documents: this.index.size(), heapBytes: lux.HEAPU8.length, ...this.hydration }));
+			this.index = await SearchIndex.open(sql, started);
+			console.log(JSON.stringify({ event: "luxcore_hydrated", seeded, documents: this.index.size(), heapBytes: this.index.heapBytes(), ...this.index.hydration }));
 		});
 	}
 
@@ -82,8 +60,7 @@ export class MyDurableObject extends DurableObject<Env> {
 		// Writes with no await between them commit as one implicit transaction; flush so abort() below cannot share it.
 		await this.ctx.storage.sync();
 		try {
-			this.index.remove(doc.id);
-			this.index.add(doc.id, doc.title, doc.body);
+			this.index.upsert(doc);
 		} catch (error) {
 			this.ctx.abort(`index update failed for ${doc.id}: ${error}`);
 			throw error;
@@ -109,7 +86,7 @@ export class MyDurableObject extends DurableObject<Env> {
 		if (!outcome.ok) return outcome;
 
 		const { burst, docs, trimmed } = outcome;
-		this.reindex(docs, trimmed);
+		this.index.apply(docs, trimmed);
 		const state = this.announce(docs);
 		return { ok: true, burst, lines: docs.length, state };
 	}
@@ -128,7 +105,7 @@ export class MyDurableObject extends DurableObject<Env> {
 			return { docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
 		});
 		if (outcome.docs.length > 0) {
-			this.reindex(outcome.docs, outcome.trimmed);
+			this.index.apply(outcome.docs, outcome.trimmed);
 			this.announce(outcome.docs);
 		}
 		return outcome.docs.length;
@@ -143,7 +120,7 @@ export class MyDurableObject extends DurableObject<Env> {
 			resolveOpenIncidents(sql, now);
 			writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: now });
 		});
-		this.rebuildIndex();
+		this.index.rebuild();
 		const state = this.state();
 		this.broadcast({ type: "health", health: state.health, docCount: state.docCount });
 		this.broadcast({ type: "logs", replace: true, lines: state.logs });
@@ -176,7 +153,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	verifyHealing(runId: string, request: VerifyRequest): Verification {
 		const sql = this.ctx.storage.sql;
 		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
-		if (postmortem !== null) this.reindex([postmortem], []);
+		if (postmortem !== null) this.index.apply([postmortem], []);
 		if (!verification.replayed) this.announce([]);
 		return verification;
 	}
@@ -192,7 +169,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	forgetPostmortem(id: string): "deleted" | "not_found" | "not_generated" {
 		if (!id.startsWith(LEARNED_POSTMORTEM_PREFIX)) return "not_generated";
 		if (!deleteDocument(this.ctx.storage.sql, id)) return "not_found";
-		this.reindex([], [id]);
+		this.index.apply([], [id]);
 		this.announce([]);
 		return "deleted";
 	}
@@ -240,70 +217,16 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	search(query: string, limit: number, kind: Kind | null): SearchHit[] {
-		// The index cannot filter by kind, so a filtered search ranks every match and lets SQLite keep the top `limit` of that kind.
-		const hits = this.index.search(query, kind === null ? limit : this.index.size());
-		if (hits.length === 0) return [];
-		const rows = selectRankedDocuments(
-			this.ctx.storage.sql,
-			hits.map((h) => h.key),
-			kind,
-			limit,
-		);
-		return rows.map((row, i) => ({
-			rank: i + 1,
-			id: row.id,
-			kind: row.kind,
-			failure_type: row.failureType,
-			title: row.title,
-			score: hits[row.rank - 1].score,
-			snippet: this.index.snippet(row.id, "body", query, { length: 160, startMarker: "**", endMarker: "**" }) ?? "",
-		}));
+		return this.index.search(query, limit, kind);
 	}
 
 	debugStats(): DebugStats {
 		return {
 			docCount: this.index.size(),
 			byKind: countDocumentsByKind(this.ctx.storage.sql),
-			heapBytes: this.lux.HEAPU8.length,
-			...this.hydration,
+			heapBytes: this.index.heapBytes(),
+			...this.index.hydration,
 		};
-	}
-
-	private buildIndex(lux: LuxCoreModule): LuxIndex {
-		const index = LuxIndex.create(lux);
-		try {
-			for (const row of this.ctx.storage.sql.exec<{ id: string; title: string; body: string }>("SELECT id, title, body FROM documents")) {
-				index.add(row.id, row.title, row.body);
-			}
-		} catch (error) {
-			index.free();
-			throw error;
-		}
-		return index;
-	}
-
-	/** Builds a fresh index from SQLite and swaps it in. ctx.abort() would do the same but close every socket. */
-	private rebuildIndex(): void {
-		const started = performance.now();
-		const next = this.buildIndex(this.lux);
-		const previous = this.index;
-		this.index = next;
-		previous.free();
-		this.hydration = { hydrateMs: performance.now() - started, hydratedAt: new Date().toISOString() };
-	}
-
-	/** Brings the index in line with new and trimmed rows, rebuilding it if an update fails. */
-	private reindex(docs: Document[], trimmed: string[]): void {
-		try {
-			for (const id of trimmed) this.index.remove(id);
-			for (const doc of docs) {
-				this.index.remove(doc.id);
-				this.index.add(doc.id, doc.title, doc.body);
-			}
-		} catch (error) {
-			console.error(JSON.stringify({ event: "luxcore_update_failed", first: docs[0]?.id, error: String(error) }));
-			this.rebuildIndex();
-		}
 	}
 
 	/** Pushes health, and any new log lines, to every console. */

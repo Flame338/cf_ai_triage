@@ -1,6 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { migrate, selectGuardChecks, writeGuardChecks } from "../src/schema";
+import { migrate } from "../../src/store/schema";
+import { selectGuardChecks, writeGuardChecks } from "../../src/store/audit";
 
 const tables = (sql: SqlStorage) => sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").toArray().map((r) => r.name);
 const columns = (sql: SqlStorage, table: string) => sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().map((r) => r.name);

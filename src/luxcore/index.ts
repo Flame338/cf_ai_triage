@@ -8,7 +8,7 @@ import createLuxCore, { type LuxCoreModule } from "./luxcore.mjs";
 
 export type { LuxCoreModule };
 
-export const LuxStatus = {
+const LuxStatus = {
 	OK: 0,
 	INVALID_ARGUMENT: 1,
 	NOT_FOUND: 2,
@@ -20,7 +20,7 @@ export const LuxStatus = {
 	MISSING_POSITIONS: 8,
 } as const;
 
-export class LuxError extends Error {
+class LuxError extends Error {
 	constructor(
 		readonly status: number,
 		message: string,

@@ -4,7 +4,7 @@ A remediation run follows the MAPE-K loop. It monitors (`collect-telemetry`), an
 
 ## Fingerprints
 
-`templateOf` (`src/templates.ts`) turns a WARN or ERROR line into a template. It replaces timestamps, IPs, service and pod names, and numbers with units by `<*>`, and keeps the level. An incident's fingerprint is the sorted set of distinct templates over every WARN and ERROR line of its burst, post-action lines included. It is not taken from the 12 lines in `Telemetry.samples`.
+`templateOf` (`src/core/templates.ts`) turns a WARN or ERROR line into a template. It replaces timestamps, IPs, service and pod names, and numbers with units by `<*>`, and keeps the level. An incident's fingerprint is the sorted set of distinct templates over every WARN and ERROR line of its burst, post-action lines included. It is not taken from the 12 lines in `Telemetry.samples`.
 
 Each failure type has 5 or 6 templates.
 
@@ -29,7 +29,7 @@ upstream_502_cascade has four ERROR templates, which predicts about 7.6%. Taking
 - Jaccard: |A ∩ B| / |A ∪ B|
 - containment: |A ∩ B| / min(|A|, |B|), which is 1 when dropout removed templates from one side
 
-A match needs Jaccard ≥ 0.4 and containment ≥ 0.6 (`MATCH_THRESHOLD`), and a single best entry. A tie for the top is a miss. Over the same 20,000 bursts, the worst same-failure pair scored Jaccard 0.4 and containment 0.67. Bursts of different failures shared no template. `test/templates.test.ts` checks 100 consecutive bursts per type and expects 100% recall and no cross-failure match.
+A match needs Jaccard ≥ 0.4 and containment ≥ 0.6 (`MATCH_THRESHOLD`), and a single best entry. A tie for the top is a miss. Over the same 20,000 bursts, the worst same-failure pair scored Jaccard 0.4 and containment 0.67. Bursts of different failures shared no template. `test/unit/templates.test.ts` checks 100 consecutive bursts per type and expects 100% recall and no cross-failure match.
 
 ## Fast path and slow path
 

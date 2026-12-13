@@ -1,7 +1,7 @@
 import { ACTION_IDS, ACTIONS } from "./actions";
 import { aiResponseField, decodeDiagnosis, MAX_QUERY_LENGTH, parseAiJson, type Diagnosis } from "./boundaries";
 import type { Health } from "./chaos";
-import type { LogLine } from "./schema";
+import type { LogLine } from "./chaos";
 import type { FailureType, Kind } from "./seed";
 import { templateSet } from "./templates";
 

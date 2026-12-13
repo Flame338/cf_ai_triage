@@ -1,8 +1,8 @@
 import { SELF, env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { RemediationResult } from "../src/index";
-import type { Telemetry } from "../src/remediation";
-import { FAILURE_TYPES } from "../src/seed";
+import type { RemediationResult } from "../../src/index";
+import type { Telemetry } from "../../src/core/diagnosis";
+import { FAILURE_TYPES } from "../../src/core/seed";
 
 const BASE = "https://triage.test";
 

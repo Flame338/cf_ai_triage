@@ -15,7 +15,7 @@ export interface ActionSpec {
 /**
  * Every remediation the diagnosis step may propose. The model must pick one of these ids;
  * anything else is rejected and, after one retry, the workflow asks a human instead.
- * `reversible` and `scope` are fixed per action and feed the approval policy in src/policy.ts.
+ * `reversible` and `scope` are fixed per action and feed the approval policy in src/core/policy.ts.
  */
 export const ACTIONS = {
 	terminate_idle_transactions: {

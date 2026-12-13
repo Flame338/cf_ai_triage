@@ -1,6 +1,6 @@
 import { SELF, env, evictDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { DebugStats, SearchHit } from "../src/index";
+import type { DebugStats, SearchHit } from "../../src/index";
 
 interface SearchResponse {
 	query: string;

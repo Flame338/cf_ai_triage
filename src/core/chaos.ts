@@ -21,6 +21,15 @@ export type Verdict = (typeof VERDICTS)[number];
 export const POST_ACTION_SCENARIOS = ["heals", "persists", "silent"] as const;
 export type PostActionScenario = (typeof POST_ACTION_SCENARIOS)[number];
 
+/** One log line as the console and diagnosis see it: a chaos document without its kind. */
+export interface LogLine {
+	id: string;
+	failureType: FailureType | null;
+	title: string;
+	body: string;
+	createdAtMs: number;
+}
+
 export const CHAOS_ID_PREFIX = "chaos-";
 /** Chaos rows kept in SQLite; every one is re-indexed on each cold start or hibernation wake. */
 export const MAX_CHAOS_ROWS = 200;

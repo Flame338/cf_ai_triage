@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ACTION_IDS, ACTIONS, type ActionId } from "../src/actions";
-import type { Health } from "../src/chaos";
-import { CHECK_NAMES, decideApproval, DISRUPTION_BUDGET, type ApprovalContext } from "../src/policy";
-import { FAILURE_TYPES, type FailureType } from "../src/seed";
+import { ACTION_IDS, ACTIONS, type ActionId } from "../../src/core/actions";
+import type { Health } from "../../src/core/chaos";
+import { CHECK_NAMES, decideApproval, DISRUPTION_BUDGET, type ApprovalContext } from "../../src/core/policy";
+import { FAILURE_TYPES, type FailureType } from "../../src/core/seed";
 
 function degraded(failureType: FailureType): Health {
 	return { status: "DEGRADED", failureType, startedAtMs: 0 };

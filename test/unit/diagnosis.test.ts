@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ACTION_IDS, ACTIONS } from "../src/actions";
-import { decodeDiagnosis, MAX_QUERY_LENGTH } from "../src/boundaries";
-import type { Health } from "../src/chaos";
-import { buildDiagnosisPrompt, diagnose, searchQueryFor, summarizeTelemetry, type ChatMessage, type ModelRunner } from "../src/remediation";
+import { ACTION_IDS, ACTIONS } from "../../src/core/actions";
+import { decodeDiagnosis, MAX_QUERY_LENGTH } from "../../src/core/boundaries";
+import type { Health } from "../../src/core/chaos";
+import { buildDiagnosisPrompt, diagnose, searchQueryFor, summarizeTelemetry, type ChatMessage, type ModelRunner } from "../../src/core/diagnosis";
 
 const HEALTH: Health = { status: "DEGRADED", failureType: "db_pool_exhaustion", startedAtMs: 0 };
 const VALID = {

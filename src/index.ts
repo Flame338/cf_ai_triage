@@ -1,8 +1,8 @@
-import { decodeApprovalAnswer, decodeKillSwitch, decodeRemediationParams, isFailureType, parseSearchQuery, type ParseResult } from "./boundaries";
-import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, SearchHit } from "./console";
-import { MyDurableObject } from "./triage-do";
+import { decodeApprovalAnswer, decodeKillSwitch, decodeRemediationParams, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
+import type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, SearchHit } from "./core/console";
+import { MyDurableObject } from "./triage/durable-object";
 
-import { APPROVAL_EVENT, RemediationWorkflow, type RemediationResult } from "./workflow";
+import { APPROVAL_EVENT, RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
 
 export { MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RemediationResult, type SearchHit };
 
