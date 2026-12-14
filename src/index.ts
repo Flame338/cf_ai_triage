@@ -11,10 +11,9 @@ import { admit } from "./http/admission";
 import { readJson } from "./http/body";
 import { streamChat } from "./http/chat-stream";
 import { beginChatTurn } from "./http/chat-turn";
-import { sendApproval, triage, viewRun } from "./http/runs";
+import { listRuns, sendApproval, startRun, triage, viewRun } from "./http/runs";
 import { breakRealApp, realAppCapability, realAppRequests, restoreRealApp } from "./http/real-app";
 import { isSimulatedFailureType } from "./core/chaos";
-import { targetFor } from "./core/effects";
 import { withDate } from "./http/date";
 import { resolveSession, withSession } from "./http/session";
 
@@ -27,7 +26,6 @@ const CHAOS_PREFIX = "/api/chaos/";
 const REMEDIATIONS = "/api/remediations";
 const POSTMORTEMS = "/api/postmortems/";
 const DOCUMENTS = "/api/documents/";
-const WORKFLOW_UNAVAILABLE = "remediation runs need a deployed Workflow, and this deployment has none; Worker previews cannot create one, so run them on production or under npm run dev";
 const APPROVAL_SUFFIX = "/approval";
 
 /** The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream. */
@@ -102,28 +100,15 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		return json(await sandbox.reset());
 	}
 	if (pathname === REMEDIATIONS) {
-		if (method === "GET") {
-			const { runIds } = await sandbox.state();
-			const runs = await Promise.all(runIds.map((id) => viewRun(env, sid, id)));
-			return json({ runs: runs.filter((run) => run !== null) });
-		}
+		if (method === "GET") return json({ runs: await listRuns(env, sid) });
 		if (method !== "POST") return methodNotAllowed("GET, POST");
 		const limited = await aiCalls();
 		if (!limited.admitted) return limited.response;
 		const body = await readOptionalJson(request, decodeRemediationRequest);
 		if (!body.ok) return json({ error: body.error }, 400);
-		const { health } = await sandbox.state();
-		const params = { ...body.value, sandbox: sid, target: targetFor(health.failureType) };
-		let instance: Awaited<ReturnType<Env["REMEDIATION_WORKFLOW"]["create"]>>;
-		try {
-			instance = await env.REMEDIATION_WORKFLOW.create({ params });
-		} catch (error) {
-			// Worker previews bind only to a Workflow that already exists and never create one, so there this always fails.
-			console.error(JSON.stringify({ event: "workflow_create_failed", error: error instanceof Error ? error.message : String(error) }));
-			return json({ error: WORKFLOW_UNAVAILABLE }, 503);
-		}
-		await sandbox.recordRun(instance.id);
-		return json({ id: instance.id, params: body.value, target: params.target, status: await instance.status() }, 202);
+		const started = await startRun(env, sid, body.value);
+		if (!started.ok) return json({ error: started.error }, started.status);
+		return json({ id: started.id, params: started.params, target: started.target, status: started.status }, 202);
 	}
 	if (pathname.startsWith(DOCUMENTS)) {
 		if (method !== "GET") return methodNotAllowed("GET");

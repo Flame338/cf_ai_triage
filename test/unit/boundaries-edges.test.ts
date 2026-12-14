@@ -10,7 +10,8 @@ import {
 	decodeRemediationParams,
 	decodeRemediationRequest,
 	decodeSources,
-	decodeStabilizationSeconds,
+	DEFAULT_STABILIZATION_SECONDS,
+	stabilizationWindow,
 	isFailureType,
 	isHealthStatus,
 	isKind,
@@ -143,11 +144,15 @@ describe("small decoders", () => {
 		expect(decodeApprovalAnswer("x")).toEqual({ ok: false, error: "expected a JSON object" });
 	});
 
-	it("decodeStabilizationSeconds accepts 0 to 3600 from strings or numbers", () => {
-		expect(decodeStabilizationSeconds("0")).toEqual({ ok: true, value: 0 });
-		expect(decodeStabilizationSeconds(" 3600 ")).toEqual({ ok: true, value: 3600 });
-		expect(decodeStabilizationSeconds(30)).toEqual({ ok: true, value: 30 });
-		for (const bad of ["3601", "-1", "", "1.5", undefined, true]) expect(decodeStabilizationSeconds(bad).ok).toBe(false);
+	it("stabilizationWindow accepts 0 to 3600 from strings or numbers, else falls back to the default and says why", () => {
+		expect(stabilizationWindow("0")).toEqual({ seconds: 0, invalid: null });
+		expect(stabilizationWindow(" 3600 ")).toEqual({ seconds: 3600, invalid: null });
+		expect(stabilizationWindow(30)).toEqual({ seconds: 30, invalid: null });
+		for (const bad of ["3601", "-1", "", "1.5", undefined, true]) {
+			const window = stabilizationWindow(bad);
+			expect(window.seconds).toBe(DEFAULT_STABILIZATION_SECONDS);
+			expect(window.invalid).toContain("VERIFY_STABILIZATION_SECONDS");
+		}
 	});
 
 	it("decodeChatRequest bounds the message at 500 and the approver at 64", () => {
