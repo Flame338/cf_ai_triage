@@ -39,11 +39,11 @@ export function errorLines(errors: readonly TargetError[], idPrefix: string): Do
 }
 
 export function requestLines(requests: readonly TargetRequest[], idPrefix: string): Document[] {
-	return requests.map((request) => {
+	return [...requests].sort((a, b) => a.atMs - b.atMs).map((request) => {
 		const level = request.status >= 500 ? "ERROR" : request.status >= 400 ? "WARN" : "INFO";
 		const config = request.configVersion === null ? "" : ` (config v${request.configVersion})`;
 		return {
-			id: `${idPrefix}${request.requestId}`,
+			id: `${idPrefix}${String(request.atMs).padStart(15, "0")}-${request.requestId}`,
 			kind: "log",
 			failureType: request.status >= 500 ? "bad_config_deploy" : null,
 			title: `${TARGET_SERVICE} ${level}`,
