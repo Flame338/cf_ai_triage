@@ -10,14 +10,15 @@
 	import RunCard from "#lib/incident/RunCard.svelte";
 	import RealAppEvidence from "#lib/incident/RealAppEvidence.svelte";
 	import TriggerBar from "#lib/incident/TriggerBar.svelte";
-	import type { FailureType } from "#lib/types.ts";
+	import { SHORTCUT_TYPES, type FailureType } from "#lib/types.ts";
 
 	const wide = new MediaQuery("min-width: 768px");
 	const roomy = "lg:grid lg:grid-cols-12 lg:gap-gutter-xl lg:items-start flex flex-col gap-gutter-lg";
 	const tab = "flex-1 px-gutter-md py-gutter-xs rounded-sm font-label text-label-lg text-on-surface-variant transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-selected:bg-primary data-selected:text-on-primary";
 
 	let selectedId = $state<string | null>(null);
-	let failure = $state<FailureType>("db_pool_exhaustion");
+	const FAILURE_KEY = "failure";
+	let failure = $state<FailureType>(SHORTCUT_TYPES.find((t) => t === localStorage.getItem(FAILURE_KEY)) ?? "bad_config_deploy");
 	const real = $derived(((live.health && live.health.status !== "HEALTHY" ? live.health.failureType : null) ?? failure) === "bad_config_deploy");
 	let now = $state(serverNow());
 
@@ -30,6 +31,8 @@
 	$effect(() => {
 		if (selectedId === null || !live.runs.some((r) => r.id === selectedId)) selectedId = live.runs[0]?.id ?? null;
 	});
+
+	$effect(() => localStorage.setItem(FAILURE_KEY, failure));
 
 	function select(id: string) {
 		selectedId = id;
