@@ -26,6 +26,7 @@
 	let card = $state<Card | null>(null);
 	let dismissedEntry = $state<number | null>(null);
 	let log = $state<HTMLDivElement>();
+	let messageInput = $state<HTMLInputElement>();
 	let pinned = true;
 
 	onMount(() => {
@@ -104,7 +105,11 @@
 			if (!idle) return;
 			if (last?.role === "assistant" && lastGrounding && lastGrounding.entryId === card.entryId) return;
 			if (lastGrounding?.sent) {
-				card.state = "sent";
+				// The transcript's reply already records what was sent, so the card has nothing left to say.
+				dismissedEntry = card.entryId;
+				card = null;
+				nameError = false;
+				messageInput?.focus();
 			} else {
 				card.state = "failed";
 				card.note = lastGrounding?.reply ?? (chat.error ? chatErrorText(chat.error) : "It was not sent.");
@@ -223,6 +228,7 @@
 		<form onsubmit={submit} class="p-gutter-md md:p-gutter-lg bg-surface-container-low border-t border-outline-variant flex flex-col gap-gutter-sm">
 			<div class="flex items-center gap-gutter-sm">
 				<input
+					bind:this={messageInput}
 					bind:value={input}
 					type="text"
 					autocomplete="off"

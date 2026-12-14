@@ -1891,3 +1891,11 @@ Session `3688a576-9e28-41ce-b023-d02ca89fb40d` · commit `e81a77b`
 ```text
 Show the incident page again. I believe you've accidentally made it ugly
 ```
+
+## 2026-12-14 17:47:11 +05:30
+
+Session `3688a576-9e28-41ce-b023-d02ca89fb40d` · commit `d181d62`
+
+```text
+In the chat section of the page, once the person approves or rejects a workflow presented by AI, auto dismiss the card, no?
+```
