@@ -8,7 +8,7 @@ Prompt history: [PROMPTS.md](PROMPTS.md)
 
 ## Try it in three minutes
 
-1. Open the live link. The Incident page explains the loop in three steps; hide that panel once you have read it.
+1. Open the live link. The Incident page explains the loop in three steps.
 2. Press **Break the real app**. Twenty real requests to a checkout API Worker fail with a `TypeError`, and the errors appear under Live logs.
 3. Press **Remediate incident**. Watch the run search the runbooks, get a diagnosis from Llama 3.3, roll the config back, wait, and verify that new requests succeed.
 4. Break it again and remediate. This time the run matches the saved known error and skips search and the model: compare the diagnosis times.
@@ -21,7 +21,7 @@ The three simulated chaos buttons repair no real service. They write bursts of l
 
 Everything outside the simulated failure is real: the Workflow, the Durable Object, its SQLite, the WebAssembly search index, and the Workers AI call.
 
-**Break the real app** answers "is any of this real?" with a second Worker, `cf-ai-triage-target` in `target/`: a tiny checkout API whose `GET /price` computes a total from a config row in its own SQLite Durable Object. The button deploys config v2, which stores the discount as the string `"15%"`, the kind of mistake a config push makes. The pricing code's `discount.toFixed(2)` then throws a real `TypeError` on every request. There is no artificial throw. The target catches the error at its edge, answers 500, and records a row with the time, route, message and config version.
+**Break the real app** uses a second Worker, `cf-ai-triage-target` in `target/`: a tiny checkout API whose `GET /price` computes a total from a config row in its own SQLite Durable Object. The button deploys config v2, which stores the discount as the string `"15%"`, the kind of mistake a config push makes. The pricing code's `discount.toFixed(2)` then throws a real `TypeError` on every request. There is no artificial throw. The target catches the error at its edge, answers 500, and records a row with the time, route, message and config version.
 
 - **Reaching it.** The target has no public URL (`workers_dev` and preview URLs are off, and it has no routes). Triage reaches it only through the `TARGET` service binding and keys its state by the same `sandbox:<sid>` name, so each visitor breaks and heals their own checkout API.
 - **The loop.** The button deploys v2 and sends 20 real requests through the binding. Triage then opens a `bad_config_deploy` incident from the errors the target logged. A run for that incident reads those errors over the binding as its telemetry, and search, diagnosis, policy and approval work as they do for the simulated failures. Applying `rollback_config` rolls the config back, keyed by the run, so a retried step does not roll back twice. Verification sends a fresh burst and passes only when the target reports no 5xx since the fix. A verified fix enters the Known Error Database like any other, so a second break takes the fast path.

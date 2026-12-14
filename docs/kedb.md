@@ -51,4 +51,4 @@ A target whose healthy state logs some WARN lines reports a control period from 
 
 The `verifications` row, keyed by run id, is written in the same transaction as these changes. A retried step finds the row and returns the stored verdict, so `verified_count` and `failed_count` count each run once.
 
-Reset Demo keeps the KEDB. `DELETE /api/known-errors` empties it.
+Reset Sandbox keeps the KEDB. `DELETE /api/known-errors` empties it.

@@ -196,7 +196,7 @@ export class MyDurableObject extends DurableObject<Env> {
 		return "deleted";
 	}
 
-	/** Empties the KEDB. Reset Demo keeps it, so a second press of the same failure takes the fast path. */
+	/** Empties the KEDB. Reset Sandbox keeps it, so a second press of the same failure takes the fast path. */
 	forgetKnownErrors(): number {
 		const sql = this.touchSandbox();
 		const deleted = this.ctx.storage.transactionSync(() => deleteKnownErrors(sql));

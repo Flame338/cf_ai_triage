@@ -13,7 +13,7 @@
 
 	const canInject = $derived(!live.busy && live.health?.status === "HEALTHY");
 	const active = $derived(live.health && live.health.status !== "HEALTHY" ? live.health.failureType : null);
-	const hint = "Reset the demo before injecting another failure";
+	const hint = "Reset Sandbox before injecting another failure";
 </script>
 
 <section aria-label="Inject a failure" class="p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
