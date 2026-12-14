@@ -22,6 +22,7 @@ class LiveConsole {
 	runs = $state<RunView[]>([]);
 	knownErrors = $state<KnownError[]>([]);
 	connection = $state<Connection>("connecting");
+	loaded = $state(false);
 	busy = $state(false);
 	message = $state<{ text: string; error: boolean } | null>(null);
 	chatVersion = $state(0);
@@ -43,7 +44,10 @@ class LiveConsole {
 		// the socket land in that one sandbox instead of each minting its own.
 		this.loadAll()
 			.catch((error) => this.#say(`State unavailable: ${errorText(error)}`, true))
-			.finally(() => this.#connect());
+			.finally(() => {
+				this.loaded = true;
+				this.#connect();
+			});
 		const recover = () => {
 			if (this.connection === "open") return;
 			this.#retryMs = 1000;

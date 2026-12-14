@@ -5,6 +5,7 @@
 	import { Toolbar, ToolbarButton } from "@ui-sdk/svelte/toolbar";
 	import { live } from "#lib/live.svelte.ts";
 	import { SHORTCUT_TYPES, type FailureType, type PostActionScenario } from "#lib/types.ts";
+	import { actionKeyLabel } from "#lib/shell/nav.ts";
 	import type { IconName } from "#lib/icons.ts";
 	import { APPROVAL_GATE_ID } from "./util.ts";
 
@@ -79,7 +80,7 @@
 			class="grid grid-cols-2 md:flex gap-gutter-xs"
 		>
 			{#each SHORTCUT_TYPES as failureType, i (failureType)}
-				<SegmentedControlItem value={failureType} title="{failureType} (key {i + 1})" class={item}>{SHORT[failureType]}</SegmentedControlItem>
+				<SegmentedControlItem value={failureType} title="{failureType} ({actionKeyLabel(String(i + 1))})" class={item}>{SHORT[failureType]}</SegmentedControlItem>
 			{/each}
 		</SegmentedControl>
 
