@@ -24,3 +24,4 @@ export interface KnownError {
 }
 
 export const FAILURE_TYPES: readonly FailureType[] = ["db_pool_exhaustion", "upstream_502_cascade", "oom_memory_leak"];
+export const SHORTCUT_TYPES: readonly FailureType[] = [...FAILURE_TYPES, "bad_config_deploy"];

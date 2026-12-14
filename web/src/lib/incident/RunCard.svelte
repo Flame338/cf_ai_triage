@@ -32,7 +32,7 @@
 		return stage.state;
 	}
 
-	const outcome = $derived(run ? outcomeText(run.output, run.error) : null);
+	const outcome = $derived(run ? outcomeText(run.output, run.error, run.proposal?.source === "kedb") : null);
 	const memory = $derived.by(() => {
 		const ms = run ? diagnoseMs(run) : null;
 		if (!run || ms === null || !run.path) return null;
@@ -70,8 +70,8 @@
 			{/if}
 			{#if run}
 				<span class="px-gutter-sm py-gutter-xs rounded-sm font-label text-label-sm {run.awaitingApproval ? 'bg-secondary-container text-on-secondary-container' : run.status === 'complete' ? 'bg-tertiary-container text-on-tertiary-container' : run.status === 'errored' ? 'bg-error-container text-on-error-container' : 'bg-surface-container-high text-on-surface'}">{runLabel(run)}</span>
-			{:else}
-				<span class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm">Awaiting remediation</span>
+			{:else if live.health?.status === "DEGRADED"}
+				<span class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm">Ready to remediate</span>
 			{/if}
 		</div>
 	</div>
@@ -87,9 +87,9 @@
 			{#each run.stages as stage, i (stage.stage)}
 				{@const waiting = stage.stage === "approval" && run.awaitingApproval}
 				{@const extra = note(run, stage)}
-				<li aria-label="{STAGE_LABELS[stage.stage]}: {extra}" title={extra} aria-current={stage.state === "active" ? "step" : undefined} class="px-gutter-sm py-gutter-sm rounded border flex items-center justify-between gap-gutter-xs transition-colors duration-state-change ease-out {waiting ? 'bg-surface-container border-primary' : CARD[stage.state]}">
-					<span class="font-mono text-mono-sm min-w-0 truncate {waiting ? 'text-on-surface' : HEAD[stage.state]}">{String(i + 1).padStart(2, "0")} · {STAGE_LABELS[stage.stage]}</span>
-					<span class="flex items-center gap-gutter-xs shrink-0">
+				<li aria-label="{STAGE_LABELS[stage.stage]}: {extra}" title={extra} aria-current={stage.state === "active" ? "step" : undefined} class="px-gutter-sm py-gutter-sm rounded border flex flex-wrap items-center justify-between gap-x-gutter-xs transition-colors duration-state-change ease-out {waiting ? 'bg-surface-container border-primary' : CARD[stage.state]}">
+					<span class="font-mono text-mono-sm min-w-0 {waiting ? 'text-on-surface' : HEAD[stage.state]}">{String(i + 1).padStart(2, "0")} · {STAGE_LABELS[stage.stage]}</span>
+					<span class="flex items-center gap-gutter-xs shrink-0 ml-auto">
 						{#if extra !== stage.state && !waiting}<span class="font-label text-label-sm tabular-nums text-on-surface-variant">{extra}</span>{/if}
 						<span class="material-symbols-outlined text-[16px] {waiting ? 'text-secondary' : HEAD[stage.state]} {stage.state === 'active' && !waiting ? 'animate-spin' : ''}" aria-hidden="true">{waiting ? "pending" : STATE_ICON[stage.state]}</span>
 					</span>
@@ -97,7 +97,7 @@
 			{/each}
 		</ol>
 	{:else}
-		<p class="font-body text-body-md text-on-surface-variant">{run ? "Waiting for the first stage." : "No run selected. Inject a failure, then press Remediate."}</p>
+		<p class="font-body text-body-md text-on-surface-variant">{run ? "Waiting for the first stage." : live.health?.status === "DEGRADED" ? "Something is broken. Press Remediate to start a run." : "No runs yet. Break something in step 1, then press Remediate."}</p>
 	{/if}
 
 	{#if outcome}<p class="font-body text-body-md text-on-surface-variant text-pretty">{outcome}</p>{/if}

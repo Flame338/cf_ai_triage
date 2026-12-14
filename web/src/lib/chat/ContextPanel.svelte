@@ -8,7 +8,7 @@
 		["Failure type", live.health?.failureType ?? "none"],
 		["Latest run", run ? shortId(run.id) : "none yet", run?.id],
 		["Run status", run ? runLabel(run) : "—"],
-		["Run path", run ? (run.path === "kedb" ? "KEDB fast path" : run.path === "llama" ? "Workers AI path" : "not chosen yet") : "—"],
+		["Run path", run ? (run.path === "kedb" ? "KEDB fast path" : run.path === "llama" ? "LuxCore + Llama slow path" : "not chosen yet") : "—"],
 		["Known errors", `${live.activeKnownErrors} active of ${live.knownErrors.length}`],
 		["Verified fixes", String(live.verifiedFixes)],
 		["Indexed documents", String(live.docCount)],

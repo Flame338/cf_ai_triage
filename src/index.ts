@@ -11,7 +11,7 @@ import { admit, admitAi } from "./http/admission";
 import { readJson } from "./http/body";
 import { answerChatCommand, type CommandOutcome } from "./http/chat-command";
 import { streamChat } from "./http/chat-stream";
-import { sendApproval, triage, viewRun } from "./http/runs";
+import { sendApproval, triage, viewRun, waitingRuns } from "./http/runs";
 import { breakRealApp, restoreRealApp } from "./http/real-app";
 import { isSimulatedFailureType } from "./core/chaos";
 import { targetFor } from "./core/effects";
@@ -190,8 +190,8 @@ async function chat(env: Env, sid: SessionId, run: ModelRunner, message: string,
 	const command = await answerChatCommand(env, sid, message, approver);
 	if (command !== null) return commandReply(stub, message, command);
 
-	const context = await stub.chatContext(message);
-	const prompt = buildChatPrompt(context, message);
+	const [context, waiting] = await Promise.all([stub.chatContext(message), waitingRuns(env, sid)]);
+	const prompt = buildChatPrompt(context, message, waiting);
 	const admission = await admitAi(env, estimateNeurons(prompt, CHAT_MAX_TOKENS));
 	if (!admission.admitted) return admission.response;
 	let text: ReturnType<typeof decodeModelText>;

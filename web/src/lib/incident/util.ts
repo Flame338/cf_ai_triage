@@ -1,13 +1,13 @@
 import type { RunStage, RunView, StageState, Verdict } from "#lib/types.ts";
 
 export const STAGE_LABELS: Record<RunStage, string> = {
-	telemetry: "Telemetry",
-	kedb: "KEDB lookup",
-	diagnose: "LuxCore + Llama",
-	decide: "Decide",
+	telemetry: "Read logs",
+	kedb: "Seen before?",
+	diagnose: "Diagnose",
+	decide: "Policy check",
 	approval: "Approval",
-	apply: "Apply",
-	stabilize: "Stabilize",
+	apply: "Apply fix",
+	stabilize: "Wait",
 	verify: "Verify",
 };
 
@@ -15,7 +15,7 @@ export const HUMAN_GATES: ReadonlySet<string> = new Set(["reversible", "scope", 
 
 export const VERDICT_TEXT: Record<Verdict, string> = {
 	verified: "Fix verified: no warnings or errors after the fix. Triage saved it as a known error and wrote a postmortem.",
-	failed: "Fix failed: errors continued after the fix. The incident stays open, and a known error that proposed it is demoted.",
+	failed: "Fix failed: errors continued after the fix, so the incident stays open and nothing was learned.",
 	inconclusive: "Inconclusive: nothing was logged after the fix, so a human has to judge it.",
 };
 

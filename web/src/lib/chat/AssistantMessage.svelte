@@ -59,7 +59,7 @@
 							<span class="font-label text-label-sm text-on-surface-variant">{source.kind}</span>
 							<span class="font-title text-title-sm text-on-surface">{source.title}</span>
 						</div>
-						<p class="font-mono text-mono-sm text-on-surface-variant text-pretty"><Highlight text={source.snippet} /></p>
+						<p class="font-mono text-mono-sm text-on-surface-variant text-pretty line-clamp-3"><Highlight text={source.snippet} /></p>
 					</li>
 				{/each}
 			</ul>

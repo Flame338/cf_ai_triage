@@ -1,4 +1,4 @@
-import { CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, withNewestLearned, type ChatContext } from "../core/chat";
+import { CHAT_EXCERPT_CHARS, CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, withNewestLearned, type ChatContext } from "../core/chat";
 import type { ConsoleEvent } from "../core/console";
 import type { Evidence } from "../core/diagnosis";
 import { renewedLease } from "../core/lease";
@@ -49,11 +49,11 @@ export function chatContextOf(sql: SqlStorage, index: SearchIndex, message: stri
 	const health = readHealth(sql);
 	const query = chatSearchQuery(message, health);
 	const evidence = (kind: Kind, limit: number): Evidence[] =>
-		query === "" ? [] : index.search(query, limit, kind).map((hit) => ({ id: hit.id, kind: hit.kind, failureType: hit.failure_type, title: hit.title, snippet: hit.snippet }));
+		query === "" ? [] : index.search(query, limit, kind, CHAT_EXCERPT_CHARS).map((hit) => ({ id: hit.id, kind: hit.kind, failureType: hit.failure_type, title: hit.title, snippet: hit.snippet }));
 	const failureType = health.failureType ?? readNewestIncidentFailureType(sql);
 	const learned = failureType === null ? null : selectNewestLearnedPostmortem(sql, failureType);
 	const newest: Evidence | null =
-		learned === null ? null : { id: learned.id, kind: learned.kind, failureType: learned.failureType, title: learned.title, snippet: index.snippet(learned, query) };
+		learned === null ? null : { id: learned.id, kind: learned.kind, failureType: learned.failureType, title: learned.title, snippet: index.snippet(learned, query, CHAT_EXCERPT_CHARS) };
 	return {
 		health,
 		runbooks: evidence("runbook", CHAT_RUNBOOKS),

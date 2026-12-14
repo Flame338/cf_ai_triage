@@ -5,14 +5,19 @@ const rec = (value: unknown): Record<string, unknown> | null => (typeof value ==
 const str = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const isVerdict = (value: unknown): value is Verdict => value === "verified" || value === "failed" || value === "inconclusive";
 
-export function outcomeText(output: unknown, error: string | null): string | null {
+const DEMOTED = " The known error that proposed this fix was demoted, so the next run takes the slow path.";
+
+export function outcomeText(output: unknown, error: string | null, fromKnownError = false): string | null {
 	if (error) return `Errored: ${error}`;
 	const out = rec(output);
 	if (!out) return null;
 	if (out.status === "no_incident") return "No incident: the system was healthy when the run started.";
 	if (out.status !== "diagnosed") return null;
 	const verification = rec(out.verification);
-	if (verification) return isVerdict(verification.verdict) ? VERDICT_TEXT[verification.verdict] : `Verification ${str(verification.verdict) ?? "finished"}.`;
+	if (verification) {
+		if (!isVerdict(verification.verdict)) return `Verification ${str(verification.verdict) ?? "finished"}.`;
+		return verification.verdict === "failed" && fromKnownError ? VERDICT_TEXT.failed + DEMOTED : VERDICT_TEXT[verification.verdict];
+	}
 	const applied = rec(out.applied);
 	if (applied) {
 		const reason = str(applied.reason);

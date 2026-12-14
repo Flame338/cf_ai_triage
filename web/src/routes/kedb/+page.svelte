@@ -62,6 +62,10 @@
 </script>
 
 <div class="flex flex-col gap-gutter-lg">
+	<section aria-label="About the Known Error Database" class="flex flex-col gap-gutter-xs">
+		<h1 class="font-headline text-headline-md text-on-surface">Known Error Database</h1>
+		<p class="font-body text-body-md text-on-surface-variant text-pretty max-w-[80ch]">Every fix that Triage verifies is saved here with the log patterns that identified the failure. When those patterns show up again, Triage applies the saved fix straight away, without searching or calling the model. A saved fix that later fails is demoted, and that failure goes back to a full diagnosis.</p>
+	</section>
 	<section aria-label="Filter and database controls" class="flex flex-wrap items-center justify-between gap-gutter-md">
 		<div class="flex items-center gap-gutter-xs md:gap-gutter-sm overflow-x-auto" role="group" aria-label="KEDB status filter">
 			{#each filters as f (f)}
@@ -107,7 +111,7 @@
 	{#if live.knownErrors.length === 0}
 		<section class="rounded-md bg-surface-container border border-outline-variant p-gutter-xl flex flex-col gap-gutter-xs animate-smooth-reveal">
 			<h2 class="font-headline text-headline-md text-on-surface">No known errors yet</h2>
-			<p class="font-body text-body-md text-on-surface-variant text-pretty">A verified fix on the slow path adds one. The next incident with the same log templates then takes the fast path.</p>
+			<p class="font-body text-body-md text-on-surface-variant text-pretty">Break something on the Incident page and remediate it. Once the fix is verified it appears here, and the next time that failure happens Triage takes the fast path.</p>
 		</section>
 	{:else}
 		<section aria-label="Known Error Database" class="hidden md:block rounded-md bg-surface-container border border-outline-variant overflow-hidden">

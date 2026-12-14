@@ -1,10 +1,12 @@
 import { api, ApiError } from "./api.ts";
+import { shortId } from "./incident/util.ts";
 import type { ChatEntry, ConsoleEvent, ConsoleState, FailureType, Health, Kind, KnownError, LogLine, PostActionScenario, RunStatus, RunView } from "./types.ts";
 
 const MAX_LINES = 300;
 const LIVE_STATUSES: ReadonlySet<RunStatus> = new Set(["queued", "running", "waiting", "paused", "waitingForPause", "rollingBack"]);
 const KEEPALIVE_MS = 30_000;
 const MAX_RETRY_MS = 15_000;
+const MESSAGE_MS = 8_000;
 
 export const isLive = (run: RunView) => LIVE_STATUSES.has(run.status);
 
@@ -104,7 +106,7 @@ class LiveConsole {
 		return this.#act("Starting a remediation run", async () => {
 			const { id } = await api.remediate(scenario);
 			await this.refreshRun(id);
-			return `Run ${id} started (${scenario}).`;
+			return this.health?.failureType === "bad_config_deploy" ? `Run ${shortId(id)} started against the real checkout API.` : `Run ${shortId(id)} started; after the fix the simulator ${scenario === "heals" ? "logs clean lines" : scenario === "persists" ? "keeps logging errors" : "logs nothing"}.`;
 		});
 	}
 
@@ -147,8 +149,32 @@ class LiveConsole {
 		}
 	}
 
+	#messageTimer: ReturnType<typeof setTimeout> | null = null;
+	#messageHeld = false;
+
+	dismissMessage() {
+		this.message = null;
+		this.#messageHeld = false;
+	}
+
+	/** Pauses auto-dismissal while focus is inside the message, so its Close button never vanishes under the keyboard. */
+	holdMessage(held: boolean) {
+		this.#messageHeld = held;
+		if (!held && this.message && !this.message.error) this.#scheduleDismiss(this.message);
+	}
+
+	#scheduleDismiss(message: { text: string; error: boolean }) {
+		if (this.#messageTimer !== null) clearTimeout(this.#messageTimer);
+		this.#messageTimer = setTimeout(() => {
+			if (this.message === message && !this.#messageHeld) this.message = null;
+		}, MESSAGE_MS);
+	}
+
+	/** Errors stay until dismissed; progress lines are replaced by their result; results clear themselves, since the run card and logs keep the same facts. */
 	#say(text: string, error = false) {
 		this.message = { text, error };
+		// Read back what $state stored, a proxy, so the timer compares against the same object later.
+		if (!error && !text.endsWith("…")) this.#scheduleDismiss(this.message);
 	}
 
 	#applyState(state: ConsoleState) {
