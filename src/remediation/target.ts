@@ -11,7 +11,7 @@ export function remediationTarget(sandbox: SandboxStub, sandboxId: string, spec:
 		case "simulated":
 			return simulatedTarget(sandbox, spec.scenario);
 		case "service":
-			return serviceTarget(checkout, sandboxId, async () => (await sandbox.collectTelemetry()).health);
+			return serviceTarget(checkout, sandboxId, async () => (await sandbox.collectTelemetry()).health, (requests) => sandbox.recordTargetRequests(requests));
 	}
 }
 

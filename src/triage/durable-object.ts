@@ -7,8 +7,8 @@ import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLo
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
 import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
 import { injectBurst, observePostActionLines, writePostActionLines, type Written } from "./simulator";
-import { recordRealBurst } from "./real-incident";
-import type { TargetError } from "../core/target-api";
+import { recordRealBurst, recordVerifyRequests } from "./real-incident";
+import type { TargetError, TargetRequest } from "../core/target-api";
 import { SearchIndex } from "./search-index";
 import { broadcast, chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
 import { insertSandboxRun, selectSandboxRunStart } from "../store/runs";
@@ -120,6 +120,11 @@ export class MyDurableObject extends DurableObject<Env> {
 		const written = writePostActionLines(this.ctx.storage, runId, appliedAtMs, scenario);
 		if (written.docs.length > 0) this.publish(written);
 		return written.docs.length;
+	}
+
+	recordTargetRequests(requests: TargetRequest[]): void {
+		this.touchSandbox();
+		this.publish(recordVerifyRequests(this.ctx.storage, requests));
 	}
 
 	observePostAction(appliedAtMs: number) {
