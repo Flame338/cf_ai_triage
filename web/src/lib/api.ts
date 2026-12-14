@@ -12,10 +12,8 @@ export class ApiError extends Error {
 
 let clockOffsetMs = 0;
 
-/** The server's clock. Run timestamps come from it, so a countdown read off the visitor's own clock is off by however far that clock drifts. */
 export const serverNow = () => Date.now() + clockOffsetMs;
 
-/** `Date` has whole seconds, so its midpoint (+500 ms) is compared with the request's midpoint. */
 function syncClock(sentMs: number, date: string | null) {
 	const serverMs = date === null ? NaN : Date.parse(date);
 	if (!Number.isNaN(serverMs)) clockOffsetMs = serverMs + 500 - (sentMs + Date.now()) / 2;
