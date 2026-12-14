@@ -9,10 +9,11 @@ Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCor
 | `npm run check` | The single gate: typecheck, architecture fitness, `svelte-check` and a build of `web/`, unit tests on Node, then workers tests on `workerd`. Quiet on pass. Run before every commit. |
 | `npm run test:unit` | Pure-core tests on Node, under a second. Use while editing `src/core/`. |
 | `npm run repomap` | Overview of every module and its exports in 60 lines or fewer. `npm run repomap -- <path>` prints full signatures for one folder or file. |
-| `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` after changing bindings in `wrangler.jsonc`. |
+| `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` (and `target/worker-configuration.d.ts`) after changing bindings in either `wrangler.jsonc`. Triage's types include the target's RPC surface through `TARGET`. |
 | `npm run dev` | Local Wrangler dev server; builds the console first. |
 | `npm run dev:web` | Vite dev server for `web/` with hot reload, proxying `/api` to `npm run dev` on 8787. |
 | `npm run build:web` | Build the console into `web/build` (Wrangler runs this before `dev` and `deploy`). |
+| `npm run deploy:target` | Deploy the checkout API in `target/`. It must exist before Triage deploys, because Triage binds to it. |
 | `npm run deploy` | Deploy by hand. Workers Builds deploys each push to `main`; `.github/workflows/ci.yml` runs `npm run check` on every PR and push. |
 
 ## Domain index
@@ -30,7 +31,8 @@ Imports point down this table; `scripts/layers.mjs` says which layer may import 
 | `src/index.ts` | HTTP router and the Worker's export surface. |
 | `web/` | SvelteKit single-page console (Svelte 5, Tailwind v4, `@ai-sdk/svelte`), built to `web/build` and served by the Worker as static assets. Routes `/`, `/kedb`, `/search`, `/chat` share the shell in `web/src/routes/+layout.svelte` and the live store in `web/src/lib/live.svelte.ts`. Own `package.json`; imports use `#lib/…` with file extensions. |
 | `test/unit/` | Node tests of `src/core/` only. |
-| `test/workers/` | `workerd` tests of the Durable Object, the Workflow and HTTP routes. |
+| `test/workers/` | `workerd` tests of the Durable Object, the Workflow and HTTP routes. The checkout API from `target/` runs beside Triage there, built by `test/build-target.mjs`. |
+| `target/` | `cf-ai-triage-target`, the checkout API Triage really fixes: its own `wrangler.jsonc`, reached only through Triage's `TARGET` service binding. Imports only `src/core/` (its wire contract is `src/core/target-api.ts`). Tests in `target/test/`. Deploy it before Triage. |
 
 ## Deeper docs (load only when needed)
 

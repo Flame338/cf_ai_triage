@@ -3,12 +3,14 @@ import { spawnSync } from "node:child_process";
 const steps = [
 	{ name: "typecheck:worker", args: ["node_modules/typescript/bin/tsc", "--noEmit"] },
 	{ name: "typecheck:test", args: ["node_modules/typescript/bin/tsc", "--noEmit", "-p", "tsconfig.test.json"] },
+	{ name: "typecheck:target", args: ["node_modules/typescript/bin/tsc", "--noEmit", "-p", "target/tsconfig.json"] },
 	{ name: "architecture", args: ["scripts/check-architecture.mjs"] },
 	{ name: "web:check", cwd: "web", args: ["node_modules/@sveltejs/kit/svelte-kit.js", "sync"], then: ["node_modules/svelte-check/bin/svelte-check", "--tsconfig", "./tsconfig.json", "--fail-on-warnings", "--output", "machine"] },
 	// The workers tests load wrangler.jsonc, whose assets directory is the console build.
 	{ name: "web:build", cwd: "web", args: ["node_modules/vite/bin/vite.js", "build", "--logLevel", "warn"] },
 	{ name: "vitest:unit", args: ["node_modules/vitest/vitest.mjs", "run", "--project", "unit", "--reporter=dot", "--silent"] },
 	{ name: "vitest:workers", args: ["node_modules/vitest/vitest.mjs", "run", "--project", "workers", "--reporter=dot", "--silent"] },
+	{ name: "vitest:target", args: ["node_modules/vitest/vitest.mjs", "run", "--project", "target", "--reporter=dot", "--silent"] },
 ];
 
 for (const step of steps) {

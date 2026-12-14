@@ -3,7 +3,7 @@ import { visit, sandbox } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BURST_SIZE, buildBurst } from "../../src/core/chaos";
 import type { ChaosResult, ConsoleEvent, ConsoleState } from "../../src/index";
-import { FAILURE_TYPES, FAILURES, Pcg32 } from "../../src/core/seed";
+import { SIMULATED_FAILURE_TYPES, FAILURES, Pcg32 } from "../../src/core/seed";
 
 const BASE = "https://triage.test";
 const NOW = Date.UTC(2026, 11, 13, 12);
@@ -37,14 +37,14 @@ describe("chaos bursts", () => {
 
 	it("are distinct per failure type and look like an escalating incident", () => {
 		const seedTemplates = new Map<string, string>();
-		for (const failureType of FAILURE_TYPES) {
+		for (const failureType of SIMULATED_FAILURE_TYPES) {
 			const f = FAILURES[failureType];
 			for (const service of f.services) {
 				for (const line of f.logLines) seedTemplates.set(template(line(new Pcg32(1n, 1n), service)[1]), failureType);
 			}
 		}
 
-		const templatesByType = FAILURE_TYPES.map((failureType, i) => {
+		const templatesByType = SIMULATED_FAILURE_TYPES.map((failureType, i) => {
 			const burst = buildBurst(failureType, i + 1, NOW);
 			expect(burst).toHaveLength(BURST_SIZE);
 			const failing = burst.filter((d) => d.failureType === failureType);
@@ -79,36 +79,36 @@ describe("chaos, health and reset routes", () => {
 		expect((await post("/api/reset")).status).toBe(200);
 	});
 
-	it("starts HEALTHY with the 278 seed documents", async () => {
+	it("starts HEALTHY with the 279 seed documents", async () => {
 		const state = await getState();
 		expect(state.health.status).toBe("HEALTHY");
 		expect(state.health.failureType).toBeNull();
-		expect(state.docCount).toBe(278);
+		expect(state.docCount).toBe(279);
 		expect(state.logs).toEqual([]);
 	});
 
 	it("each chaos button writes its own burst, marks DEGRADED and refuses a second press with 409", async () => {
 		const seen = new Set<string>();
-		for (const failureType of FAILURE_TYPES) {
+		for (const failureType of SIMULATED_FAILURE_TYPES) {
 			const res = await post(`/api/chaos/${failureType}`);
 			expect(res.status).toBe(200);
 			const result: ChaosResult = await res.json();
 			if (!result.ok) throw new Error("chaos press was refused");
 			expect(result.lines).toBe(BURST_SIZE);
 			expect(result.state.health).toMatchObject({ status: "DEGRADED", failureType });
-			expect(result.state.docCount).toBe(278 + BURST_SIZE);
+			expect(result.state.docCount).toBe(279 + BURST_SIZE);
 			expect(result.state.byKind.log).toBe(250 + BURST_SIZE);
 			const bodies = result.state.logs.map((l) => l.body).join("\n");
 			expect(seen.has(bodies)).toBe(false);
 			seen.add(bodies);
 
-			const again = await post(`/api/chaos/${FAILURE_TYPES[0]}`);
+			const again = await post(`/api/chaos/${SIMULATED_FAILURE_TYPES[0]}`);
 			expect(again.status).toBe(409);
 			expect(await post("/api/reset").then((r) => r.status)).toBe(200);
 		}
 	});
 
-	it("chaos logs are searchable, and Reset removes them and returns to 278 documents and HEALTHY", async () => {
+	it("chaos logs are searchable, and Reset removes them and returns to 279 documents and HEALTHY", async () => {
 		const result: ChaosResult = await post("/api/chaos/oom_memory_leak").then((r) => r.json());
 		if (!result.ok) throw new Error("chaos press was refused");
 		const stub = sandbox();
@@ -117,11 +117,11 @@ describe("chaos, health and reset routes", () => {
 
 		const reset: ConsoleState = await post("/api/reset").then((r) => r.json());
 		expect(reset.health.status).toBe("HEALTHY");
-		expect(reset.docCount).toBe(278);
-		expect(reset.byKind).toEqual({ runbook: 8, postmortem: 20, log: 250 });
+		expect(reset.docCount).toBe(279);
+		expect(reset.byKind).toEqual({ runbook: 9, postmortem: 20, log: 250 });
 		expect(reset.logs).toEqual([]);
 		expect((await stub.search("OOMKilled heap", 20, "log")).some((h) => h.id.startsWith("chaos-"))).toBe(false);
-		expect((await stub.debugStats()).docCount).toBe(278);
+		expect((await stub.debugStats()).docCount).toBe(279);
 	});
 
 	it("DEGRADED and the burst survive eviction", async () => {
@@ -132,7 +132,7 @@ describe("chaos, health and reset routes", () => {
 
 		const state = await getState();
 		expect(state.health).toMatchObject({ status: "DEGRADED", failureType: "upstream_502_cascade" });
-		expect(state.docCount).toBe(278 + BURST_SIZE);
+		expect(state.docCount).toBe(279 + BURST_SIZE);
 		expect(state.logs).toHaveLength(BURST_SIZE);
 		expect((await stub.debugStats()).hydratedAt).not.toBe(before.hydratedAt);
 		expect((await post("/api/chaos/oom_memory_leak")).status).toBe(409);
@@ -144,13 +144,13 @@ describe("chaos, health and reset routes", () => {
 		const presses = Math.ceil(200 / BURST_SIZE) + 1;
 		let lastBurst = 0;
 		for (let i = 0; i < presses; i++) {
-			const result = await stub.chaos(FAILURE_TYPES[i % FAILURE_TYPES.length]);
+			const result = await stub.chaos(SIMULATED_FAILURE_TYPES[i % SIMULATED_FAILURE_TYPES.length]);
 			if (!result.ok) throw new Error("chaos press was refused");
 			lastBurst = result.burst;
 			await setHealthy(stub);
 		}
 		const stats = await stub.debugStats();
-		expect(stats.docCount).toBe(278 + 200);
+		expect(stats.docCount).toBe(279 + 200);
 		expect(stats.byKind.log).toBe(250 + 200);
 		const state = await stub.state();
 		expect(state.logs.at(-1)?.id).toBe(`chaos-${String(lastBurst).padStart(6, "0")}-${BURST_SIZE}`);
@@ -186,11 +186,11 @@ describe("console WebSocket", () => {
 		};
 
 		await waitFor(1);
-		expect(events[0]).toMatchObject({ type: "snapshot", state: { health: { status: "HEALTHY" }, docCount: 278 } });
+		expect(events[0]).toMatchObject({ type: "snapshot", state: { health: { status: "HEALTHY" }, docCount: 279 } });
 
 		await post("/api/chaos/db_pool_exhaustion");
 		await waitFor(3);
-		expect(events[1]).toMatchObject({ type: "health", health: { status: "DEGRADED", failureType: "db_pool_exhaustion" }, docCount: 278 + BURST_SIZE, byKind: { log: 250 + BURST_SIZE } });
+		expect(events[1]).toMatchObject({ type: "health", health: { status: "DEGRADED", failureType: "db_pool_exhaustion" }, docCount: 279 + BURST_SIZE, byKind: { log: 250 + BURST_SIZE } });
 		const logs = events[2];
 		if (logs.type !== "logs") throw new Error(`expected logs, got ${logs.type}`);
 		expect(logs.replace).toBe(false);
@@ -198,7 +198,7 @@ describe("console WebSocket", () => {
 
 		await post("/api/reset");
 		await waitFor(5);
-		expect(events[3]).toMatchObject({ type: "health", health: { status: "HEALTHY" }, docCount: 278 });
+		expect(events[3]).toMatchObject({ type: "health", health: { status: "HEALTHY" }, docCount: 279 });
 		expect(events[4]).toEqual({ type: "logs", replace: true, lines: [] });
 		ws.close(1000, "done");
 	});

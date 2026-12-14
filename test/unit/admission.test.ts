@@ -54,8 +54,11 @@ describe("session ids and run params", () => {
 
 	it("never takes a sandbox from the request body, and requires one in workflow params", () => {
 		expect(decodeRemediationRequest({ scenario: "persists", sandbox: SID })).toEqual({ ok: true, value: { scenario: "persists" } });
-		expect(decodeRemediationParams({ scenario: "persists", sandbox: SID })).toEqual({ ok: true, value: { scenario: "persists", sandbox: SID } });
-		expect(decodeRemediationParams({ sandbox: SID })).toEqual({ ok: true, value: { scenario: "heals", sandbox: SID } });
+		expect(decodeRemediationParams({ scenario: "persists", sandbox: SID })).toEqual({ ok: true, value: { scenario: "persists", sandbox: SID, target: "simulated" } });
+		expect(decodeRemediationParams({ sandbox: SID })).toEqual({ ok: true, value: { scenario: "heals", sandbox: SID, target: "simulated" } });
+		expect(decodeRemediationParams({ sandbox: SID, target: "service" })).toMatchObject({ ok: true, value: { target: "service" } });
+		for (const target of ["Service", "cloudflare", 1, null]) expect(decodeRemediationParams({ sandbox: SID, target })).toMatchObject({ ok: true, value: { target: "simulated" } });
+		expect(decodeRemediationRequest({ scenario: "heals", target: "service" })).toEqual({ ok: true, value: { scenario: "heals" } });
 		expect(decodeRemediationParams({}).ok).toBe(false);
 		expect(decodeRemediationParams({ sandbox: "triage" }).ok).toBe(false);
 		expect(decodeRemediationParams({ sandbox: SID, scenario: "explodes" }).ok).toBe(false);

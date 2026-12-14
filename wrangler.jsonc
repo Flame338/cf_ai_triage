@@ -52,6 +52,8 @@
 	"secrets": {
 		"required": ["SESSION_SECRET"]
 	},
+	// The checkout API in target/, which has no public URL. Deploy it first: Wrangler refuses a binding to a Worker that does not exist.
+	"services": [{ "binding": "TARGET", "service": "cf-ai-triage-target" }],
 	"workflows": [
 		{
 			"name": "cf-ai-triage-remediation",
@@ -96,6 +98,8 @@
 			{ "name": "WRITE_LIMITER", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } },
 			{ "name": "SANDBOX_LIMITER", "namespace_id": "2003", "simple": { "limit": 5, "period": 60 } }
 		],
+		// A preview's service binding always calls the deployed target; each visitor's state there is still keyed by sandbox.
+		"services": [{ "binding": "TARGET", "service": "cf-ai-triage-target" }],
 		"workflows": [
 			{
 				"name": "cf-ai-triage-remediation-preview",

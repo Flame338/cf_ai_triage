@@ -1,7 +1,9 @@
 export const KINDS = ["runbook", "postmortem", "log"] as const;
 export type Kind = (typeof KINDS)[number];
 
-export const FAILURE_TYPES = ["db_pool_exhaustion", "upstream_502_cascade", "oom_memory_leak"] as const;
+export const SIMULATED_FAILURE_TYPES = ["db_pool_exhaustion", "upstream_502_cascade", "oom_memory_leak"] as const;
+export type SimulatedFailureType = (typeof SIMULATED_FAILURE_TYPES)[number];
+export const FAILURE_TYPES = [...SIMULATED_FAILURE_TYPES, "bad_config_deploy"] as const;
 export type FailureType = (typeof FAILURE_TYPES)[number];
 
 export interface Document {
@@ -160,7 +162,7 @@ interface FailureFacts {
 	logLines: readonly ((rng: Pcg32, service: string) => [level: string, message: string])[];
 }
 
-export const FAILURES: Record<FailureType, FailureFacts> = {
+export const FAILURES: Record<SimulatedFailureType, FailureFacts> = {
 	db_pool_exhaustion: {
 		label: "database connection pool exhaustion",
 		services: ["orders-api", "billing-worker", "accounts-api", "inventory-api"],
@@ -280,7 +282,7 @@ export function buildSeed(): Document[] {
 	const docs: Document[] = RUNBOOKS.map((rb, i) => ({ ...rb, kind: "runbook", createdAtMs: EPOCH - (RUNBOOKS.length - i) * DAY }));
 
 	for (let i = 1; i <= POSTMORTEM_COUNT; i++) {
-		const failureType = FAILURE_TYPES[(i - 1) % FAILURE_TYPES.length];
+		const failureType = SIMULATED_FAILURE_TYPES[(i - 1) % SIMULATED_FAILURE_TYPES.length];
 		const f = FAILURES[failureType];
 		const service = rng.pick(f.services);
 		const createdAtMs = EPOCH + (i * 4 + rng.intInclusive(0, 3)) * DAY;
@@ -305,8 +307,7 @@ export function buildSeed(): Document[] {
 		});
 	}
 
-	const incidentWindowStart = (failureIndex: number) =>
-		EPOCH + (FIRST_WINDOW_DAY + failureIndex * WINDOW_SPACING_DAYS) * DAY + WINDOW_START_HOUR * HOUR;
+	const incidentWindowStart = (failureIndex: number) => EPOCH + (FIRST_WINDOW_DAY + failureIndex * WINDOW_SPACING_DAYS) * DAY + WINDOW_START_HOUR * HOUR;
 	for (let i = 1; i <= LOG_COUNT; i++) {
 		const id = `log-${String(i).padStart(4, "0")}`;
 		let service: string, level: string, message: string, failureType: FailureType | null, createdAtMs: number;
@@ -314,13 +315,13 @@ export function buildSeed(): Document[] {
 			failureType = null;
 			[service, message] = rng.pick(HEALTHY_LINES)(rng);
 			level = "INFO";
-			createdAtMs = incidentWindowStart(rng.nextBound(FAILURE_TYPES.length)) + rng.nextBound(HOUR);
+			createdAtMs = incidentWindowStart(rng.nextBound(SIMULATED_FAILURE_TYPES.length)) + rng.nextBound(HOUR);
 		} else {
-			failureType = FAILURE_TYPES[rng.nextBound(FAILURE_TYPES.length)];
+			failureType = SIMULATED_FAILURE_TYPES[rng.nextBound(SIMULATED_FAILURE_TYPES.length)];
 			const f = FAILURES[failureType];
 			service = rng.pick(f.services);
 			[level, message] = rng.pick(f.logLines)(rng, service);
-			createdAtMs = incidentWindowStart(FAILURE_TYPES.indexOf(failureType)) + rng.nextBound(HOUR);
+			createdAtMs = incidentWindowStart(SIMULATED_FAILURE_TYPES.indexOf(failureType)) + rng.nextBound(HOUR);
 		}
 		const ts = new Date(createdAtMs).toISOString();
 		docs.push({ id, kind: "log", failureType, title: `${service} ${level}`, body: `${ts} ${level} ${message}`, createdAtMs });

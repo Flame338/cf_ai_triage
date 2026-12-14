@@ -28,6 +28,7 @@ function fail(rule, file, line, message, fix) {
 
 const src = parseTree("src");
 const tests = parseTree("test");
+const target = parseTree("target");
 const layerOf = (path) => LAYERS.find((l) => path === l.path || path.startsWith(l.path));
 
 for (const entry of readdirSync(root)) {
@@ -108,6 +109,20 @@ for (const mod of src) {
 	}
 }
 
+// The checkout API in target/ is a second Worker: it keeps each visitor's state under the same sandbox name Triage uses.
+for (const mod of target.filter((m) => m.path.startsWith("target/src/"))) {
+	mod.text.split(/\r?\n/).forEach((line, idx) => {
+		const named = line.match(/\bTARGET_OBJECTS\.getByName\(\s*([^,)]*)/);
+		if (named && !/^`sandbox:\$\{/.test(named[1])) {
+			fail("sandbox-naming", mod.path, idx + 1, `TARGET_OBJECTS.getByName(${named[1]}) reaches state outside the visitor's sandbox.`, "Name the object `sandbox:${sid}`, the name Triage's sandbox has, so each visitor's checkout API is their own.");
+		}
+		if (/\bfrom\s+["']node:/.test(line)) fail("workers-only-imports", mod.path, idx + 1, "Node.js import in Worker source.", "Use Web Standard APIs in target/src/.");
+	});
+	for (const imp of mod.imports.filter((i) => i.path.startsWith("src/") && !i.path.startsWith("src/core/"))) {
+		fail("layer-direction", mod.path, imp.line, `The target Worker imports ${imp.path}.`, "target/ may share only src/core/, which is pure; it must not depend on Triage's shells.");
+	}
+}
+
 for (const mod of tests) {
 	if (!mod.path.startsWith("test/unit/")) continue;
 	for (const imp of mod.imports) {
@@ -116,7 +131,7 @@ for (const mod of tests) {
 	}
 }
 
-const imported = new Set(tests.concat(src).flatMap((m) => m.imports.flatMap((i) => i.names.map((n) => `${i.path}#${n}`))));
+const imported = new Set(tests.concat(src, target).flatMap((m) => m.imports.flatMap((i) => i.names.map((n) => `${i.path}#${n}`))));
 for (const mod of src) {
 	if (mod.path === "src/index.ts") continue;
 	for (const exp of mod.exports) {

@@ -171,3 +171,6 @@ dist
 
 # LuxCore wasm intermediates (scripts/build-luxcore.sh); the outputs in src/luxcore are committed
 /build/
+
+# Built by test/build-target.mjs for the workers tests
+target/dist

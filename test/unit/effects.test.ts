@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isSessionId } from "../../src/core/boundaries";
 import { evidenceOf } from "../../src/core/console";
-import { effectKey, failingAllowance, judge, targetSpecOf } from "../../src/core/effects";
+import { effectKey, failingAllowance, judge, targetFor, targetSpecOf } from "../../src/core/effects";
 
 describe("effects port", () => {
 	it("keys an effect by run and action, so replays of one step share a key", () => {
@@ -14,7 +14,9 @@ describe("effects port", () => {
 	it("maps workflow params to the simulated target", () => {
 		const sandbox = "00000000-0000-4000-8000-000000000000";
 		if (!isSessionId(sandbox)) throw new Error("expected a session id");
-		expect(targetSpecOf({ scenario: "persists", sandbox })).toEqual({ kind: "simulated", scenario: "persists" });
+		expect(targetSpecOf({ scenario: "persists", sandbox, target: "simulated" })).toEqual({ kind: "simulated", scenario: "persists" });
+		expect(targetSpecOf({ scenario: "persists", sandbox, target: "service" })).toEqual({ kind: "service" });
+		expect([targetFor("bad_config_deploy"), targetFor("oom_memory_leak"), targetFor(null)]).toEqual(["service", "simulated", "simulated"]);
 	});
 });
 

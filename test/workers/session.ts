@@ -24,7 +24,7 @@ export function sandbox(sid = SID) {
 	return env.SANDBOXES.getByName(`sandbox:${sid}`);
 }
 
-export async function createRun(options: { id: string; params: { scenario?: PostActionScenario } }, sid = SID) {
+export async function createRun(options: { id: string; params: { scenario?: PostActionScenario; target?: "simulated" | "service" } }, sid = SID) {
 	const instance = await env.REMEDIATION_WORKFLOW.create({ id: options.id, params: { ...options.params, sandbox: sid } });
 	await sandbox(sid).recordRun(options.id);
 	return instance;

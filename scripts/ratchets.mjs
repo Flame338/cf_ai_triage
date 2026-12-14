@@ -23,5 +23,7 @@ export const WORKFLOW_STEPS = [
 	"luxcore-search",
 	"llama-diagnose",
 	"await-approval",
+	"read-health",
+	"decide-unreachable",
 ];
 export const RETIRED_WORKFLOW_STEPS = [];

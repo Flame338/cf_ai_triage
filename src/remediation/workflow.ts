@@ -2,7 +2,7 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type Workflo
 import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
 import type { Health } from "../core/chaos";
 import { evidenceOf, type ProposalView } from "../core/console";
-import { targetSpecOf, type EffectReceipt, type Observation, type RemediationTarget, type Since } from "../core/effects";
+import { effectKey, targetSpecOf, type EffectReceipt, type Observation, type RemediationTarget, type Since } from "../core/effects";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
 import type { DiagnosisNotes } from "../core/learn";
@@ -48,9 +48,14 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		if (!params.ok) throw new Error(`invalid remediation params: ${params.error}`);
 		const runId = event.instanceId;
 		const sandbox = this.env.SANDBOXES.getByName(`sandbox:${params.value.sandbox}`);
-		const target = remediationTarget(sandbox, targetSpecOf(params.value));
+		const target = remediationTarget(sandbox, params.value.sandbox, targetSpecOf(params.value), this.env.TARGET);
 
-		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => target.collectTelemetry());
+		let telemetry: Telemetry;
+		try {
+			telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => target.collectTelemetry());
+		} catch (error) {
+			return this.unreachable(step, sandbox, runId, error);
+		}
 		if (telemetry.health.status === "HEALTHY") {
 			return { status: "no_incident", health: telemetry.health };
 		}
@@ -83,7 +88,10 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		}
 
 		const { appliedAtMs } = applied;
-		const receipt = await step.do("emit-post-action", DO_STEP, async (): Promise<EffectReceipt> => target.perform({ runId, actionId: action, appliedAtMs }));
+		const effect = { runId, actionId: action, appliedAtMs };
+		const receipt = await step
+			.do("emit-post-action", DO_STEP, async (): Promise<EffectReceipt> => target.perform(effect))
+			.catch((error: unknown): EffectReceipt => ({ key: effectKey(effect), status: "skipped", reason: `the target did not answer: ${messageOf(error)}` }));
 		const observation: Observation =
 			receipt.status === "skipped"
 				? { status: "unavailable", reason: `the target did not carry out the fix: ${receipt.reason}` }
@@ -103,10 +111,18 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 
 	private async observe(step: WorkflowStep, target: RemediationTarget, since: Since): Promise<Observation> {
 		await step.sleep("stabilize", `${this.stabilizationSeconds()} seconds`);
-		const first = await step.do("observe-healing", DO_STEP, async (): Promise<Observation> => target.observe(since));
+		const first = await step.do("observe-healing", DO_STEP, async (): Promise<Observation> => target.observe(since)).catch(unanswered);
 		if (first.status !== "not_yet") return first;
 		await step.sleepUntil("await-lateness", first.readyAtMs);
-		return step.do("observe-late", DO_STEP, async (): Promise<Observation> => target.observe(since));
+		return step.do("observe-late", DO_STEP, async (): Promise<Observation> => target.observe(since)).catch(unanswered);
+	}
+
+	/** Collecting telemetry failed after its retries: record why and leave the incident to a human, so the rest of the demo keeps working. */
+	private async unreachable(step: WorkflowStep, sandbox: SandboxStub, runId: string, error: unknown): Promise<RemediationResult> {
+		const proposal: Proposal = { source: "llama", query: "", evidence: [], outcome: needsHuman("the target did not answer", 0, [messageOf(error)]) };
+		const health = await step.do("read-health", DO_STEP, async (): Promise<Health> => (await sandbox.state()).health);
+		const decision = await step.do("decide-unreachable", DO_STEP, async (): Promise<RecordedDecision> => sandbox.decideApproval(runId, toProposalView(proposal)));
+		return { status: "diagnosed", health, templates: [], proposal, decision, approval: { status: "not_needed" }, applied: null, verification: null };
 	}
 
 	private async diagnose(step: WorkflowStep, sandbox: SandboxStub, telemetry: Telemetry): Promise<Proposal> {
@@ -176,4 +192,12 @@ function notesFor(proposal: Proposal): DiagnosisNotes {
 		};
 	}
 	return proposal.outcome.status === "proposed" ? { summary: proposal.outcome.diagnosis.summary, rootCause: proposal.outcome.diagnosis.rootCause } : { summary: "", rootCause: "" };
+}
+
+function messageOf(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+function unanswered(error: unknown): Observation {
+	return { status: "unavailable", reason: `the target did not answer: ${messageOf(error)}` };
 }

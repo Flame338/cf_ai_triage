@@ -2,8 +2,9 @@ import type { ActionId } from "./actions";
 import type { RemediationParams } from "./boundaries";
 import type { PostActionScenario, Verdict } from "./chaos";
 import type { Telemetry } from "./diagnosis";
+import type { FailureType } from "./seed";
 
-export type TargetSpec = { kind: "simulated"; scenario: PostActionScenario };
+export type TargetSpec = { kind: "simulated"; scenario: PostActionScenario } | { kind: "service" };
 
 export interface Effect {
 	runId: string;
@@ -36,7 +37,12 @@ export interface RemediationTarget {
 }
 
 export function targetSpecOf(params: RemediationParams): TargetSpec {
-	return { kind: "simulated", scenario: params.scenario };
+	return params.target === "service" ? { kind: "service" } : { kind: "simulated", scenario: params.scenario };
+}
+
+/** The checkout API's own failure runs against the checkout API; every other incident is the simulator's. */
+export function targetFor(failureType: FailureType | null): RemediationParams["target"] {
+	return failureType === "bad_config_deploy" ? "service" : "simulated";
 }
 
 export function effectKey({ runId, actionId }: Effect): string {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BURST_SIZE, buildBurst, buildPostActionLines, burstIdPrefix, type PostActionScenario } from "../../src/core/chaos";
-import { FAILURE_TYPES } from "../../src/core/seed";
+import { SIMULATED_FAILURE_TYPES } from "../../src/core/seed";
 
 const NOW = Date.UTC(2026, 0, 1);
 const level = (body: string) => body.split(" ")[1];
@@ -12,7 +12,7 @@ describe("burstIdPrefix", () => {
 	});
 });
 
-describe.each(FAILURE_TYPES)("buildBurst(%s)", (failureType) => {
+describe.each(SIMULATED_FAILURE_TYPES)("buildBurst(%s)", (failureType) => {
 	const docs = buildBurst(failureType, 3, NOW);
 
 	it("writes BURST_SIZE log lines with sequential ids", () => {

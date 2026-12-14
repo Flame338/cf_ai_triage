@@ -7,6 +7,8 @@ import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLo
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
 import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
 import { injectBurst, observePostActionLines, writePostActionLines, type Written } from "./simulator";
+import { recordRealBurst } from "./real-incident";
+import type { TargetError } from "../core/target-api";
 import { SearchIndex } from "./search-index";
 import { broadcast, chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
 import { hasSandboxRun, insertSandboxRun } from "../store/runs";
@@ -16,7 +18,7 @@ import { deleteChatMessages, insertChatTurn, type AssistantTurn, selectChatHisto
 import type { PendingCommand } from "../core/command";
 import { CHAT_HISTORY_ROWS, type ChatContext, type ChatEntry } from "../core/chat";
 import { proposedActionOf, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
-import { type Document, type FailureType, type Kind } from "../core/seed";
+import { type Document, type Kind, type SimulatedFailureType } from "../core/seed";
 
 const SNAPSHOT_LOG_LINES = 60;
 const RECENT_RUNS = 8;
@@ -104,12 +106,11 @@ export class MyDurableObject extends DurableObject<Env> {
 		}
 	}
 
-	/** Writes one burst of failure logs and marks the system DEGRADED, unless it is already unhealthy. */
-	chaos(failureType: FailureType): ChaosResult {
+	/** Opens an incident from a simulated burst, or from the checkout API's real errors, and marks the system DEGRADED, unless it is already unhealthy. */
+	chaos(source: SimulatedFailureType | { errors: TargetError[]; startedAtMs: number }): ChaosResult {
 		this.touchSandbox();
-		const outcome = injectBurst(this.ctx.storage, failureType, Date.now());
-		if (!outcome.ok) return outcome;
-		return { ok: true, burst: outcome.burst, lines: outcome.docs.length, state: this.publish(outcome) };
+		const outcome = typeof source === "string" ? injectBurst(this.ctx.storage, source, Date.now()) : recordRealBurst(this.ctx.storage, source.errors, source.startedAtMs);
+		return outcome.ok ? { ok: true, burst: outcome.burst, lines: outcome.docs.length, state: this.publish(outcome) } : outcome;
 	}
 
 	/** Writes the lines the simulated system logs after a fix and returns how many; a retry rewrites the same rows. */

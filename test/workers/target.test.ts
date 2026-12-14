@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { remediationTarget } from "../../src/remediation/target";
-import { sandbox, visit } from "./session";
+import { env } from "cloudflare:test";
+import { SID, sandbox, visit } from "./session";
 
 const BASE = "https://triage.test";
 
@@ -15,7 +16,7 @@ describe("simulated RemediationTarget", () => {
 
 	it("collects the same telemetry the Durable Object summarizes", async () => {
 		expect((await visit(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
-		const target = remediationTarget(triage(), { kind: "simulated", scenario: "heals" });
+		const target = remediationTarget(triage(), SID, { kind: "simulated", scenario: "heals" }, env.TARGET);
 		expect(target.kind).toBe("simulated");
 		expect(await target.collectTelemetry()).toEqual(await triage().collectTelemetry());
 	});
@@ -24,7 +25,7 @@ describe("simulated RemediationTarget", () => {
 		expect((await visit(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
 		const applied = await triage().applyRemediation("target-1", "cap_retries", { kind: "policy" });
 		if (applied.status !== "applied") throw new Error("expected the fix to apply");
-		const target = remediationTarget(triage(), { kind: "simulated", scenario: "persists" });
+		const target = remediationTarget(triage(), SID, { kind: "simulated", scenario: "persists" }, env.TARGET);
 		const effect = { runId: "target-1", actionId: "cap_retries" as const, appliedAtMs: applied.appliedAtMs };
 
 		const first = await target.perform(effect);
@@ -39,7 +40,7 @@ describe("simulated RemediationTarget", () => {
 
 	it("observes nothing when the scenario is silent", async () => {
 		expect((await visit(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
-		const target = remediationTarget(triage(), { kind: "simulated", scenario: "silent" });
+		const target = remediationTarget(triage(), SID, { kind: "simulated", scenario: "silent" }, env.TARGET);
 		const receipt = await target.perform({ runId: "target-2", actionId: "cap_retries", appliedAtMs: Date.now() });
 		expect(receipt).toEqual({ key: "target-2/cap_retries", status: "performed", observedLines: 0 });
 	});

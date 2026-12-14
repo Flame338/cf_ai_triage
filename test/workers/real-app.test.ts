@@ -1,0 +1,185 @@
+import { env, introspectWorkflowInstance } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { ActionId } from "../../src/core/actions";
+import { priceRequest, type TargetApi } from "../../src/core/target-api";
+import { breakRealApp } from "../../src/http/real-app";
+import type { RemediationResult } from "../../src/index";
+import { createRun, sandbox, sessionId, SID, visit } from "./session";
+
+// Both Workers run here: Triage, and the checkout API from target/ behind the TARGET service binding.
+// Nothing about the failure is simulated: config v2 makes the pricing code throw a real TypeError.
+
+const BASE = "https://triage.test";
+const OTHER = sessionId("00000000-0000-4000-8000-0000000000b2");
+const post = (path: string, body?: unknown, sid = SID) => visit(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) }, sid);
+
+type Diagnosed = Extract<RemediationResult, { status: "diagnosed" }>;
+
+interface RunOptions {
+	diagnosis: ActionId | "down";
+	approval?: { approved: boolean; by: string };
+	sid?: typeof SID;
+}
+
+async function run(id: string, { diagnosis, approval, sid = SID }: RunOptions): Promise<Diagnosed> {
+	await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, id);
+	await instance.modify(async (m) => {
+		await m.disableRetryDelays();
+		await m.disableSleeps();
+		if (diagnosis === "down") await m.mockStepError({ name: "llama-diagnose" }, new Error("Workers AI unavailable"));
+		else await m.mockStepResult({ name: "llama-diagnose" }, { status: "proposed", diagnosis: { actionId: diagnosis, confidence: 0.9, summary: "Checkout answers 500.", rootCause: "Config v2 stores the discount as a string.", rationale: "The errors began with the config push." }, attempts: 1 });
+		if (approval !== undefined) await m.mockEvent({ type: "approval", payload: approval });
+	});
+	await createRun({ id, params: { target: "service" } }, sid);
+	await instance.waitForStatus("complete");
+	const output = (await instance.getOutput()) as RemediationResult;
+	if (output.status !== "diagnosed") throw new Error(`expected a diagnosis, got ${output.status}`);
+	return output;
+}
+
+/** Sends the checkout API a fresh burst straight through the binding and returns its statuses. */
+async function probe(sid = SID): Promise<number[]> {
+	const statuses: number[] = [];
+	for (let i = 0; i < 5; i++) {
+		const response = await env.TARGET.fetch(priceRequest(sid, i));
+		await response.body?.cancel();
+		statuses.push(response.status);
+	}
+	return statuses;
+}
+
+describe("the real app", () => {
+	beforeEach(async () => {
+		for (const sid of [SID, OTHER]) {
+			expect((await post("/api/kill-switch", { enabled: false }, sid)).status).toBe(200);
+			expect((await post("/api/reset", undefined, sid)).status).toBe(200);
+		}
+		expect((await visit(`${BASE}/api/known-errors`, { method: "DELETE" })).status).toBe(200);
+	});
+
+	it("breaks for real: deploy v2 makes pricing throw, and the incident opens from the errors the target logged", async () => {
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+		const res = await post("/api/chaos/bad_config_deploy");
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ ok: true, lines: 20 });
+		const state = await sandbox().state();
+		expect(state.health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
+		expect(state.logs.at(-1)).toMatchObject({ title: "checkout-api ERROR", body: expect.stringContaining("ERROR GET /price failed: TypeError: config.discount.toFixed is not a function (config v2)") });
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(409);
+
+		const started = await post("/api/remediations");
+		expect(await started.json()).toMatchObject({ target: "service" });
+	});
+
+	it("goes break, diagnose, approve, rollback, verified, with a real 5xx rate of zero", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		// rollback_config is reversible and touches one component, so the policy would apply it alone; the kill switch asks a human.
+		expect((await post("/api/kill-switch", { enabled: true })).status).toBe(200);
+		const out = await run("real-heal", { diagnosis: "rollback_config", approval: { approved: true, by: "oncall" } });
+
+		expect(out.templates).toEqual(["ERROR GET /price failed: TypeError: config.discount.toFixed is not a function (config v2)"]);
+		expect(out.decision.verdict).toBe("require_approval");
+		expect(out.approval).toEqual({ status: "approved", by: "oncall" });
+		expect(out.applied).toMatchObject({ status: "applied", actionId: "rollback_config" });
+		expect(out.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0, health: { status: "HEALTHY" } });
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+
+		const checks = await sandbox().guardChecks("real-heal");
+		expect(checks.find((c) => c.name === "post_action_telemetry")?.detail).toMatch(/^20 lines logged after the fix at .*, 0 WARN or ERROR$/);
+	});
+
+	it("leaves the errors in place when the human rejects the rollback", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		expect((await post("/api/kill-switch", { enabled: true })).status).toBe(200);
+		const out = await run("real-reject", { diagnosis: "rollback_config", approval: { approved: false, by: "oncall" } });
+		expect(out.approval).toEqual({ status: "rejected", by: "oncall" });
+		expect(out.applied).toBeNull();
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+		expect((await sandbox().state()).health.status).toBe("DEGRADED");
+	});
+
+	it("breaks and heals two sandboxes separately", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		expect((await post("/api/chaos/bad_config_deploy", undefined, OTHER)).status).toBe(200);
+		expect(await probe(OTHER)).toEqual([500, 500, 500, 500, 500]);
+
+		const out = await run("real-split", { diagnosis: "rollback_config" });
+		expect(out.decision.verdict).toBe("auto");
+		expect(out.verification).toMatchObject({ verdict: "verified", failing: 0 });
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+		expect(await probe(OTHER)).toEqual([500, 500, 500, 500, 500]);
+		expect((await sandbox(OTHER).state()).health.status).toBe("DEGRADED");
+
+		const other = await run("real-split-other", { diagnosis: "rollback_config", sid: OTHER });
+		expect(other.verification).toMatchObject({ verdict: "verified" });
+		expect(await probe(OTHER)).toEqual([200, 200, 200, 200, 200]);
+	});
+
+	it("remembers the fix: a second break takes the KEDB fast path with the model down", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const learned = await run("real-learn", { diagnosis: "rollback_config" });
+		expect(learned.proposal.source).toBe("llama");
+		const knownErrorId = learned.verification?.knownErrorId;
+		expect(knownErrorId).toBe("ke-real-learn");
+
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const fast = await run("real-fast", { diagnosis: "down" });
+		expect(fast.proposal).toMatchObject({ source: "kedb", match: { hit: true, knownErrorId, actionId: "rollback_config" } });
+		expect(fast.verification).toMatchObject({ verdict: "verified", knownErrorId });
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+	});
+
+	it("fails a rollback that lands on a version still broken, and leaves the system DEGRADED", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		await env.TARGET.deploy(SID, 2);
+		const out = await run("real-persists", { diagnosis: "rollback_config" });
+		expect(out.verification).toMatchObject({ verdict: "failed", lines: 20, failing: 20, health: { status: "DEGRADED" } });
+	});
+
+	it("does nothing to the target for an action that is not a config rollback", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const out = await run("real-wrong-action", { diagnosis: "rollback_last_deploy", approval: { approved: true, by: "oncall" } });
+		expect(out.verification).toMatchObject({ verdict: "inconclusive" });
+		const telemetry = (await sandbox().guardChecks("real-wrong-action")).find((c) => c.name === "post_action_telemetry");
+		expect(telemetry?.detail).toBe("the target did not carry out the fix: rollback_last_deploy has no effect on the checkout API; only rollback_config does");
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+	});
+
+	it("ends a run needs_human with the reason when the target does not answer", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "real-down");
+		await instance.modify(async (m) => {
+			await m.disableRetryDelays();
+			await m.mockStepError({ name: "collect-telemetry" }, new Error("TARGET is unreachable"));
+		});
+		await createRun({ id: "real-down", params: { target: "service" } });
+		await instance.waitForStatus("complete");
+		const out = (await instance.getOutput()) as RemediationResult;
+		expect(out).toMatchObject({
+			status: "diagnosed",
+			health: { status: "DEGRADED" },
+			proposal: { source: "llama", outcome: { status: "needs_human", reason: "the target did not answer", errors: ["TARGET is unreachable"] } },
+			decision: { verdict: "deny" },
+			applied: null,
+		});
+	});
+
+	it("answers 503 to the break button when the target does not answer, and opens no incident", async () => {
+		const down: TargetApi = {
+			fetch: () => Promise.reject(new Error("unreachable")),
+			deploy: () => Promise.reject(new Error("unreachable")),
+			rollback: () => Promise.reject(new Error("unreachable")),
+			recentErrors: () => Promise.reject(new Error("unreachable")),
+			stats: () => Promise.reject(new Error("unreachable")),
+		};
+		expect(await breakRealApp(down, sandbox(), SID)).toEqual({ ok: false, unavailable: "the checkout API did not answer: unreachable" });
+		expect((await sandbox().state()).health.status).toBe("HEALTHY");
+	});
+
+	it("puts the checkout API back on the good config when the sandbox is reset", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		expect((await post("/api/reset")).status).toBe(200);
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+	});
+});

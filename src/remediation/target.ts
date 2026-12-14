@@ -1,13 +1,17 @@
 import type { PostActionScenario } from "../core/chaos";
 import type { Telemetry } from "../core/diagnosis";
 import { effectKey, type Effect, type EffectReceipt, type Observation, type RemediationTarget, type Since, type TargetSpec } from "../core/effects";
+import type { TargetApi } from "../core/target-api";
+import { serviceTarget } from "./service-target";
 
 export type SandboxStub = ReturnType<Env["SANDBOXES"]["getByName"]>;
 
-export function remediationTarget(sandbox: SandboxStub, spec: TargetSpec): RemediationTarget {
+export function remediationTarget(sandbox: SandboxStub, sandboxId: string, spec: TargetSpec, checkout: TargetApi): RemediationTarget {
 	switch (spec.kind) {
 		case "simulated":
 			return simulatedTarget(sandbox, spec.scenario);
+		case "service":
+			return serviceTarget(checkout, sandboxId, async () => (await sandbox.collectTelemetry()).health);
 	}
 }
 

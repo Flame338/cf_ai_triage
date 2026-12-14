@@ -12,6 +12,9 @@ import { readJson } from "./http/body";
 import { answerChatCommand, type CommandOutcome } from "./http/chat-command";
 import { streamChat } from "./http/chat-stream";
 import { sendApproval, triage, viewRun } from "./http/runs";
+import { breakRealApp, restoreRealApp } from "./http/real-app";
+import { isSimulatedFailureType } from "./core/chaos";
+import { targetFor } from "./core/effects";
 import { resolveSession, withSession } from "./http/session";
 
 import { RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
@@ -84,6 +87,7 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
 		if (!limited.admitted) return limited.response;
+		await restoreRealApp(env.TARGET, sid);
 		return json(await sandbox.reset());
 	}
 	if (pathname === REMEDIATIONS) {
@@ -97,7 +101,8 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (!limited.admitted) return limited.response;
 		const body = await readOptionalJson(request, decodeRemediationRequest);
 		if (!body.ok) return json({ error: body.error }, 400);
-		const params = { ...body.value, sandbox: sid };
+		const { health } = await sandbox.state();
+		const params = { ...body.value, sandbox: sid, target: targetFor(health.failureType) };
 		let instance: Awaited<ReturnType<Env["REMEDIATION_WORKFLOW"]["create"]>>;
 		try {
 			instance = await env.REMEDIATION_WORKFLOW.create({ params });
@@ -107,7 +112,7 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 			return json({ error: WORKFLOW_UNAVAILABLE }, 503);
 		}
 		await sandbox.recordRun(instance.id);
-		return json({ id: instance.id, params: body.value, status: await instance.status() }, 202);
+		return json({ id: instance.id, params: body.value, target: params.target, status: await instance.status() }, 202);
 	}
 	if (pathname.startsWith(DOCUMENTS)) {
 		if (method !== "GET") return methodNotAllowed("GET");
@@ -166,7 +171,8 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
 		if (!limited.admitted) return limited.response;
-		const result: ChaosResult = await sandbox.chaos(failureType);
+		const result = isSimulatedFailureType(failureType) ? await sandbox.chaos(failureType) : await breakRealApp(env.TARGET, sandbox, sid);
+		if ("unavailable" in result) return json({ error: result.unavailable }, 503);
 		if (!result.ok) {
 			return json({ error: `system is ${result.health.status}; reset before injecting another failure`, health: result.health }, 409);
 		}

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildBurst } from "../../src/core/chaos";
 import { summarizeTelemetry } from "../../src/core/diagnosis";
-import { FAILURE_TYPES } from "../../src/core/seed";
+import { SIMULATED_FAILURE_TYPES } from "../../src/core/seed";
 import { matchTemplates, overlap, templateOf, templateSet } from "../../src/core/templates";
 
 const NOW = Date.UTC(2026, 11, 13);
 const BURSTS = 100;
 
-function burstTemplates(failureType: (typeof FAILURE_TYPES)[number], burst: number): string[] {
+function burstTemplates(failureType: (typeof SIMULATED_FAILURE_TYPES)[number], burst: number): string[] {
 	return templateSet(buildBurst(failureType, burst, NOW).map((d) => d.body));
 }
 
@@ -38,9 +38,9 @@ describe("templateOf", () => {
 });
 
 describe("template-set matching over consecutive PCG32 bursts", () => {
-	const entries = FAILURE_TYPES.map((failureType) => ({ id: failureType, templates: burstTemplates(failureType, 1) }));
+	const entries = SIMULATED_FAILURE_TYPES.map((failureType) => ({ id: failureType, templates: burstTemplates(failureType, 1) }));
 
-	it.each(FAILURE_TYPES)("recalls %s in every one of 100 bursts and never matches another failure", (failureType) => {
+	it.each(SIMULATED_FAILURE_TYPES)("recalls %s in every one of 100 bursts and never matches another failure", (failureType) => {
 		let recalled = 0;
 		let crossMatches = 0;
 		for (let burst = 2; burst < 2 + BURSTS; burst++) {
@@ -53,8 +53,8 @@ describe("template-set matching over consecutive PCG32 bursts", () => {
 	});
 
 	it("shares no template between bursts of different failures", () => {
-		for (const a of FAILURE_TYPES) {
-			for (const b of FAILURE_TYPES) {
+		for (const a of SIMULATED_FAILURE_TYPES) {
+			for (const b of SIMULATED_FAILURE_TYPES) {
 				if (a === b) continue;
 				for (let burst = 1; burst <= BURSTS; burst++) {
 					expect(overlap(burstTemplates(a, burst), burstTemplates(b, burst)).jaccard).toBe(0);
@@ -65,7 +65,7 @@ describe("template-set matching over consecutive PCG32 bursts", () => {
 
 	it("needs overlap matching: exact whole-set equality misses bursts that dropped a template", () => {
 		let exactMisses = 0;
-		for (const failureType of FAILURE_TYPES) {
+		for (const failureType of SIMULATED_FAILURE_TYPES) {
 			const full = new Set<string>();
 			const sets = Array.from({ length: BURSTS }, (_, i) => burstTemplates(failureType, i + 2));
 			for (const set of sets) for (const t of set) full.add(t);

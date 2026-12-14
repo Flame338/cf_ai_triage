@@ -11,6 +11,8 @@ export interface Arranged {
 
 export interface ContractHarness {
 	name: string;
+	/** The outcomes this target can be arranged into; a live target always answers a burst, so it cannot be silent. */
+	outcomes?: readonly Outcome[];
 	arrange(outcome: Outcome, runId: string): Promise<Arranged>;
 	settle(arranged: Arranged): Promise<void>;
 }
@@ -40,7 +42,7 @@ export function describeRemediationTargetContract(harness: ContractHarness): voi
 			expect(judge(again, arranged.since.appliedAtMs).verdict).toBe(judge(late, arranged.since.appliedAtMs).verdict);
 		});
 
-		it.each(Object.entries(VERDICTS))("observes a fix that %s as %s", async (outcome, verdict) => {
+		it.each(Object.entries(VERDICTS).filter(([outcome]) => (harness.outcomes ?? Object.keys(VERDICTS)).some((o) => o === outcome)))("observes a fix that %s as %s", async (outcome, verdict) => {
 			if (outcome !== "heals" && outcome !== "persists" && outcome !== "silent") throw new Error(outcome);
 			const arranged = await harness.arrange(outcome, `${harness.name}-${outcome}`);
 			await arranged.target.perform(arranged.effect);
