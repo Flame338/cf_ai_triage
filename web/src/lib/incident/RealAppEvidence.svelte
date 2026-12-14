@@ -115,7 +115,8 @@
 				{@const mine = r.requestId === last?.requestId}
 				<li>
 					<details class={["group", mine && "bg-tertiary-container/40"]}>
-						<summary class="cursor-pointer list-none py-gutter-xs px-gutter-xs grid grid-cols-[auto_1fr_auto_auto] md:grid-cols-[auto_auto_1fr_auto_auto_auto] items-center gap-x-gutter-sm font-mono text-mono-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">
+						<summary class="cursor-pointer list-none py-gutter-xs px-gutter-xs grid grid-cols-[auto_auto_1fr_auto_auto] md:grid-cols-[auto_auto_auto_1fr_auto_auto_auto] items-center gap-x-gutter-sm font-mono text-mono-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">
+							<span class="material-symbols-outlined text-[16px] text-on-surface-variant transition-transform duration-state-change group-open:rotate-90" aria-hidden="true">chevron_right</span>
 							<span class="text-on-surface-variant tabular-nums">{clockMs(r.atMs)}</span>
 							<span class="max-md:hidden text-on-surface-variant" title={r.requestId}>{shortId(r.requestId)}</span>
 							<span class="text-on-surface truncate">{r.route}{r.configVersion !== null ? ` · v${r.configVersion}` : ""}</span>

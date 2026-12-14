@@ -25,7 +25,7 @@
 		{ value: "silent", label: "no signal", hint: "No logs after the fix; verify is inconclusive and escalates." },
 	];
 
-	let { selected = $bindable("db_pool_exhaustion") }: { selected?: FailureType } = $props();
+	let { selected = $bindable() }: { selected: FailureType } = $props();
 	let scenario = $state<PostActionScenario>("heals");
 
 	const status = $derived(live.health?.status);
