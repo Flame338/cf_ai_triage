@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdChatCommand, isConfirm, parseChatCommand, sentReply, waitingRunOf, type ChatCommand, type HeldCommand, type WaitingRun } from "../../src/core/command";
+import { holdChatCommand, isChatCommand, isConfirm, parseChatCommand, sentReply, waitingRunOf, type ChatCommand, type HeldCommand, type WaitingRun } from "../../src/core/command";
 import { projectRun, type GuardCheck, type ProposalView } from "../../src/core/console";
 
 const SCOPE: GuardCheck = { phase: "decide", name: "scope", passed: false, detail: "rollback_last_deploy affects the whole service.", createdAtMs: 1 };
@@ -21,6 +21,15 @@ function holds(message: string): boolean {
 }
 
 describe("chat approval commands", () => {
+	it("tells a command, a malformed command and confirm from a question", () => {
+		expect(isChatCommand("approve a1b2")).toBe(true);
+		expect(isChatCommand("/reject")).toBe(true);
+		expect(isChatCommand("approve")).toBe(true);
+		expect(isChatCommand("confirm")).toBe(true);
+		expect(isChatCommand("yes approve it")).toBe(false);
+		expect(isChatCommand("What's wrong right now?")).toBe(false);
+	});
+
 	it("does nothing for approval said in other words", () => {
 		expect(parseChatCommand("yes approve it")).toEqual({ kind: "none" });
 		expect(parseChatCommand("please approve a1b2")).toEqual({ kind: "none" });

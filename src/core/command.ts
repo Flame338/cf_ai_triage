@@ -44,6 +44,10 @@ export function isConfirm(message: string): boolean {
 	return message === CONFIRM;
 }
 
+export function isChatCommand(message: string): boolean {
+	return isConfirm(message) || parseChatCommand(message).kind !== "none";
+}
+
 export function waitingRunOf(run: RunView): WaitingRun | null {
 	const actionId = run.proposal === null ? null : proposedActionOf(run.proposal);
 	if (!run.awaitingApproval || actionId === null) return null;

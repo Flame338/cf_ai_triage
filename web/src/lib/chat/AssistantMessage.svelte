@@ -2,7 +2,7 @@
 	import Highlight from "./Highlight.svelte";
 	import { groundingOf, messageText, splitCitations, STATE_ID, type ChatMessage } from "./grounding.ts";
 
-	let { message, streaming = false, onopen }: { message: ChatMessage; streaming?: boolean; onopen: (id: string) => void } = $props();
+	let { message, command = false, streaming = false, onopen }: { message: ChatMessage; command?: boolean; streaming?: boolean; onopen: (id: string) => void } = $props();
 
 	const grounding = $derived(groundingOf(message));
 	const text = $derived(messageText(message));
@@ -23,9 +23,10 @@
 <article class="p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md max-w-2xl">
 	<div class="flex items-center justify-between gap-gutter-sm">
 		<span class="font-label text-label-sm text-tertiary">
-			{#if !grounding}Workers AI · drafting
+			{#if command}Triage · command
+			{:else if !grounding}Workers AI · drafting
 			{:else if grounding.citedIds.length}Workers AI · grounded in {grounding.citedIds.length} source{grounding.citedIds.length === 1 ? "" : "s"}
-			{:else}Triage · no sources cited{/if}
+			{:else}Workers AI · no sources cited{/if}
 		</span>
 		{#if grounding?.sent}
 			<span class="px-gutter-sm py-0.5 rounded-sm bg-tertiary-container text-on-tertiary-container font-label text-label-sm">Answer sent</span>

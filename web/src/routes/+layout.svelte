@@ -66,8 +66,8 @@
 				<div class="flex items-center gap-gutter-md text-on-surface-variant">
 					<HealthBadge />
 					<span class="hidden xl:inline font-label text-label-lg tabular-nums">KEDB {live.activeKnownErrors} active · {live.verifiedFixes} verified</span>
-					<div class="hidden lg:flex flex-col gap-gutter-xs" title={`${live.docCount} documents in the LuxCore index`}>
-						<span class="font-mono text-mono-sm tabular-nums">{live.docCount} docs · {connectionText}</span>
+					<div class="hidden lg:flex flex-col gap-gutter-xs" title={`${live.byKind.runbook} runbooks, ${live.byKind.postmortem} postmortems and ${live.byKind.log} log lines in the LuxCore index`}>
+						<span class="font-mono text-mono-sm tabular-nums">{live.docCount} indexed · {connectionText}</span>
 						<div class="w-16 h-1 rounded-full bg-surface-container-highest overflow-hidden">
 							<div class={["h-full rounded-full transition-all duration-surface-enter", live.connection === "open" ? "bg-tertiary" : "bg-secondary"]} style:width={`${totalDocs === 0 ? 0 : Math.min(100, (live.docCount / totalDocs) * 100)}%`}></div>
 						</div>
@@ -92,7 +92,7 @@
 						</PopoverTrigger>
 						<PopoverContent class="m-0 p-gutter-md rounded-md bg-surface-container border border-outline-variant shadow-lg flex flex-col gap-gutter-sm">
 							<KillSwitch />
-							<span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">{live.docCount} docs · {connectionText}</span>
+							<span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">{live.docCount} indexed · {connectionText}</span>
 							<span class="font-label text-label-sm text-on-surface-variant">KEDB {live.activeKnownErrors} active · {live.verifiedFixes} verified</span>
 						</PopoverContent>
 					</Popover>
