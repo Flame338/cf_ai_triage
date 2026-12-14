@@ -101,26 +101,32 @@ export class TargetObject extends DurableObject<object> {
 		const release = RELEASES[version];
 		if (release === undefined) throw new RangeError(`no config release v${version}`);
 		const sql = this.open();
-		const newest = Number(sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'fence'").toArray()[0]?.value ?? 0);
-		if (fence < newest) return { status: "superseded" };
-		sql.exec("INSERT INTO meta (key, value) VALUES ('fence', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", String(fence));
+		if (!this.admits(sql, fence)) return { status: "superseded" };
 		const atMs = Date.now();
 		sql.exec("INSERT INTO deploys (version, config, deployed_at) VALUES (?, ?, ?)", version, JSON.stringify(release), atMs);
 		return { status: "deployed", version, atMs };
 	}
 
 	/** Undoes the newest live deploy. The key makes a repeat return the first answer instead of undoing one more. */
-	rollback(key: string): TargetRollback {
+	rollback(key: string, fence: number): TargetRollback {
 		const sql = this.open();
 		return this.ctx.storage.transactionSync((): TargetRollback => {
 			const done = sql.exec<{ version: number; rolled_back_at: number }>("SELECT version, rolled_back_at FROM deploys WHERE rolled_back_by = ?", key).toArray();
 			const live = sql.exec<{ id: number; version: number }>("SELECT id, version FROM deploys WHERE rolled_back_at IS NULL ORDER BY id DESC LIMIT 2").toArray();
 			if (done.length > 0) return { status: "rolled_back", fromVersion: done[0].version, toVersion: live[0].version, atMs: done[0].rolled_back_at };
+			if (!this.admits(sql, fence)) return { status: "superseded" };
 			if (live.length < 2) return { status: "nothing_to_roll_back", activeVersion: live[0].version };
 			const atMs = Date.now();
 			sql.exec("UPDATE deploys SET rolled_back_by = ?, rolled_back_at = ? WHERE id = ?", key, atMs, live[0].id);
 			return { status: "rolled_back", fromVersion: live[0].version, toVersion: live[1].version, atMs };
 		});
+	}
+
+	private admits(sql: SqlStorage, fence: number): boolean {
+		const newest = Number(sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'fence'").toArray()[0]?.value ?? 0);
+		if (fence < newest) return false;
+		sql.exec("INSERT INTO meta (key, value) VALUES ('fence', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", String(fence));
+		return true;
 	}
 
 	record(request: RequestRecord): void {

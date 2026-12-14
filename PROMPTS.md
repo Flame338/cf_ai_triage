@@ -2198,3 +2198,27 @@ Session `b2c1fb12-14a9-4839-b809-d700546aa26a` · commit `23acf0d`
 ```text
 Yes, commit both
 ```
+
+## 2026-12-15 00:54:13 +05:30
+
+Session `b2c1fb12-14a9-4839-b809-d700546aa26a` · commit `63fb153`
+
+```text
+Fence the rollbacks too
+```
+
+## 2026-12-15 00:56:12 +05:30
+
+Session `e9d49f90-9843-462b-ac27-0ebcbf49a9b6` · commit `63fb153`
+
+```text
+I could fence the rollbacks too but why do that practically speaking?
+```
+
+## 2026-12-15 00:57:53 +05:30
+
+Session `e9d49f90-9843-462b-ac27-0ebcbf49a9b6` · commit `63fb153`
+
+```text
+Then implement it anyways. Then raise a PR after locally testing it locally and seeing that all behaviours hold
+```

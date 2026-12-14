@@ -42,7 +42,7 @@ function deployingThrough(deploy: TargetApi["deploy"]): TargetApi {
 	return {
 		handle: (sandboxId, request) => env.TARGET.handle(sandboxId, request),
 		deploy,
-		rollback: (sandboxId, key) => env.TARGET.rollback(sandboxId, key),
+		rollback: (sandboxId, key, fence) => env.TARGET.rollback(sandboxId, key, fence),
 		recentErrors: (sandboxId, sinceMs) => env.TARGET.recentErrors(sandboxId, sinceMs),
 		stats: (sandboxId, sinceMs) => env.TARGET.stats(sandboxId, sinceMs),
 		recentRequests: (sandboxId, sinceMs) => env.TARGET.recentRequests(sandboxId, sinceMs),
@@ -243,6 +243,19 @@ describe("the real app", () => {
 			return env.TARGET.deploy(sandboxId, version, fence);
 		});
 		await resetEverything(sandbox(), SID, midReset);
+		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+	});
+
+	it("refuses a late rollback from a run whose incident a reset and a newer break replaced", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const applied = await sandbox().applyRemediation("real-late", "rollback_config", { kind: "policy" });
+		if (applied.status !== "applied") throw new Error(applied.reason);
+		expect((await post("/api/reset")).status).toBe(200);
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const target = remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET);
+		const effect = { runId: "real-late", actionId: "rollback_config" as const, appliedAtMs: applied.appliedAtMs, fence: applied.fence };
+		expect(await target.perform(effect)).toMatchObject({ status: "skipped" });
 		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
 		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
 	});

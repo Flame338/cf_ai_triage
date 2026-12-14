@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS remediations (
 	incident_id TEXT NOT NULL REFERENCES incidents (id),
 	action_id   TEXT NOT NULL,
 	approved_by TEXT NOT NULL,
-	applied_at  INTEGER NOT NULL
+	applied_at  INTEGER NOT NULL,
+	fence       INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS remediations_by_incident ON remediations (incident_id);
 CREATE TABLE IF NOT EXISTS controls (
@@ -107,6 +108,7 @@ const ADDED_COLUMNS = [
 	["chat_messages", "sources", "TEXT NOT NULL DEFAULT '[]'"],
 	["chat_messages", "held_run_id", "TEXT"],
 	["chat_messages", "held_approved", "INTEGER CHECK (held_approved IN (0, 1))"],
+	["remediations", "fence", "INTEGER NOT NULL DEFAULT 0"],
 ] as const;
 
 // Columns go before tables: SQLite fails every later insert into a table whose foreign key names a dropped table, with "no such table".

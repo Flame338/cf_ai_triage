@@ -3,7 +3,7 @@ import { decideApproval, DISRUPTION_BUDGET, type ApprovalDecision, type PolicyCh
 import type { DiagnoseOutcome } from "../core/diagnosis";
 import type { Health } from "../core/chaos";
 import { countRemediations, insertRemediation, selectRemediation, writeGuardChecks } from "../store/audit";
-import { ensureOpenIncident, readHealth, readKillSwitch, writeHealth } from "../store/state";
+import { ensureOpenIncident, readBurstNumber, readHealth, readKillSwitch, writeHealth } from "../store/state";
 
 export type Approval = { kind: "policy" } | { kind: "human"; by: string };
 
@@ -66,22 +66,23 @@ function checkApply(sql: SqlStorage, runId: string, action: ActionId, approval: 
 }
 
 export type ApplyResult =
-	| { status: "applied"; actionId: ActionId; incidentId: string; approvedBy: string; appliedAtMs: number; replayed: boolean }
+	| { status: "applied"; actionId: ActionId; incidentId: string; approvedBy: string; appliedAtMs: number; fence: number; replayed: boolean }
 	| { status: "skipped"; actionId: ActionId; reason: string; checks: PolicyCheck[] };
 
 export function applyNow(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyResult {
 	const done = selectRemediation(sql, runId);
 	if (done !== null) {
-		return { status: "applied", actionId: action, incidentId: done.incidentId, approvedBy: done.approvedBy, appliedAtMs: done.appliedAtMs, replayed: true };
+		return { status: "applied", actionId: action, incidentId: done.incidentId, approvedBy: done.approvedBy, appliedAtMs: done.appliedAtMs, fence: done.fence, replayed: true };
 	}
 	const check = checkApply(sql, runId, action, approval, nowMs);
 	if (!check.permitted || check.incidentId === null) {
 		return { status: "skipped", actionId: action, reason: check.reason, checks: check.checks };
 	}
 	const approvedBy = approval.kind === "human" ? approval.by : "policy";
-	insertRemediation(sql, { runId, incidentId: check.incidentId, actionId: action, approvedBy, appliedAtMs: nowMs });
+	const fence = readBurstNumber(sql);
+	insertRemediation(sql, { runId, incidentId: check.incidentId, actionId: action, approvedBy, appliedAtMs: nowMs, fence });
 	writeHealth(sql, { status: "HEALING", failureType: check.health.failureType, startedAtMs: nowMs });
-	return { status: "applied", actionId: action, incidentId: check.incidentId, approvedBy, appliedAtMs: nowMs, replayed: false };
+	return { status: "applied", actionId: action, incidentId: check.incidentId, approvedBy, appliedAtMs: nowMs, fence, replayed: false };
 }
 
 function toRow(check: PolicyCheck): { name: string; passed: boolean; detail: string } {

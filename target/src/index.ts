@@ -50,8 +50,8 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		return this.object(sandbox).deploy(version, fence);
 	}
 
-	async rollback(sandbox: string, key: string): Promise<TargetRollback> {
-		return this.object(sandbox).rollback(key);
+	async rollback(sandbox: string, key: string, fence: number): Promise<TargetRollback> {
+		return this.object(sandbox).rollback(key, fence);
 	}
 
 	async recentErrors(sandbox: string, sinceMs: number): Promise<TargetError[]> {

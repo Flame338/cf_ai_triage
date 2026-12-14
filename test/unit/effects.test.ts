@@ -5,7 +5,7 @@ import { effectKey, failingAllowance, judge, targetFor, targetSpecOf } from "../
 
 describe("effects port", () => {
 	it("keys an effect by run and action, so replays of one step share a key", () => {
-		const effect = { runId: "run-1", actionId: "cap_retries" as const, appliedAtMs: 1 };
+		const effect = { runId: "run-1", actionId: "cap_retries" as const, appliedAtMs: 1, fence: 1 };
 		expect(effectKey(effect)).toBe("run-1/cap_retries");
 		expect(effectKey({ ...effect, appliedAtMs: 2 })).toBe(effectKey(effect));
 		expect(effectKey({ ...effect, runId: "run-2" })).not.toBe(effectKey(effect));

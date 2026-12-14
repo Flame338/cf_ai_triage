@@ -44,10 +44,10 @@ describe("checkout API", () => {
 	it("rolls back once per key, and has nothing to roll back below the first deploy", async () => {
 		const sandbox = "00000000-0000-4000-8000-000000000002";
 		await object(sandbox).deploy(2, 1);
-		const first = await object(sandbox).rollback("run-1/rollback_config");
+		const first = await object(sandbox).rollback("run-1/rollback_config", 1);
 		expect(first).toMatchObject({ status: "rolled_back", fromVersion: 2, toVersion: 1 });
-		expect(await object(sandbox).rollback("run-1/rollback_config")).toEqual(first);
-		expect(await object(sandbox).rollback("run-2/rollback_config")).toEqual({ status: "nothing_to_roll_back", activeVersion: 1 });
+		expect(await object(sandbox).rollback("run-1/rollback_config", 1)).toEqual(first);
+		expect(await object(sandbox).rollback("run-2/rollback_config", 1)).toEqual({ status: "nothing_to_roll_back", activeVersion: 1 });
 		const since = Date.now();
 		expect(await burst(sandbox)).toEqual([200, 200, 200, 200]);
 		expect(await object(sandbox).stats(since)).toEqual({ requests: 4, errors5xx: 0 });
@@ -57,7 +57,7 @@ describe("checkout API", () => {
 		const sandbox = "00000000-0000-4000-8000-000000000003";
 		await object(sandbox).deploy(2, 1);
 		await object(sandbox).deploy(2, 1);
-		expect(await object(sandbox).rollback("k")).toMatchObject({ status: "rolled_back", fromVersion: 2, toVersion: 2 });
+		expect(await object(sandbox).rollback("k", 1)).toMatchObject({ status: "rolled_back", fromVersion: 2, toVersion: 2 });
 		expect(await burst(sandbox, 1)).toEqual([500]);
 	});
 

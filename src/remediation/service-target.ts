@@ -66,7 +66,8 @@ export function serviceTarget(api: TargetApi, sandbox: string, ledger: ServiceSa
 		async perform(effect: Effect): Promise<EffectReceipt> {
 			const key = effectKey(effect);
 			if (effect.actionId !== "rollback_config") return { key, status: "skipped", reason: `${effect.actionId} has no effect on the checkout API; only rollback_config does` };
-			const result = await api.rollback(sandbox, key);
+			const result = await api.rollback(sandbox, key, effect.fence);
+			if (result.status === "superseded") return { key, status: "skipped", reason: "a reset and a newer break replaced this incident's config" };
 			if (result.status === "nothing_to_roll_back") return { key, status: "skipped", reason: `nothing to roll back: config v${result.activeVersion} is the only live version` };
 			return { key, status: "performed", observedLines: 0 };
 		},
