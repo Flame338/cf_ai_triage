@@ -102,15 +102,15 @@
 		</div>
 	</header>
 
-	<div role="status" aria-live="polite" aria-label="Notifications" onfocusin={() => live.holdMessage(true)} onfocusout={() => live.holdMessage(false)}>
+	<div role="status" aria-live="polite" aria-label="Notifications" onfocusin={() => live.holdMessage(true)} onfocusout={() => live.holdMessage(false)} class="fixed inset-x-0 bottom-0 z-40 flex justify-center p-gutter-md pointer-events-none">
 		{#if live.message}
 			<div
 				class={[
-					"border-b border-outline-variant px-gutter-lg md:px-page-margin py-gutter-xs font-mono text-mono-sm animate-snappy-in",
-					live.message.error ? "bg-error-container text-on-error-container" : "bg-surface-container-low text-on-surface-variant",
+					"pointer-events-auto w-full max-w-[40rem] rounded-md border border-outline-variant shadow-lg px-gutter-md py-gutter-xs font-mono text-mono-sm animate-snappy-in",
+					live.message.error ? "bg-error-container text-on-error-container" : "bg-surface-container text-on-surface-variant",
 				]}
 			>
-				<div class="max-w-[1440px] mx-auto flex items-center justify-between gap-gutter-sm">
+				<div class="flex items-center justify-between gap-gutter-sm">
 					<span class="wrap-anywhere">{live.message.text}</span>
 					<button type="button" aria-label="Dismiss message" onclick={() => live.dismissMessage()} class="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
 						<span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>

@@ -2,6 +2,7 @@
 	import { onMount } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
 	import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
+	import { serverNow } from "#lib/api.ts";
 	import { live, isLive } from "#lib/live.svelte.ts";
 	import ApprovalGate from "#lib/incident/ApprovalGate.svelte";
 	import HowItWorks from "#lib/incident/HowItWorks.svelte";
@@ -18,7 +19,7 @@
 	let selectedId = $state<string | null>(null);
 	let failure = $state<FailureType>("db_pool_exhaustion");
 	const real = $derived(((live.health && live.health.status !== "HEALTHY" ? live.health.failureType : null) ?? failure) === "bad_config_deploy");
-	let now = $state(Date.now());
+	let now = $state(serverNow());
 
 	const run = $derived(live.runs.find((r) => r.id === selectedId) ?? null);
 
@@ -38,7 +39,7 @@
 	onMount(() => {
 		let tickCount = 0;
 		const timer = setInterval(() => {
-			now = Date.now();
+			now = serverNow();
 			const active = run && isLive(run) ? run : live.liveRun;
 			if (active && ++tickCount % 2 === 0) void live.refreshRun(active.id);
 		}, 1000);
@@ -52,7 +53,6 @@
 	<HowItWorks />
 	<TriggerBar bind:selected={failure} />
 	{#if live.waitingRun}<ApprovalGate run={live.waitingRun} />{/if}
-	{#if real}<RealAppEvidence />{/if}
 	{#if wide.current}
 		<div class={roomy}>
 			<div class="lg:col-span-7"><RunCard {run} {now} onselect={select} /></div>
@@ -68,4 +68,5 @@
 			<TabsPanel value="logs"><LiveLogPanel /></TabsPanel>
 		</Tabs>
 	{/if}
+	{#if real}<RealAppEvidence />{/if}
 </div>

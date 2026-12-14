@@ -10,13 +10,26 @@ export class ApiError extends Error {
 	}
 }
 
+let clockOffsetMs = 0;
+
+/** The server's clock. Run timestamps come from it, so a countdown read off the visitor's own clock is off by however far that clock drifts. */
+export const serverNow = () => Date.now() + clockOffsetMs;
+
+/** `Date` has whole seconds, so its midpoint (+500 ms) is compared with the request's midpoint. */
+function syncClock(sentMs: number, date: string | null) {
+	const serverMs = date === null ? NaN : Date.parse(date);
+	if (!Number.isNaN(serverMs)) clockOffsetMs = serverMs + 500 - (sentMs + Date.now()) / 2;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
 	const init: RequestInit = { method };
 	if (body !== undefined) {
 		init.body = JSON.stringify(body);
 		init.headers = { "content-type": "application/json" };
 	}
+	const sent = Date.now();
 	const resp = await fetch(path, init);
+	syncClock(sent, resp.headers.get("date"));
 	const data: Record<string, unknown> = await resp.json().catch(() => ({}));
 	if (!resp.ok) throw new ApiError(errorOf(resp.status, data), resp.status, data);
 	return data as T;

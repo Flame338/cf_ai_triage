@@ -15,6 +15,7 @@ import { sendApproval, triage, viewRun, waitingRuns } from "./http/runs";
 import { breakRealApp, realAppCapability, realAppRequests, restoreRealApp } from "./http/real-app";
 import { isSimulatedFailureType } from "./core/chaos";
 import { targetFor } from "./core/effects";
+import { withDate } from "./http/date";
 import { resolveSession, withSession } from "./http/session";
 
 import { RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
@@ -35,7 +36,7 @@ export function createHandler(chatRunner: (env: Env) => ModelRunner, streamModel
 		fetch: async (request: Request, env: Env): Promise<Response> => {
 			const resolved = await resolveSession(request, env);
 			if (!resolved.ok) return resolved.response;
-			return withSession(await route(request, env, resolved.session.sid, chatRunner(env), streamModel), resolved.session);
+			return withSession(withDate(await route(request, env, resolved.session.sid, chatRunner(env), streamModel)), resolved.session);
 		},
 	} satisfies ExportedHandler<Env>;
 }
