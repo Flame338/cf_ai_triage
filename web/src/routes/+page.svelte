@@ -53,10 +53,13 @@
 <svelte:head><title>Incident · Triage</title></svelte:head>
 
 <div class="flex flex-col gap-gutter-md md:gap-gutter-lg">
+	<h1 class="sr-only">Incident</h1>
 	<HowItWorks />
 	<TriggerBar bind:selected={failure} />
 	{#if live.waitingRun}<ApprovalGate run={live.waitingRun} />{/if}
-	{#if wide.current}
+	{#if !live.loaded}
+		<p class="font-body text-body-md text-on-surface-variant">Loading your sandbox…</p>
+	{:else if wide.current}
 		<div class={roomy}>
 			<div class="lg:col-span-7"><RunCard {run} {now} onselect={select} /></div>
 			<div class="lg:col-span-5"><LiveLogPanel /></div>
@@ -71,5 +74,5 @@
 			<TabsPanel value="logs"><LiveLogPanel /></TabsPanel>
 		</Tabs>
 	{/if}
-	{#if real}<RealAppEvidence />{/if}
+	{#if live.loaded && real}<RealAppEvidence />{/if}
 </div>

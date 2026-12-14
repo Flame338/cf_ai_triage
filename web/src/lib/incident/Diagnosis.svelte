@@ -9,7 +9,7 @@
 </script>
 
 <div class="p-gutter-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-gutter-sm">
-	<h4 class="font-label text-label-lg text-on-surface">{proposal.source === "kedb" ? "Known error" : "Diagnosis"}</h4>
+	<h3 class="font-label text-label-lg text-on-surface">{proposal.source === "kedb" ? "Known error" : "Diagnosis"}</h3>
 	<dl class="grid grid-cols-[auto_1fr] gap-x-gutter-md gap-y-gutter-xs font-body text-body-md text-on-surface">
 		{#if proposal.source === "kedb"}
 			<dt class={label}>Matched known error</dt>
