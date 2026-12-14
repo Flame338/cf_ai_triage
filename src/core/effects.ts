@@ -14,7 +14,6 @@ export interface Effect {
 
 export type EffectReceipt = { key: string; status: "performed"; observedLines: number } | { key: string; status: "skipped"; reason: string };
 
-/** The watermark an observation starts from, and when the incident began, so a target can read a control period before it. */
 export interface Since {
 	appliedAtMs: number;
 	incidentStartedAtMs: number;
@@ -25,12 +24,8 @@ export interface LineCount {
 	failing: number;
 }
 
-/**
- * What a target saw after a fix. `control` is the same count over a period before the incident;
- * null means the target is a closed system whose healthy state logs no WARN or ERROR at all.
- */
 export type Observation =
-	| { status: "observed"; window: LineCount; control: LineCount | null }
+	| { status: "observed"; window: LineCount; control: LineCount | "closed_system" }
 	| { status: "not_yet"; readyAtMs: number }
 	| { status: "unavailable"; reason: string };
 
@@ -38,7 +33,6 @@ export interface RemediationTarget {
 	readonly kind: TargetKind;
 	collectTelemetry(): Promise<Telemetry>;
 	perform(effect: Effect): Promise<EffectReceipt>;
-	/** Returns not_yet while the allowed-lateness window past `since.appliedAtMs` is still open. */
 	observe(since: Since): Promise<Observation>;
 }
 
@@ -46,7 +40,6 @@ export function targetSpecOf(params: RemediationParams, toggle: TargetKind = "si
 	return toggle === "cloudflare" ? { kind: "cloudflare" } : { kind: "simulated", scenario: params.scenario };
 }
 
-/** Reads the REMEDIATION_TARGET toggle. Anything but the exact word "cloudflare" keeps the simulator. */
 export function decodeTargetToggle(value: unknown): TargetKind {
 	return value === "cloudflare" ? "cloudflare" : "simulated";
 }
@@ -72,15 +65,14 @@ export interface Judgement {
 
 const NO_TELEMETRY = "no telemetry after the fix; a human must check whether it worked";
 
-/**
- * The most WARN or ERROR lines the window may hold and still count as healed: the control rate scaled to the
- * window, plus three standard deviations of a Poisson count, so a real system's background noise does not fail a fix.
- * With no control the allowance is zero.
- */
-export function failingAllowance(lines: number, control: LineCount | null): number {
-	if (control === null) return 0;
+const POISSON_SIGMAS = 3;
+const MIN_POISSON_VARIANCE = 1;
+
+export function failingAllowance(lines: number, control: LineCount | "closed_system"): number {
+	if (control === "closed_system") return 0;
 	const expected = control.lines === 0 ? 0 : (lines * control.failing) / control.lines;
-	return expected + 3 * Math.sqrt(Math.max(expected, 1));
+	const sigma = Math.sqrt(Math.max(expected, MIN_POISSON_VARIANCE));
+	return expected + POISSON_SIGMAS * sigma;
 }
 
 export function judge(observation: Observation, appliedAtMs: number): Judgement {
@@ -95,6 +87,6 @@ export function judge(observation: Observation, appliedAtMs: number): Judgement 
 	const allowance = failingAllowance(window.lines, control);
 	const verdict: Verdict = window.lines === 0 ? "inconclusive" : window.failing > allowance ? "failed" : "verified";
 	const base = `${window.lines} lines logged after the fix at ${new Date(appliedAtMs).toISOString()}, ${window.failing} WARN or ERROR`;
-	const versus = control === null ? "" : `; control ${control.failing} of ${control.lines} before the incident allows ${Math.floor(allowance)}`;
+	const versus = control === "closed_system" ? "" : `; control ${control.failing} of ${control.lines} before the incident allows ${Math.floor(allowance)}`;
 	return { verdict, lines: window.lines, failing: window.failing, telemetryDetail: base + versus, escalation: verdict === "inconclusive" ? NO_TELEMETRY : "not needed" };
 }

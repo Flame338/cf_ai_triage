@@ -133,7 +133,6 @@ export function selectBurstLogs(sql: SqlStorage, burst: number): LogLine[] {
 		.map(toLogLine);
 }
 
-/** Lines logged after `afterMs`, and how many of them are not INFO. */
 export function countChaosLogsAfter(sql: SqlStorage, afterMs: number): LineCount {
 	return sql
 		.exec<{ lines: number; failing: number }>(

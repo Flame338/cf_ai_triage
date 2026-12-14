@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { effectKey, judge, type Effect, type RemediationTarget, type Since } from "../../src/core/effects";
 import type { OutboxRow } from "../../src/store/outbox";
 
-/** What a fix turns out to do: heal the system, leave the fault in place, or leave no logs at all. */
 export type Outcome = "heals" | "persists" | "silent";
 
 export interface Arranged {
@@ -11,15 +10,9 @@ export interface Arranged {
 	since: Since;
 }
 
-/**
- * Everything the contract needs from one adapter. The simulator's harness runs on every `npm run check`;
- * a harness for the real adapter implements the same three calls against a staging Worker in a gated job.
- */
 export interface ContractHarness {
 	name: string;
-	/** Opens an incident and applies a fix through applyRemediation, so its outbox row exists, arranged to end in `outcome`. */
 	arrange(outcome: Outcome, runId: string): Promise<Arranged>;
-	/** Returns once the target's logs for `since` are complete: at once for the simulator, after the allowed lateness for a real system. */
 	settle(arranged: Arranged): Promise<void>;
 	outbox(key: string): Promise<OutboxRow | null>;
 }

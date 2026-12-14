@@ -101,7 +101,6 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		return { ...diagnosed, approval: record, applied, verification };
 	}
 
-	/** Waits out the stabilization window, then once more for the target's allowed lateness if its logs are not complete yet. */
 	private async observe(step: WorkflowStep, target: RemediationTarget, since: Since): Promise<Observation> {
 		await step.sleep("stabilize", `${this.stabilizationSeconds()} seconds`);
 		const first = await step.do("observe-healing", DO_STEP, async (): Promise<Observation> => target.observe(since));

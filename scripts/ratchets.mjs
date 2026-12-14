@@ -7,8 +7,6 @@ export const MODULE_LINE_BUDGETS = {
 	"src/triage/durable-object.ts": 315,
 };
 
-// Only these modules may name the real target's credentials or build it. The Durable Object a visitor drives is not among them,
-// so the token never reaches a sandbox. Removing a module from a list tightens the boundary; adding one needs a reason in review.
 export const CREDENTIAL_MODULES = ["src/core/cloudflare-config.ts"];
 export const REAL_TARGET_BUILDERS = ["src/remediation/target.ts"];
 

@@ -32,12 +32,12 @@ describe("cloudflare target: observe", () => {
 	let fake: FakeCloudflare;
 	beforeEach(() => {
 		fake = new FakeCloudflare(READY);
-		fake.log(SINCE.incidentStartedAtMs - CONTROL_WINDOW_MS, CONTROL_WINDOW_MS, 100, 2);
+		fake.log({ from: SINCE.incidentStartedAtMs - CONTROL_WINDOW_MS, spanMs: CONTROL_WINDOW_MS, count: 100, failing: 2 });
 	});
 	const target = (budget?: RequestBudget) => cloudflareTarget(sandbox(), CONFIG, fake.deps(budget));
 
 	it("queries the account's telemetry with the token, for the window and then the control period", async () => {
-		fake.log(T, OBSERVE_WINDOW_MS, 50, 1);
+		fake.log({ from: T, spanMs: OBSERVE_WINDOW_MS, count: 50, failing: 1 });
 		expect(await target().observe(SINCE)).toEqual({ status: "observed", window: { lines: 50, failing: 1 }, control: { lines: 100, failing: 2 } });
 		expect(fake.requests.map((r) => [r.method, r.url, r.authorization])).toEqual([
 			["POST", QUERY_URL, `Bearer ${TOKEN}`],
@@ -56,19 +56,19 @@ describe("cloudflare target: observe", () => {
 	});
 
 	it("counts late-arriving lines once the lateness window has passed", async () => {
-		fake.log(T + OBSERVE_WINDOW_MS - 1_000, 1_000, 10, 10, ALLOWED_LATENESS_MS);
+		fake.log({ from: T + OBSERVE_WINDOW_MS - 1_000, spanMs: 1_000, count: 10, failing: 10, lateMs: ALLOWED_LATENESS_MS });
 		expect(await target().observe(SINCE)).toMatchObject({ status: "observed", window: { lines: 10, failing: 10 } });
 	});
 
 	it("pages through windows of more than 2,000 events by the last event id", async () => {
-		fake.log(T, OBSERVE_WINDOW_MS, 4_500, 45);
+		fake.log({ from: T, spanMs: OBSERVE_WINDOW_MS, count: 4_500, failing: 45 });
 		expect(await target().observe(SINCE)).toMatchObject({ status: "observed", window: { lines: 4_500, failing: 45 } });
 		const window = fake.requests.filter((r) => (r.body as { timeframe: { from: number } }).timeframe.from === T).map((r) => (r.body as { offset?: string }).offset ?? null);
 		expect(window).toEqual([null, expect.any(String), expect.any(String)]);
 	});
 
 	it("stops paging at ten pages, so one observe cannot spend the account's request budget", async () => {
-		fake.log(T, OBSERVE_WINDOW_MS, 22_000, 0);
+		fake.log({ from: T, spanMs: OBSERVE_WINDOW_MS, count: 22_000, failing: 0 });
 		expect(await target().observe(SINCE)).toMatchObject({ window: { lines: 20_000 } });
 		expect(fake.requests.length).toBe(11);
 	});
@@ -140,7 +140,6 @@ describe("cloudflare target: perform", () => {
 	it("does not roll back twice when a retry finds its own rollback already live", async () => {
 		const effect = await applied("cf-crash");
 		const fake = new FakeCloudflare(effect.appliedAtMs);
-		// The rollback lands, then the step dies before it settles the outbox.
 		fake.once((r) => r.method === "POST", () => {
 			fake.deployments.unshift("v1");
 			return Response.json({ success: false, errors: [] }, { status: 502 });

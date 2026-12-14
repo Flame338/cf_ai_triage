@@ -4,9 +4,6 @@ import type { PostActionScenario } from "../../src/core/chaos";
 import type { RemediationResult } from "../../src/index";
 import { createRun, sandbox, visit } from "./session";
 
-// Pins what verify-healing decides for each simulated scenario, through the whole Workflow,
-// so the verdicts, guard-check wording and KEDB updates stay exactly as they were before the observe split.
-
 const BASE = "https://triage.test";
 const post = (path: string, body?: unknown) => visit(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 

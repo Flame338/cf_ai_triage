@@ -21,16 +21,16 @@ Imports point down this table; `scripts/layers.mjs` says which layer may import 
 
 | Layer | Role |
 |-------|------|
-| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types, the `RemediationTarget` port with its `perform`/`observe` split and verdict (`src/core/effects.ts`), and the Cloudflare API wire format the real target speaks (`src/core/cloudflare-api.ts`; credentials only in `src/core/cloudflare-config.ts`). Pure, runs on Node. |
+| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types, and the `RemediationTarget` port (`src/core/effects.ts`). Pure, runs on Node. |
 | `src/luxcore/` | Memory-safe wrapper over the LuxCore WASM build. |
-| `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, chat history, and the effect outbox (`src/store/outbox.ts`). |
-| `src/remediation/` | `RemediationWorkflow`, its SQLite shells (the approval guard and the Known Error Database, KEDB), and `src/remediation/target.ts`, which builds the `RemediationTarget` a run collects telemetry from, applies effects to and observes: the simulator, or behind the `REMEDIATION_TARGET` toggle the Cloudflare adapter (`src/remediation/cloudflare-target.ts`). |
+| `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, and chat history. |
+| `src/remediation/` | `RemediationWorkflow`, its SQLite shells (the approval guard and the Known Error Database, KEDB), and `src/remediation/target.ts`, which builds the `RemediationTarget` a run collects telemetry from, applies effects to and observes: the simulator, or the Cloudflare adapter when `REMEDIATION_TARGET` is `cloudflare`. |
 | `src/triage/` | `MyDurableObject`, one per visitor sandbox (RPC surface), and what it delegates to: sandbox lifecycle, broadcast and chat context (`src/triage/sandbox.ts`), the failure simulator (`src/triage/simulator.ts`), and the LuxCore `SearchIndex` it rebuilds from SQLite. |
 | `src/http/` | Handlers the router shares: run lookups, approvals, chat commands and the `POST /api/chat/stream` AI SDK UI message stream. |
 | `src/index.ts` | HTTP router and the Worker's export surface. |
 | `web/` | SvelteKit single-page console (Svelte 5, Tailwind v4, `@ai-sdk/svelte`), built to `web/build` and served by the Worker as static assets. Routes `/`, `/kedb`, `/search`, `/chat` share the shell in `web/src/routes/+layout.svelte` and the live store in `web/src/lib/live.svelte.ts`. Own `package.json`; imports use `#lib/…` with file extensions. |
 | `test/unit/` | Node tests of `src/core/` only. |
-| `test/workers/` | `workerd` tests of the Durable Object, the Workflow and HTTP routes, and the `RemediationTarget` contract suite (`test/workers/target-contract.ts`) every adapter runs. |
+| `test/workers/` | `workerd` tests of the Durable Object, the Workflow and HTTP routes. |
 
 ## Deeper docs (load only when needed)
 

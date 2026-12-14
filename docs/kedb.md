@@ -37,7 +37,7 @@ A hit on an active entry proposes the entry's action and skips search and diagno
 
 ## Verification
 
-After a fix applies, `emit-post-action` calls `RemediationTarget.perform`, and the run sleeps `VERIFY_STABILIZATION_SECONDS`. `observe-healing` then calls `RemediationTarget.observe` with the `appliedAtMs` watermark. A target whose logs arrive late answers `not_yet` with the time its allowed-lateness window closes; the run sleeps until then (`await-lateness`) and asks once more (`observe-late`). `verify-healing` judges only that observation, with `judge` in `src/core/effects.ts`; it never reads the sandbox's log rows itself.
+After a fix applies, `emit-post-action` calls `RemediationTarget.perform`, `observe-healing` asks the target what it logged after `appliedAtMs`, and `verify-healing` judges that observation (`judge` in `src/core/effects.ts`).
 
 The simulator writes 6 lines just after `appliedAtMs` and counts the lines with `created_at > appliedAtMs`. The `scenario` param sets what they are: `heals` (INFO, the default), `persists` (the failure continues) or `silent` (no lines). It has no background noise, so it reports no control period and any WARN or ERROR line fails the fix:
 
@@ -47,7 +47,7 @@ The simulator writes 6 lines just after `appliedAtMs` and counts the lines with 
 | failed | any WARN or ERROR line | HEALING to DEGRADED | open | not retained. A fast-path entry gets `failed_count + 1` and becomes `demoted`, so later runs take the slow path. |
 | inconclusive | no lines, logs still arriving, or nothing to observe | unchanged | open | unchanged. `escalated_to_human` is written as a failed check. |
 
-The real target (`src/remediation/cloudflare-target.ts`, off unless `REMEDIATION_TARGET` is `cloudflare`) observes through the Workers Observability Telemetry API. It reads 5 minutes after the fix once 2 more minutes of allowed lateness have passed, and a 30-minute control period before the incident. A real system always logs some WARN lines, so the fix fails only when the window holds more failing lines than the control rate predicts plus three standard deviations (`failingAllowance`). Logs are kept for 7 days; an older control period is `inconclusive`. A fix the target could not carry out (a refused rollback, say) is `inconclusive` with the target's reason.
+A real system always logs some WARN lines, so the Cloudflare adapter judges against a control period before the incident instead of against zero (`failingAllowance`).
 
 The `verifications` row, keyed by run id, is written in the same transaction as these changes. A retried step finds the row and returns the stored verdict, so `verified_count` and `failed_count` count each run once.
 

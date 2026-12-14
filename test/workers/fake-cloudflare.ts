@@ -11,7 +11,6 @@ interface FakeEvent {
 	script: string;
 	level: string;
 	timestamp: number;
-	/** When the event becomes queryable: real logs arrive after they are written. */
 	arrivesAtMs: number;
 }
 
@@ -24,15 +23,10 @@ export interface SeenRequest {
 
 type Override = (request: SeenRequest) => Response | null;
 
-/**
- * An in-memory stand-in for the two Cloudflare APIs the real target calls, with a clock the test moves.
- * It answers only what the adapter asks; anything else is a 404, so an unexpected call fails loudly.
- */
 export class FakeCloudflare {
 	now: number;
 	readonly requests: SeenRequest[] = [];
 	readonly slept: number[] = [];
-	/** Newest first, one version at 100 percent each. */
 	deployments: string[] = ["v2", "v1"];
 	events: FakeEvent[] = [];
 	private overrides: Override[] = [];
@@ -53,7 +47,6 @@ export class FakeCloudflare {
 		};
 	}
 
-	/** Answers the next matching request with this response instead of the fake's own, once. */
 	once(match: (request: SeenRequest) => boolean, response: () => Response): void {
 		const override: Override = (request) => {
 			if (!match(request)) return null;
@@ -63,8 +56,7 @@ export class FakeCloudflare {
 		this.overrides.push(override);
 	}
 
-	/** Logs `count` lines in [from, from + spanMs), `failing` of them at ERROR, each arriving `lateMs` after it is written. */
-	log(from: number, spanMs: number, count: number, failing: number, lateMs = 60_000): void {
+	log({ from, spanMs, count, failing, lateMs = 60_000 }: { from: number; spanMs: number; count: number; failing: number; lateMs?: number }): void {
 		for (let i = 0; i < count; i++) {
 			const timestamp = from + Math.floor((i * spanMs) / count);
 			this.events.push({ id: `ev-${from}-${i}`, script: SCRIPT, level: i < failing ? "error" : "info", timestamp, arrivesAtMs: timestamp + lateMs });

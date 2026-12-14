@@ -28,8 +28,6 @@ describeRemediationTargetContract({
 	outbox,
 });
 
-// The real adapter against an in-memory Cloudflare API. A gated job swaps this harness for one that
-// arranges outcomes on a staging Worker and settles by sleeping out the allowed lateness.
 const fakes = new Map<string, FakeCloudflare>();
 
 describeRemediationTargetContract({
@@ -37,9 +35,9 @@ describeRemediationTargetContract({
 	async arrange(outcome: Outcome, runId: string): Promise<Arranged> {
 		const { effect, since } = await openIncidentAndApply(runId, "rollback_last_deploy");
 		const fake = new FakeCloudflare(since.appliedAtMs + 1_000);
-		fake.log(since.incidentStartedAtMs - CONTROL_WINDOW_MS, CONTROL_WINDOW_MS, 1_000, 20);
-		if (outcome === "heals") fake.log(since.appliedAtMs, OBSERVE_WINDOW_MS, 400, 8);
-		if (outcome === "persists") fake.log(since.appliedAtMs, OBSERVE_WINDOW_MS, 400, 160);
+		fake.log({ from: since.incidentStartedAtMs - CONTROL_WINDOW_MS, spanMs: CONTROL_WINDOW_MS, count: 1_000, failing: 20 });
+		if (outcome === "heals") fake.log({ from: since.appliedAtMs, spanMs: OBSERVE_WINDOW_MS, count: 400, failing: 8 });
+		if (outcome === "persists") fake.log({ from: since.appliedAtMs, spanMs: OBSERVE_WINDOW_MS, count: 400, failing: 160 });
 		fakes.set(runId, fake);
 		return { target: remediationTarget(sandbox(), { kind: "cloudflare" }, ENV, fake.deps()), effect, since };
 	},

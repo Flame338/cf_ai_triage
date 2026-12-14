@@ -31,15 +31,10 @@ export interface HttpDeps {
 type Answer = { kind: "ok"; body: unknown } | { kind: "limited"; retryAtMs: number } | { kind: "refused"; status: number; body: unknown };
 type NotObserved = Exclude<Observation, { status: "observed" }>;
 
-/** A 429 whose Retry-After is this short is waited out inside the call; a longer one ends it. */
 const MAX_INLINE_WAIT_MS = 10_000;
 const MAX_ATTEMPTS = 3;
 const TELEMETRY_PATH = "/workers/observability/telemetry/query";
 
-/**
- * The real adapter: observes a Worker through the Workers Observability Telemetry API and rolls it back through the
- * deployments API. Telemetry collection stays with the simulator for now, so target.ts supplies collectTelemetry.
- */
 export function cloudflareTarget(outbox: OutboxPort, config: CloudflareConfig, deps: HttpDeps): Omit<RemediationTarget, "collectTelemetry"> {
 	const call = async (method: "GET" | "POST", path: string, body?: unknown): Promise<Answer> => {
 		for (let attempt = 1; ; attempt++) {
@@ -95,16 +90,13 @@ export function cloudflareTarget(outbox: OutboxPort, config: CloudflareConfig, d
 			return { status: "observed", window, control };
 		},
 
-		/**
-		 * The rollback API takes no idempotency key, so the outbox row stands in for one: the plan (from and to version)
-		 * is written once before the call, and a retry that finds the target version already active settles without a second rollback.
-		 */
+		/** The deployments API takes no idempotency key, so the outbox row's plan stands in for one. */
 		async perform(effect: Effect): Promise<EffectReceipt> {
 			const key = effectKey(effect);
 			const row = await outbox.effectOutbox({ op: "read", key });
 			if (row === null) throw new Error(`no outbox row for ${key}: applyRemediation did not record this effect`);
 			if (row.receipt !== null) return row.receipt;
-			const settle = async (receipt: EffectReceipt) => (await outbox.effectOutbox({ op: "settle", key, receipt }))?.receipt ?? receipt;
+			const settle = async (receipt: EffectReceipt) => (await outbox.effectOutbox({ op: "settle_once", key, receipt }))?.receipt ?? receipt;
 			const skip = (reason: string) => settle({ key, status: "skipped", reason });
 			const performed = () => settle({ key, status: "performed", observedLines: 0 });
 
@@ -120,7 +112,7 @@ export function cloudflareTarget(outbox: OutboxPort, config: CloudflareConfig, d
 			if (plan === null) {
 				const planned = planRollback(listed.body);
 				if (!planned.ok) return skip(planned.error);
-				plan = (await outbox.effectOutbox({ op: "plan", key, plan: planned.value }))?.plan ?? planned.value;
+				plan = (await outbox.effectOutbox({ op: "plan_once", key, plan: planned.value }))?.plan ?? planned.value;
 			}
 			const active = activeVersion(listed.body);
 			if (active === plan.toVersion) return performed();

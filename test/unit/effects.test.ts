@@ -38,7 +38,7 @@ describe("effects port", () => {
 
 describe("judge", () => {
 	const AT = Date.UTC(2026, 11, 14, 12);
-	const observed = (lines: number, failing: number, control: { lines: number; failing: number } | null = null) => judge({ status: "observed", window: { lines, failing }, control }, AT);
+	const observed = (lines: number, failing: number, control: { lines: number; failing: number } | "closed_system" = "closed_system") => judge({ status: "observed", window: { lines, failing }, control }, AT);
 
 	it("judges a closed system against zero, as verify-healing always has", () => {
 		expect(observed(6, 0)).toEqual({ verdict: "verified", lines: 6, failing: 0, telemetryDetail: "6 lines logged after the fix at 2026-12-14T12:00:00.000Z, 0 WARN or ERROR", escalation: "not needed" });
@@ -59,7 +59,7 @@ describe("judge", () => {
 		expect(failingAllowance(50, { lines: 100, failing: 0 })).toBe(3);
 		expect(observed(50, 3, { lines: 0, failing: 0 }).verdict).toBe("verified");
 		expect(observed(50, 4, { lines: 0, failing: 0 }).verdict).toBe("failed");
-		expect(failingAllowance(50, null)).toBe(0);
+		expect(failingAllowance(50, "closed_system")).toBe(0);
 	});
 
 	it("is inconclusive, and escalates, while logs may still arrive or cannot be read", () => {

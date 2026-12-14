@@ -9,9 +9,7 @@ export const LOG_RETENTION_MS = 7 * 24 * 60 * 60_000;
 export const OBSERVE_WINDOW_MS = 5 * 60_000;
 export const ALLOWED_LATENESS_MS = 2 * 60_000;
 export const CONTROL_WINDOW_MS = 30 * 60_000;
-/** Pages one count may read: 20,000 events is plenty to estimate a rate, and caps what one observe spends of the budget. */
 export const MAX_PAGES_PER_COUNT = 10;
-/** This Worker's own name, as in wrangler.jsonc: rolling it back would replace the code that runs the remediation. */
 export const SELF_SCRIPT_NAME = "cf-ai-triage";
 const FAILING_LEVELS = new Set(["warn", "warning", "error", "fatal"]);
 
@@ -22,10 +20,6 @@ export interface Range {
 
 export type ObservePlan = { status: "ready"; window: Range; control: Range } | Exclude<Observation, { status: "observed" }>;
 
-/**
- * The observed window is a fixed span after the fix, read only once the allowed lateness past its end has passed,
- * so late-arriving logs are counted. The control is the same kind of span right before the incident.
- */
 export function planObservation(since: Since, nowMs: number): ObservePlan {
 	const window = { from: since.appliedAtMs, to: since.appliedAtMs + OBSERVE_WINDOW_MS };
 	const readyAtMs = window.to + ALLOWED_LATENESS_MS;
@@ -55,7 +49,6 @@ export interface EventsPage {
 	full: boolean;
 }
 
-/** Reads one events page of a telemetry query answer: an event is failing if its level is warn or worse, or it carries an error. */
 export function parseEventsPage(body: unknown): ParseResult<EventsPage> {
 	const result = isRecord(body) && body.success === true && isRecord(body.result) ? body.result : null;
 	const events = result !== null && isRecord(result.events) ? result.events.events : undefined;
@@ -71,17 +64,13 @@ export function parseEventsPage(body: unknown): ParseResult<EventsPage> {
 	return { ok: true, value: { count: { lines: events.length, failing }, lastId, full: events.length >= MAX_EVENTS_PER_REQUEST } };
 }
 
-/** Retry-After is either delay-seconds or an HTTP date; with neither, wait a whole rate-limit window. */
 export function retryAtMs(header: string | null, nowMs: number): number {
 	if (header !== null && /^\d+$/.test(header.trim())) return nowMs + Number(header.trim()) * 1_000;
 	const date = header === null ? Number.NaN : Date.parse(header);
 	return Number.isNaN(date) ? nowMs + RATE_LIMIT_WINDOW_MS : Math.max(nowMs, date);
 }
 
-/**
- * A sliding-window count of this isolate's requests, kept under the API's 1,200 per 5 minutes.
- * Other isolates share the account limit, so a 429 is still possible and is handled where the request is made.
- */
+/** Other isolates and clients count against the same Cloudflare API limit, so a 429 is still possible and is handled where the request is made. */
 export class RequestBudget {
 	private readonly sent: number[] = [];
 	constructor(private readonly limit = RATE_LIMIT_REQUESTS, private readonly windowMs = RATE_LIMIT_WINDOW_MS) {}
@@ -99,7 +88,6 @@ export interface RollbackPlan {
 	toVersion: string;
 }
 
-/** Picks the version to roll back to from a deployments list, newest first; a split deployment is left to a human. */
 export function planRollback(body: unknown): ParseResult<RollbackPlan> {
 	const result = isRecord(body) && body.success === true && isRecord(body.result) ? body.result : null;
 	const deployments = result !== null && Array.isArray(result.deployments) ? result.deployments : null;

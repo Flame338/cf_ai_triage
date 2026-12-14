@@ -6,7 +6,6 @@ export interface CloudflareConfig {
 	scriptName: string;
 }
 
-/** Reads the real target's settings from the Worker's env; none are bound in wrangler.jsonc, so this fails until an operator adds them. */
 export function decodeCloudflareConfig(env: unknown): ParseResult<CloudflareConfig> {
 	const read = (name: string) => {
 		const value = isRecord(env) ? env[name] : undefined;

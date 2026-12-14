@@ -223,7 +223,7 @@ describe("KEDB fast path and post-action verification", () => {
 		const applied = await stub.applyRemediation("watermark-1", "reduce_worker_concurrency", { kind: "policy" });
 		if (applied.status !== "applied") throw new Error("expected the fix to apply");
 		const observation = await remediationTarget(stub, { kind: "simulated", scenario: "heals" }).observe({ appliedAtMs: applied.appliedAtMs, incidentStartedAtMs: 0 });
-		expect(observation).toEqual({ status: "observed", window: { lines: 0, failing: 0 }, control: null });
+		expect(observation).toEqual({ status: "observed", window: { lines: 0, failing: 0 }, control: "closed_system" });
 		const verification = await stub.verifyHealing("watermark-1", { appliedAtMs: applied.appliedAtMs, actionId: "reduce_worker_concurrency", templates: [], knownErrorId: null, notes: NOTES, observation });
 		expect(verification).toMatchObject({ verdict: "inconclusive", lines: 0 });
 		const telemetry = (await stub.guardChecks("watermark-1")).find((c) => c.name === "post_action_telemetry");

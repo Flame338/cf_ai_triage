@@ -174,7 +174,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		return lookup;
 	}
 
-	/** Judges the fix from the target's observation, once per run, and updates health, the incident and the KEDB. */
 	verifyHealing(runId: string, request: VerifyRequest): Verification {
 		const sql = this.touchSandbox();
 		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));

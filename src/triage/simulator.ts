@@ -38,7 +38,6 @@ export function writePostActionLines(storage: DurableObjectStorage, runId: strin
 	});
 }
 
-/** The simulator writes every post-action line at once, so a count taken any time after the fix is final. */
 export function observePostActionLines(sql: SqlStorage, appliedAtMs: number): LineCount {
 	return countChaosLogsAfter(sql, appliedAtMs);
 }

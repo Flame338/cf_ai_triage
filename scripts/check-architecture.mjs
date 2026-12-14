@@ -15,7 +15,6 @@ const TARGET_RPC = /(?<!\btarget)\.(collectTelemetry|emitPostAction|observePostA
 const TARGET_MODULE = "src/remediation/target.ts";
 const OUTBOX_RPC = /\.effectOutbox\(/;
 const OUTBOX_CALLERS = new Set([TARGET_MODULE, "src/remediation/cloudflare-target.ts"]);
-// Verification judges what a target observed; reading the sandbox's own log rows is the simulator's business.
 const CHAOS_READS = /\b(CHAOS_GLOB|countChaosLogsAfter|selectBurstLogs|selectRecentChaosLogs|selectChaosLogsAfter)\b/;
 const CHAOS_READERS = ["src/store/", "src/triage/"];
 const CREDENTIAL_NAMES = /\b(CLOUDFLARE_API_TOKEN|apiToken)\b/;
@@ -143,6 +142,14 @@ for (const mod of src) {
 		const uses = (mod.text.match(new RegExp(`\\b${exp.name}\\b`, "g")) ?? []).length;
 		fail("dead-export", mod.path, exp.line, `${exp.name} is exported but no module imports it.`, uses > 1 ? `Drop the export keyword from ${exp.name}.` : `Delete ${exp.name}; nothing uses it.`);
 	}
+}
+
+const effects = src.find((m) => m.path === "src/core/effects.ts");
+const targetKinds = [...(effects?.text.match(/^export type TargetSpec = (.*);$/m)?.[1] ?? "").matchAll(/kind: "(\w+)"/g)].map((m) => m[1]);
+const contract = tests.find((m) => m.path === "test/workers/target-contract.test.ts")?.text ?? "";
+const harnessed = new Set([...contract.matchAll(/describeRemediationTargetContract\(\{\s*name: "(\w+)"/g)].map((m) => m[1]));
+for (const kind of targetKinds.length > 0 ? targetKinds.filter((k) => !harnessed.has(k)) : ["(none parsed)"]) {
+	fail("target-contract", "test/workers/target-contract.test.ts", null, `No contract harness runs the ${kind} target.`, `Call describeRemediationTargetContract({ name: "${kind}", ... }) so every TargetSpec kind passes the same RemediationTarget contract.`);
 }
 
 const schema = src.find((m) => m.path === "src/store/schema.ts");
