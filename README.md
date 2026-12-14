@@ -2,7 +2,7 @@
 
 Triage is a Cloudflare Worker that takes a simulated production incident from alert to verified fix. It reads the logs, finds a runbook, asks a human before risky actions, applies the fix, then checks the telemetry to decide whether the fix worked and whether to remember it.
 
-Live: https://cf-ai-triage.stevethomas499.workers.dev
+Live: https://cf-ai-triage.outkast.workers.dev
 Prompt history: [PROMPTS.md](PROMPTS.md)
 
 ## Try it (3 minutes)
