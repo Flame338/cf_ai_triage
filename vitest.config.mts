@@ -17,7 +17,7 @@ export default defineConfig({
 						remoteBindings: false,
 						wrangler: { configPath: "./wrangler.jsonc" },
 						miniflare: {
-							bindings: { SESSION_SECRET: "test-session-secret", AI_DAILY_NEURONS: "1000000" },
+							bindings: { SESSION_SECRET: "test-session-secret", AI_DAILY_NEURONS: "1000000", TARGET_PUBLIC_ORIGIN: "https://target.test" },
 							ratelimits: {
 								AI_LIMITER: { namespace_id: "1001", simple: { limit: 10_000, period: 60 } },
 								WRITE_LIMITER: { namespace_id: "1002", simple: { limit: 10_000, period: 60 } },
@@ -30,6 +30,7 @@ export default defineConfig({
 									scriptPath: "./target/dist/index.js",
 									compatibilityDate: "2026-12-08",
 									durableObjects: { TARGET_OBJECTS: { className: "TargetObject", useSQLite: true } },
+									ratelimits: { PUBLIC_LIMITER: { namespace_id: "3001", simple: { limit: 10_000, period: 60 } } },
 								},
 							],
 						},

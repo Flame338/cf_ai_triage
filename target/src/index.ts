@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { SANDBOX_HEADER, type TargetApi, type TargetError, type TargetRollback, type TargetStats } from "../../src/core/target-api";
+import { CAPABILITY_TOKEN, TARGET_HEADERS, type RequestSource, type TargetApi, type TargetError, type TargetRequest, type TargetRollback, type TargetStats } from "../../src/core/target-api";
 import { quote, type PricingConfig } from "./pricing";
 
 import type { TargetObject } from "./object";
@@ -9,35 +9,41 @@ export { TargetObject } from "./object";
 /** Spelled out rather than taken from the generated Env, because Triage type-checks this class through its TARGET binding. */
 export interface TargetEnv {
 	TARGET_OBJECTS: DurableObjectNamespace<TargetObject>;
+	PUBLIC_LIMITER: RateLimit;
+	CF_VERSION_METADATA?: WorkerVersionMetadata;
 }
 
 const SANDBOX_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CAPABILITY_ROUTE = /^\/p\/([^/]+)(\/[^/]*)$/;
+const STACK_LINES = 8;
 
-/** A tiny checkout API. Its only caller is Triage, over a service binding, which names the visitor's sandbox on every call. */
+const CORS = {
+	"Access-Control-Allow-Origin": "*",
+	"Access-Control-Allow-Methods": "GET, OPTIONS",
+	"Access-Control-Expose-Headers": Object.values(TARGET_HEADERS).join(", "),
+	"Access-Control-Max-Age": "86400",
+};
+
+/**
+ * A tiny checkout API. Triage calls `handle` over its service binding, naming the visitor's sandbox. The public `fetch`
+ * serves only capability URLs, `GET /p/<token>/price`, so a visitor can call their own sandbox's API from their browser.
+ */
 export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implements TargetApi {
 	async fetch(request: Request): Promise<Response> {
-		const sandbox = request.headers.get(SANDBOX_HEADER);
-		if (sandbox === null || !SANDBOX_ID.test(sandbox)) return Response.json({ error: `${SANDBOX_HEADER} must name a sandbox` }, { status: 400 });
+		if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 		const url = new URL(request.url);
-		const route = `${request.method} ${url.pathname}`;
-		const target = this.object(sandbox);
-		let configVersion = 0;
-		try {
-			if (route !== "GET /price") {
-				await target.record(404, null);
-				return Response.json({ error: "not found" }, { status: 404 });
-			}
-			const active = await target.activeConfig();
-			configVersion = active.version;
-			const config: PricingConfig = JSON.parse(active.config);
-			const priced = quote(config, url.searchParams.get("sku") ?? "", Number(url.searchParams.get("qty") ?? "1"));
-			await target.record(priced === null ? 400 : 200, null);
-			return priced === null ? Response.json({ error: "unknown sku or bad qty" }, { status: 400 }) : Response.json(priced);
-		} catch (error) {
-			const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-			await target.record(500, { route, message, configVersion }).catch(() => undefined);
-			return Response.json({ error: "internal error" }, { status: 500 });
-		}
+		const match = CAPABILITY_ROUTE.exec(url.pathname);
+		const token = match?.[1] ?? "";
+		if (request.method !== "GET" || match === null || !CAPABILITY_TOKEN.test(token)) return withCors(Response.json({ error: "not found" }, { status: 404 }));
+		if (!(await this.env.PUBLIC_LIMITER.limit({ key: token })).success) return withCors(Response.json({ error: "too many requests" }, { status: 429 }));
+		const sandbox = await this.env.TARGET_OBJECTS.getByName(`capability:${token}`).capabilitySandbox();
+		if (sandbox === null) return withCors(Response.json({ error: "not found" }, { status: 404 }));
+		return withCors(await this.serve(sandbox, "GET", match[2], url.searchParams, "public"));
+	}
+
+	async handle(sandbox: string, request: Request): Promise<Response> {
+		const url = new URL(request.url);
+		return this.serve(sandbox, request.method, url.pathname, url.searchParams, "triage");
 	}
 
 	async deploy(sandbox: string, version: number): Promise<{ version: number; atMs: number }> {
@@ -56,8 +62,54 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		return this.object(sandbox).stats(sinceMs);
 	}
 
+	async recentRequests(sandbox: string, sinceMs: number): Promise<TargetRequest[]> {
+		return this.object(sandbox).recentRequests(sinceMs);
+	}
+
+	/** Makes or reads the sandbox's token, and renews the `capability:<token>` record that points back to it. */
+	async capabilityToken(sandbox: string): Promise<string> {
+		const token = await this.object(sandbox).capabilityToken();
+		await this.env.TARGET_OBJECTS.getByName(`capability:${token}`).bindCapability(sandbox);
+		return token;
+	}
+
+	/** Answers one request for a sandbox and records it, with what a caller needs to match the record to the response. */
+	private async serve(sandbox: string, method: string, path: string, params: URLSearchParams, source: RequestSource): Promise<Response> {
+		const target = this.object(sandbox);
+		const requestId = crypto.randomUUID();
+		const workerVersion = this.env.CF_VERSION_METADATA?.id ?? null;
+		const route = `${method} ${path}`;
+		const started = Date.now();
+		let configVersion: number | null = null;
+		const finish = async (response: Response, error: { message: string; stack: string | null } | null) => {
+			await target.record({ requestId, route, status: response.status, latencyMs: Date.now() - started, configVersion, source, error, workerVersion }).catch(() => undefined);
+			response.headers.set(TARGET_HEADERS.requestId, requestId);
+			if (configVersion !== null) response.headers.set(TARGET_HEADERS.configVersion, String(configVersion));
+			if (workerVersion !== null) response.headers.set(TARGET_HEADERS.workerVersion, workerVersion);
+			return response;
+		};
+		try {
+			if (route !== "GET /price") return await finish(Response.json({ error: "not found" }, { status: 404 }), null);
+			const active = await target.activeConfig();
+			configVersion = active.version;
+			const config: PricingConfig = JSON.parse(active.config);
+			const priced = quote(config, params.get("sku") ?? "", Number(params.get("qty") ?? "1"));
+			if (priced === null) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
+			return await finish(Response.json(priced), null);
+		} catch (error) {
+			const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+			const stack = error instanceof Error && error.stack ? error.stack.split("\n").slice(0, STACK_LINES).join("\n") : null;
+			return finish(Response.json({ error: "internal error", message, requestId }, { status: 500 }), { message, stack });
+		}
+	}
+
 	private object(sandbox: string) {
 		if (!SANDBOX_ID.test(sandbox)) throw new TypeError("sandbox must be a session id");
 		return this.env.TARGET_OBJECTS.getByName(`sandbox:${sandbox}`);
 	}
+}
+
+function withCors(response: Response): Response {
+	for (const [name, value] of Object.entries(CORS)) response.headers.set(name, value);
+	return response;
 }

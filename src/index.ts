@@ -12,7 +12,7 @@ import { readJson } from "./http/body";
 import { answerChatCommand, type CommandOutcome } from "./http/chat-command";
 import { streamChat } from "./http/chat-stream";
 import { sendApproval, triage, viewRun, waitingRuns } from "./http/runs";
-import { breakRealApp, restoreRealApp } from "./http/real-app";
+import { breakRealApp, realAppCapability, realAppRequests, restoreRealApp } from "./http/real-app";
 import { isSimulatedFailureType } from "./core/chaos";
 import { targetFor } from "./core/effects";
 import { resolveSession, withSession } from "./http/session";
@@ -82,6 +82,16 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		const body = await readJson(request, decodeChatRequest);
 		if (!body.ok) return json({ error: body.error }, 400);
 		return chat(env, sid, chatRunner, body.value.message, body.value.approver);
+	}
+	if (pathname === "/api/real-app/requests") {
+		if (method !== "GET") return methodNotAllowed("GET");
+		const result = await realAppRequests(env.TARGET, sid, Date.now());
+		return "unavailable" in result ? json({ error: result.unavailable }, 503) : json(result);
+	}
+	if (pathname === "/api/real-app/capability") {
+		if (method !== "GET") return methodNotAllowed("GET");
+		const result = await realAppCapability(env.TARGET, sid, env.TARGET_PUBLIC_ORIGIN);
+		return "unavailable" in result ? json({ error: result.unavailable }, 503) : json(result);
 	}
 	if (pathname === "/api/reset") {
 		if (method !== "POST") return methodNotAllowed("POST");

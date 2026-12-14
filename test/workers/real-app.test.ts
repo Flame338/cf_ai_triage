@@ -1,7 +1,7 @@
 import { env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionId } from "../../src/core/actions";
-import { priceRequest, type TargetApi } from "../../src/core/target-api";
+import { priceRequest, TARGET_HEADERS, type TargetApi, type TargetRequest } from "../../src/core/target-api";
 import { breakRealApp } from "../../src/http/real-app";
 import type { RemediationResult } from "../../src/index";
 import { createRun, sandbox, sessionId, SID, visit } from "./session";
@@ -41,12 +41,15 @@ async function run(id: string, { diagnosis, approval, sid = SID }: RunOptions): 
 async function probe(sid = SID): Promise<number[]> {
 	const statuses: number[] = [];
 	for (let i = 0; i < 5; i++) {
-		const response = await env.TARGET.fetch(priceRequest(sid, i));
+		const response = await env.TARGET.handle(sid, priceRequest(i));
 		await response.body?.cancel();
 		statuses.push(response.status);
 	}
 	return statuses;
 }
+
+const evidence = async (sid = SID) => ((await (await visit(`${BASE}/api/real-app/requests`, undefined, sid)).json()) as { requests: TargetRequest[] }).requests;
+const capability = async (sid = SID) => ((await (await visit(`${BASE}/api/real-app/capability`, undefined, sid)).json()) as { url: string }).url;
 
 describe("the real app", () => {
 	beforeEach(async () => {
@@ -167,11 +170,13 @@ describe("the real app", () => {
 
 	it("answers 503 to the break button when the target does not answer, and opens no incident", async () => {
 		const down: TargetApi = {
-			fetch: () => Promise.reject(new Error("unreachable")),
+			handle: () => Promise.reject(new Error("unreachable")),
 			deploy: () => Promise.reject(new Error("unreachable")),
 			rollback: () => Promise.reject(new Error("unreachable")),
 			recentErrors: () => Promise.reject(new Error("unreachable")),
 			stats: () => Promise.reject(new Error("unreachable")),
+			recentRequests: () => Promise.reject(new Error("unreachable")),
+			capabilityToken: () => Promise.reject(new Error("unreachable")),
 		};
 		expect(await breakRealApp(down, sandbox(), SID)).toEqual({ ok: false, unavailable: "the checkout API did not answer: unreachable" });
 		expect((await sandbox().state()).health.status).toBe("HEALTHY");
@@ -181,5 +186,31 @@ describe("the real app", () => {
 		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
 		expect((await post("/api/reset")).status).toBe(200);
 		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+	});
+
+	it("shows each request the checkout API recorded, with its error and stack, only to the sandbox it belongs to", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const mine = (await evidence()).filter((r) => r.status === 500);
+		expect(mine.length).toBeGreaterThanOrEqual(20);
+		expect(mine[0]).toMatchObject({ route: "GET /price", configVersion: 2, source: "triage", error: "TypeError: config.discount.toFixed is not a function" });
+		expect(mine[0].requestId).toMatch(/^[0-9a-f-]{36}$/);
+		expect(mine[0].stack).toContain("TypeError");
+		const ids = new Set(mine.map((r) => r.requestId));
+		expect((await evidence(OTHER)).some((r) => ids.has(r.requestId))).toBe(false);
+	});
+
+	it("gives each sandbox its own capability URL, which serves that sandbox's API and shows up in its evidence as the visitor's call", async () => {
+		const url = await capability();
+		expect(url).toMatch(/^https:\/\/target\.test\/p\/[0-9a-f]{32}\/price\?/);
+		expect(await capability()).toBe(url);
+		expect(await capability(OTHER)).not.toBe(url);
+
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const response = await env.TARGET.fetch(url);
+		expect(response.status).toBe(500);
+		const requestId = response.headers.get(TARGET_HEADERS.requestId);
+		expect(response.headers.get(TARGET_HEADERS.configVersion)).toBe("2");
+		expect((await evidence()).find((r) => r.requestId === requestId)).toMatchObject({ source: "public", status: 500 });
+		expect((await evidence(OTHER)).some((r) => r.requestId === requestId)).toBe(false);
 	});
 });

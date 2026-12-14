@@ -113,8 +113,9 @@ for (const mod of src) {
 for (const mod of target.filter((m) => m.path.startsWith("target/src/"))) {
 	mod.text.split(/\r?\n/).forEach((line, idx) => {
 		const named = line.match(/\bTARGET_OBJECTS\.getByName\(\s*([^,)]*)/);
-		if (named && !/^`sandbox:\$\{/.test(named[1])) {
-			fail("sandbox-naming", mod.path, idx + 1, `TARGET_OBJECTS.getByName(${named[1]}) reaches state outside the visitor's sandbox.`, "Name the object `sandbox:${sid}`, the name Triage's sandbox has, so each visitor's checkout API is their own.");
+		// `capability:${token}` objects hold only which sandbox a capability token opens; nothing else is named outside a sandbox.
+		if (named && !/^`(sandbox|capability):\$\{/.test(named[1])) {
+			fail("sandbox-naming", mod.path, idx + 1, `TARGET_OBJECTS.getByName(${named[1]}) reaches state outside the visitor's sandbox.`, "Name the object `sandbox:${sid}`, the name Triage's sandbox has, so each visitor's checkout API is their own; only a capability token's lookup may use `capability:${token}`.");
 		}
 		if (/\bfrom\s+["']node:/.test(line)) fail("workers-only-imports", mod.path, idx + 1, "Node.js import in Worker source.", "Use Web Standard APIs in target/src/.");
 	});

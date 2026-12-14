@@ -8,7 +8,7 @@ import { priceRequest, TARGET_BURST_SIZE, type TargetApi } from "../core/target-
 export async function sendBurst(api: TargetApi, sandbox: string): Promise<void> {
 	await Promise.all(
 		Array.from({ length: TARGET_BURST_SIZE }, async (_, i) => {
-			const response = await api.fetch(priceRequest(sandbox, i));
+			const response = await api.handle(sandbox, priceRequest(i));
 			await response.body?.cancel();
 		}),
 	);
