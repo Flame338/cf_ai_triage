@@ -32,7 +32,7 @@ Imports point down this table; `scripts/layers.mjs` says which layer may import 
 | `web/` | SvelteKit single-page console (Svelte 5, Tailwind v4, `@ai-sdk/svelte`, and UI SDK `@ui-sdk/svelte` (beta) for headless controls), built to `web/build` and served by the Worker as static assets. Routes `/`, `/kedb`, `/search`, `/chat` share the shell in `web/src/routes/+layout.svelte` and the live store in `web/src/lib/live.svelte.ts`. Own `package.json`; imports use `#lib/…` with file extensions. |
 | `test/unit/` | Node tests of `src/core/` only. |
 | `test/workers/` | `workerd` tests of the Durable Object, the Workflow and HTTP routes. The checkout API from `target/` runs beside Triage there, built by `test/build-target.mjs`. |
-| `target/` | `cf-ai-triage-target`, the checkout API Triage really fixes: its own `wrangler.jsonc`, reached only through Triage's `TARGET` service binding. Imports only `src/core/` (its wire contract is `src/core/target-api.ts`). Tests in `target/test/`. Deploy it before Triage. |
+| `target/` | `cf-ai-triage-target`, the checkout API Triage really fixes: its own `wrangler.jsonc`, reached through Triage's `TARGET` service binding (the `handle` RPC), and from the public only on per-sandbox capability URLs `GET /p/<token>/price`. Imports only `src/core/` (its wire contract is `src/core/target-api.ts`). Tests in `target/test/`. Deploy it before Triage. |
 
 ## Deeper docs (load only when needed)
 

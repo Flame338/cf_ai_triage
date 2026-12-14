@@ -1984,3 +1984,91 @@ Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `9f8f342`
 ```text
 Yes, plan it
 ```
+
+## 2026-12-14 19:54:28 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `12c6274`
+
+```text
+Run it locally so I can try it out on my phone
+```
+
+## 2026-12-14 19:56:35 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `12c6274`
+
+```text
+it won't load on my phone
+```
+
+## 2026-12-14 20:01:41 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `12c6274`
+
+```text
+it loads now and works. Now open a pr, and enable auto-fix
+```
+
+## 2026-12-14 20:02:22 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `12c6274`
+
+```text
+merge the PR
+```
+
+## 2026-12-14 20:03:08 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `12c6274`
+
+```text
+stop the dev server and relay
+```
+
+## 2026-12-14 20:03:30 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `12c6274`
+
+```text
+switch to main and pull
+```
+
+## 2026-12-14 20:06:43 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `1b0f06f`
+
+```text
+/pstack:reframe Uh, I checked the website after deploying on the production url. Reframe & execute on it
+```
+
+## 2026-12-14 20:08:10 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `1b0f06f`
+
+```text
+It's ok, it's my fault. I had I had the page render on desktop mode
+```
+
+## 2026-12-14 20:11:23 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `1b0f06f`
+
+```text
+One more question. How will the users know if the "real app" button isn't faked as well? Don't write code. Just tell me if it's a valid gap
+```
+
+## 2026-12-14 20:13:57 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `1b0f06f`
+
+```text
+plan options 1 and 2
+```
+
+## 2026-12-14 20:17:09 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `1b0f06f`
+
+```text
+Use /pstack:reframe wherever you feel would help you
+```

@@ -7,13 +7,17 @@
 	import HowItWorks from "#lib/incident/HowItWorks.svelte";
 	import LiveLogPanel from "#lib/incident/LiveLogPanel.svelte";
 	import RunCard from "#lib/incident/RunCard.svelte";
+	import RealAppEvidence from "#lib/incident/RealAppEvidence.svelte";
 	import TriggerBar from "#lib/incident/TriggerBar.svelte";
+	import type { FailureType } from "#lib/types.ts";
 
 	const wide = new MediaQuery("min-width: 768px");
 	const roomy = "lg:grid lg:grid-cols-12 lg:gap-gutter-xl lg:items-start flex flex-col gap-gutter-lg";
 	const tab = "flex-1 px-gutter-md py-gutter-xs rounded-sm font-label text-label-lg text-on-surface-variant transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-selected:bg-primary data-selected:text-on-primary";
 
 	let selectedId = $state<string | null>(null);
+	let failure = $state<FailureType>("db_pool_exhaustion");
+	const real = $derived(((live.health && live.health.status !== "HEALTHY" ? live.health.failureType : null) ?? failure) === "bad_config_deploy");
 	let now = $state(Date.now());
 
 	const run = $derived(live.runs.find((r) => r.id === selectedId) ?? null);
@@ -46,8 +50,9 @@
 
 <div class="flex flex-col gap-gutter-md md:gap-gutter-lg">
 	<HowItWorks />
-	<TriggerBar />
+	<TriggerBar bind:selected={failure} />
 	{#if live.waitingRun}<ApprovalGate run={live.waitingRun} />{/if}
+	{#if real}<RealAppEvidence />{/if}
 	{#if wide.current}
 		<div class={roomy}>
 			<div class="lg:col-span-7"><RunCard {run} {now} onselect={select} /></div>
