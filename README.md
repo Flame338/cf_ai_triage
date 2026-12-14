@@ -8,12 +8,12 @@ Prompt history: [PROMPTS.md](PROMPTS.md)
 
 ## Try it in three minutes
 
-1. Open the live link. The Incident page explains the loop in three steps.
-2. Press **Break the real app**. Twenty real requests to a checkout API Worker fail with a `TypeError`, and the errors appear under Live logs.
-3. Press **Remediate incident**. Watch the run search the runbooks, get a diagnosis from Llama 3.3, roll the config back, wait, and verify that new requests succeed.
-4. Break it again and remediate. This time the run matches the saved known error and skips search and the model: compare the diagnosis times.
+1. Open the live link. **How it works** on the Incident page explains the loop in three steps.
+2. Choose **Real app** and press **Break the real app**. Twenty real requests to a checkout API Worker fail with a `TypeError`, and the errors appear under Live logs.
+3. Press **Remediate**. Watch the run move through Logs, Diagnose, Approve, Apply and Verify: it searches the runbooks, gets a diagnosis from Llama 3.3, rolls the config back, waits, and verifies that new requests succeed. Time per phase shows how long each step took.
+4. Break it again and remediate. This time the run matches the saved known error and skips search and the model: compare the Diagnose times.
 5. Turn the **Kill switch** on and repeat. The run now stops at Approval until you approve it, on the Incident page or by typing `approve <run id>` in Chat.
-6. Press **Reset Sandbox** (or `R`) to start over. Your known errors are kept.
+6. Press **Reset Sandbox** (or `R`) to start over. Your known errors are kept. Press `?` for every keyboard shortcut.
 
 ## Three failures are simulated, one is real
 

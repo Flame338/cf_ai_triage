@@ -1930,4 +1930,57 @@ Session `3688a576-9e28-41ce-b023-d02ca89fb40d` · commit `6c4aee1`
 
 ```text
 Yes, add it
+``` 
+
+## 2026-12-14 19:24:53 +05:30
+
+Session `a4bc184a-4388-49f6-810a-0509e30fb228` · commit `75d017f`
+
+```text
+Push it and open a PR
+```
+
+## 2026-12-14 19:27:39 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `9f8f342`
+
+```text
+/pstack:reframe I had a UI/UI designer go through the page and here is the critique they gave
+
+"Here are the biggest opportunities to make it feel sharper for developers and much less cluttered on both desktop and mobile:
+1. Cut the duplicate controls and onboarding wall
+
+* Failure triggers appear twice: You have the four failure cards in 1 · Inject a failure and the exact same four triggers repeated in the bottom bar (`[1] db_pool_exhaustion` … `[4] real app`). Removing the bottom bar on mobile (where keyboard shortcuts don't apply anyway) and keeping shortcuts as a subtle tooltip or `?` cheat-sheet on desktop immediately frees up space.
+* Repeated explanations: The 3-step intro banner at the top explains Inject → Remediate → Verify, and then the 1 · Inject a failure and 2 · Remediate cards explain it again. Collapsing that top banner into a single dismissible line (or moving it behind the How this works button) lets the actual workspace sit above the fold on mobile.
+
+2. Turn the main area into one clear incident pipeline
+
+* Merge "Workflow run" and "Workflow runs": Right now those are two separate cards with nearly identical names, both sitting empty on first load. Combining them into a single panel—with a compact run-history selector/dropdown at the top when you have multiple runs—eliminates a whole card.
+* Show metrics when they have data: The four status boxes (`Health`, `Last run`, `KEDB match`, `Resolution path`) add visual noise when they all say `—`. Keeping `Health` in the top header (as you already do on mobile) and only revealing `Last run / KEDB match / Resolution path` once a run starts makes the idle state much calmer.
+* Make the 5-stage loop visual: Developers think in pipelines. Showing a compact horizontal stepper inside the main panel (Logs → Diagnosis → Policy/Approval → Apply → Verify & KEDB) makes it obvious at a glance where Triage is and when it's waiting on human approval.
+
+3. Tighten "Inject" and "Remediate" into one compact control bar
+
+* Instead of four stacked cards for failure types plus a separate card below for the disabled Remediate incident button, you can combine them into a single Incident Trigger bar or compact card: pick a failure (segmented control or dropdown), optionally toggle Simulated outcome under a small gear/options popover, and hit Trigger & Remediate (or Inject → Remediate).
+
+4. Fix mobile-specific friction
+
+* The clipped pill row: In 1 · Inject failure on mobile, `db_pool_exhaustion` and `upstream_502_cascade` sit in a horizontal strip that cuts off mid-pill with no clear scroll cue. A 2×2 grid of compact buttons or a native `<select>` dropdown will feel much cleaner.
+* Reduce vertical scrolling: Right now the empty mobile page is over two screens tall. Collapsing the onboarding banner, merging the run panels, and putting Timeline and Live logs behind a simple two-tab switcher on mobile keeps the entire workflow within one thumb-friendly view."
+```
+
+## 2026-12-14 19:31:41 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `9f8f342`
+
+```text
+When reframing the prompt, use Google's web guidance into consideration as well. I have it installed globally. Also use https://github.com/vercel-labs/ui in consideration
+```
+
+## 2026-12-14 19:34:12 +05:30
+
+Session `ab0cb28a-4bdf-4842-8528-25b65005dc6f` · commit `9f8f342`
+
+```text
+Yes, plan it
 ```
