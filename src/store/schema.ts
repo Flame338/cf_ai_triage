@@ -92,6 +92,15 @@ CREATE TABLE IF NOT EXISTS sandbox_runs (
 	run_id     TEXT PRIMARY KEY,
 	created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS effect_outbox (
+	key        TEXT PRIMARY KEY,
+	run_id     TEXT NOT NULL,
+	action_id  TEXT NOT NULL,
+	plan       TEXT,
+	receipt    TEXT,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chat_pending (
 	id         INTEGER PRIMARY KEY CHECK (id = 1),
 	run_id     TEXT NOT NULL,

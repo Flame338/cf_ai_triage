@@ -6,6 +6,7 @@ import type { PostActionScenario } from "../../src/core/chaos";
 import type { RemediationResult } from "../../src/index";
 import type { DiagnoseOutcome } from "../../src/core/diagnosis";
 import type { FailureType } from "../../src/core/seed";
+import { remediationTarget } from "../../src/remediation/target";
 
 const BASE = "https://triage.test";
 const NOTES = { summary: "Users see errors.", rootCause: "A test fault." };
@@ -221,7 +222,9 @@ describe("KEDB fast path and post-action verification", () => {
 		const stub = triage();
 		const applied = await stub.applyRemediation("watermark-1", "reduce_worker_concurrency", { kind: "policy" });
 		if (applied.status !== "applied") throw new Error("expected the fix to apply");
-		const verification = await stub.verifyHealing("watermark-1", { appliedAtMs: applied.appliedAtMs, actionId: "reduce_worker_concurrency", templates: [], knownErrorId: null, notes: NOTES });
+		const observation = await remediationTarget(stub, { kind: "simulated", scenario: "heals" }).observe({ appliedAtMs: applied.appliedAtMs, incidentStartedAtMs: 0 });
+		expect(observation).toEqual({ status: "observed", window: { lines: 0, failing: 0 }, control: null });
+		const verification = await stub.verifyHealing("watermark-1", { appliedAtMs: applied.appliedAtMs, actionId: "reduce_worker_concurrency", templates: [], knownErrorId: null, notes: NOTES, observation });
 		expect(verification).toMatchObject({ verdict: "inconclusive", lines: 0 });
 		const telemetry = (await stub.guardChecks("watermark-1")).find((c) => c.name === "post_action_telemetry");
 		expect(telemetry?.detail).toBe(`0 lines logged after the fix at ${new Date(applied.appliedAtMs).toISOString()}, 0 WARN or ERROR`);
@@ -244,7 +247,8 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(await stub.emitPostAction("retry-1", applied.appliedAtMs, "heals")).toBe(6);
 		expect((await stub.state()).logs.length).toBe(logsAfterFirst);
 
-		const request = { appliedAtMs: applied.appliedAtMs, actionId: "cap_retries" as const, templates, knownErrorId: id, notes: NOTES };
+		const observation = await remediationTarget(stub, { kind: "simulated", scenario: "heals" }).observe({ appliedAtMs: applied.appliedAtMs, incidentStartedAtMs: 0 });
+		const request = { appliedAtMs: applied.appliedAtMs, actionId: "cap_retries" as const, templates, knownErrorId: id, notes: NOTES, observation };
 		const first = await stub.verifyHealing("retry-1", request);
 		const corpus = (await stub.state()).byKind;
 		const second = await stub.verifyHealing("retry-1", request);

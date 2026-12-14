@@ -2,17 +2,24 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { LAYERS } from "./layers.mjs";
-import { MODULE_LINE_BUDGETS, RATCHET_FLOOR, RATCHET_SLACK, RETIRED_WORKFLOW_STEPS, WORKFLOW_STEPS } from "./ratchets.mjs";
+import { CREDENTIAL_MODULES, MODULE_LINE_BUDGETS, RATCHET_FLOOR, RATCHET_SLACK, REAL_TARGET_BUILDERS, RETIRED_WORKFLOW_STEPS, WORKFLOW_STEPS } from "./ratchets.mjs";
 import { parseTree, root } from "./ts-surface.mjs";
 
 const ALLOWED_ROOT_JSON = new Set(["package.json", "package-lock.json", "tsconfig.json", "tsconfig.test.json"]);
 const MAX_MODULE_LINES = 350;
 const SIZE_EXEMPT = new Set(["src/luxcore/index.ts"]);
 
-const SIMULATION_NAMES = /\b(scenario|PostActionScenario|POST_ACTION_SCENARIOS|buildBurst|buildPostActionLines|injectBurst|writePostActionLines|emitPostAction)\b/;
+const SIMULATION_NAMES = /\b(scenario|PostActionScenario|POST_ACTION_SCENARIOS|buildBurst|buildPostActionLines|injectBurst|writePostActionLines|emitPostAction|observePostAction|observePostActionLines)\b/;
 const SIMULATION_MODULES = new Set(["src/core/chaos.ts", "src/core/boundaries.ts", "src/core/effects.ts", "src/remediation/target.ts", "src/triage/simulator.ts", "src/triage/durable-object.ts"]);
-const TARGET_RPC = /(?<!\btarget)\.(collectTelemetry|emitPostAction)\(/;
+const TARGET_RPC = /(?<!\btarget)\.(collectTelemetry|emitPostAction|observePostAction)\(/;
 const TARGET_MODULE = "src/remediation/target.ts";
+const OUTBOX_RPC = /\.effectOutbox\(/;
+const OUTBOX_CALLERS = new Set([TARGET_MODULE, "src/remediation/cloudflare-target.ts"]);
+// Verification judges what a target observed; reading the sandbox's own log rows is the simulator's business.
+const CHAOS_READS = /\b(CHAOS_GLOB|countChaosLogsAfter|selectBurstLogs|selectRecentChaosLogs|selectChaosLogsAfter)\b/;
+const CHAOS_READERS = ["src/store/", "src/triage/"];
+const CREDENTIAL_NAMES = /\b(CLOUDFLARE_API_TOKEN|apiToken)\b/;
+const REAL_TARGET_MODULES = new Set([...CREDENTIAL_MODULES, "src/remediation/cloudflare-target.ts"]);
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
@@ -57,6 +64,15 @@ for (const mod of src) {
 		if (mod.path !== TARGET_MODULE && TARGET_RPC.test(bare)) {
 			fail("effects-port", mod.path, n, `Calls ${bare.match(TARGET_RPC)[1]} on the Durable Object directly.`, `Go through the RemediationTarget that ${TARGET_MODULE} builds.`);
 		}
+		if (!OUTBOX_CALLERS.has(mod.path) && OUTBOX_RPC.test(bare)) {
+			fail("effects-port", mod.path, n, "Calls effectOutbox outside a RemediationTarget adapter.", `Only ${[...OUTBOX_CALLERS].join(" and ")} plan and settle effects; applyNow writes the row.`);
+		}
+		if (!CHAOS_READERS.some((p) => mod.path.startsWith(p)) && CHAOS_READS.test(bare)) {
+			fail("observe-port", mod.path, n, `Reads the sandbox's log rows (${bare.match(CHAOS_READS)[1]}).`, "Judge a fix from RemediationTarget.observe; only src/store/ and src/triage/ read chaos rows.");
+		}
+		if (!REAL_TARGET_MODULES.has(mod.path) && !CREDENTIAL_MODULES.includes(mod.path) && CREDENTIAL_NAMES.test(bare)) {
+			fail("credential-boundary", mod.path, n, `Names the real target's credential (${bare.match(CREDENTIAL_NAMES)[1]}).`, `Only ${CREDENTIAL_MODULES.join(", ")} reads it from env and only the real adapter sends it; a visitor's sandbox must never hold it.`);
+		}
 		if (/\bfrom\s+["']node:/.test(line) || /\brequire\s*\(/.test(line)) {
 			fail("workers-only-imports", mod.path, n, "Node.js import in Worker source.", "Use Web Standard APIs in src/ or move Node-only tooling to scripts/.");
 		}
@@ -100,6 +116,13 @@ for (const mod of src) {
 		const target = layerOf(imp.path);
 		if (target === layer || layer.mayImport.includes(target?.path)) continue;
 		fail("layer-direction", mod.path, imp.line, `${layer.path} may not import ${imp.path}.`, `Allowed: its own folder${layer.mayImport.length ? ` and ${layer.mayImport.join(", ")}` : ""}. Move the shared code down a layer.`);
+	}
+}
+
+for (const mod of src) {
+	for (const imp of mod.imports) {
+		if (!REAL_TARGET_MODULES.has(imp.path) || REAL_TARGET_MODULES.has(mod.path) || REAL_TARGET_BUILDERS.includes(mod.path)) continue;
+		fail("credential-boundary", mod.path, imp.line, `Imports ${imp.path}, which can build the real target.`, `Build targets through ${REAL_TARGET_BUILDERS.join(", ")} so only the Workflow, never a visitor's Durable Object, holds the token.`);
 	}
 }
 
@@ -165,6 +188,15 @@ const bindingsOf = (env) => ({
 	vars: env.vars ?? {},
 	...Object.fromEntries(["kv_namespaces", "r2_buckets", "d1_databases", "queues", "services"].map((k) => [k, Object.fromEntries((env[k] ?? []).map((b) => [b.binding, k]))])),
 });
+for (const [where, vars] of [["vars", wrangler.vars], ["previews.vars", wrangler.previews?.vars]]) {
+	for (const name of Object.keys(vars ?? {}).filter((k) => CREDENTIAL_NAMES.test(k))) {
+		fail("credential-boundary", "wrangler.jsonc", null, `${where} holds ${name} in plain text.`, "Store the token as a secret (wrangler secret put), never as a var; ask the owner before adding it.");
+	}
+}
+const selfName = src.find((m) => m.path === "src/core/cloudflare-api.ts")?.text.match(/export const SELF_SCRIPT_NAME = "([^"]+)";/)?.[1];
+if (selfName !== wrangler.name) {
+	fail("self-rollback", "src/core/cloudflare-api.ts", null, `SELF_SCRIPT_NAME is ${selfName}, but wrangler.jsonc names the Worker ${wrangler.name}.`, "Keep SELF_SCRIPT_NAME equal to the Worker's name, so the real target never rolls back the code running the remediation.");
+}
 const top = bindingsOf(wrangler);
 const preview = bindingsOf(wrangler.previews ?? {});
 for (const kind of Object.keys(top)) {
