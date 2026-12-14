@@ -23,7 +23,7 @@
 				<DialogDescription class="font-body text-body-md text-on-surface-variant">Failures inject only while the sandbox is HEALTHY.</DialogDescription>
 			</div>
 			<DialogClose aria-label="Close" class="shrink-0 inline-flex items-center justify-center rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-				<Icon name="close" class="text-[18px]" />
+				<Icon name="close" size={18} />
 			</DialogClose>
 		</div>
 		<dl class="grid grid-cols-[auto_1fr] gap-x-gutter-md gap-y-gutter-sm items-center">

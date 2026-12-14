@@ -56,7 +56,7 @@
 				{#each grounding.sources as source (source.id)}
 					<li class="px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs">
 						<div class="flex flex-wrap items-center gap-gutter-xs">
-							<Icon name={icons[source.kind]} class="text-[16px] text-tertiary" />
+							<Icon name={icons[source.kind]} class="text-tertiary" size={16} />
 							{@render cite(source.id)}
 							<span class="font-label text-label-sm text-on-surface-variant">{source.kind}</span>
 							<span class="font-title text-title-sm text-on-surface">{source.title}</span>

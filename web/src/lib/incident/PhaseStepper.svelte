@@ -42,7 +42,7 @@
 		<li aria-current={phase.state === "active" ? "step" : undefined} aria-label="{PHASE_LABELS[phase.phase]}: {extra || phase.state}" class="flex flex-col gap-gutter-xs min-w-0">
 			<span class={["h-1 rounded-full transition-colors duration-state-change", waiting ? "bg-secondary" : BAR[phase.state]]}></span>
 			<span class={["flex max-sm:flex-col max-sm:items-start sm:items-center gap-gutter-xs min-w-0", waiting ? "text-on-secondary-container" : TONE[phase.state]]}>
-				<Icon name={waiting ? "front_hand" : ICON[phase.state]} class={["text-[16px] shrink-0", phase.state === "active" && !waiting && "animate-spin"]} />
+				<Icon name={waiting ? "front_hand" : ICON[phase.state]} class={["shrink-0", phase.state === "active" && !waiting && "animate-spin"]} size={16} />
 				<span class="font-mono text-mono-sm truncate"><span class="max-lg:hidden">{i + 1} · </span>{PHASE_LABELS[phase.phase]}</span>
 			</span>
 			{#if extra}<span class="font-label text-label-sm text-on-surface-variant tabular-nums text-pretty">{extra}</span>{/if}

@@ -61,7 +61,7 @@
 			onclick={onpostmortem}
 			class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-surface-container text-on-surface border border-outline-variant hover:border-primary active:translate-y-px focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-state-change ease-out"
 		>
-			<Icon name="description" class="text-[16px]" />
+			<Icon name="description" size={16} />
 			<span class="font-label text-label-lg">Postmortem</span>
 		</button>
 	</div>

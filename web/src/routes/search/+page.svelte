@@ -133,7 +133,7 @@
 		</div>
 		<form onsubmit={submit} role="search" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
 			<div class="relative flex-1">
-				<Icon name="search" class="text-on-surface-variant text-[18px] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+				<Icon name="search" class="text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" size={18} />
 				<input bind:this={input} bind:value={text} oninput={typed} type="search" maxlength={MAX_QUERY_LENGTH} placeholder="timeout acquiring connection" aria-label="Search runbooks, postmortems and logs" class="w-full pl-9 pr-3 py-gutter-sm rounded bg-surface-container-low text-on-surface placeholder:text-outline border border-outline-variant font-mono text-mono-sm md:text-mono-md focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-out" />
 			</div>
 			<button type="submit" class="hidden sm:block px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg hover:bg-primary-container active:translate-y-px focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-out shrink-0">Search</button>

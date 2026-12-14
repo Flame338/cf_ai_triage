@@ -83,7 +83,7 @@
 					onclick={onclose}
 					class="inline-flex items-center justify-center w-9 h-9 rounded bg-surface-container text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface active:translate-y-px focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-state-change ease-out shrink-0"
 				>
-					<Icon name="close" class="text-[18px]" />
+					<Icon name="close" size={18} />
 				</button>
 			</header>
 			<div class="p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-lg flex-1">
