@@ -122,9 +122,9 @@
 							{#each log.rows as c, i (i)}
 								<tr>
 									<td class="py-gutter-xs pr-gutter-md text-on-surface-variant">{c.phase}</td>
-									<td class="py-gutter-xs pr-gutter-md text-on-surface">{c.name}</td>
+									<td class="py-gutter-xs pr-gutter-md text-on-surface wrap-anywhere">{c.name}</td>
 									<td class="py-gutter-xs pr-gutter-md font-medium {c.passed ? 'text-tertiary' : 'text-error'}">{c.passed ? "pass" : "fail"}</td>
-									<td class="py-gutter-xs pr-gutter-md text-on-surface min-w-48">{c.detail}</td>
+									<td class="py-gutter-xs pr-gutter-md text-on-surface min-w-48 wrap-anywhere">{c.detail}</td>
 									<td class="py-gutter-xs text-on-surface-variant tabular-nums">{clock(c.createdAtMs)}</td>
 								</tr>
 							{:else}

@@ -26,6 +26,7 @@
 					</li>
 				{/each}
 			</ol>
+			<a href="https://github.com/Flame338/cf_ai_triage" target="_blank" rel="noopener" class="font-label text-label-lg text-on-surface underline decoration-outline-variant underline-offset-4 hover:decoration-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Source code and prompt history on GitHub</a>
 		</PopoverContent>
 	</Popover>
 </div>

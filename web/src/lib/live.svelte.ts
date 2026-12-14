@@ -7,6 +7,7 @@ const LIVE_STATUSES: ReadonlySet<RunStatus> = new Set(["queued", "running", "wai
 const KEEPALIVE_MS = 30_000;
 const MAX_RETRY_MS = 15_000;
 const MESSAGE_MS = 8_000;
+const POLL_MS = 3_000;
 
 export const isLive = (run: RunView) => LIVE_STATUSES.has(run.status);
 
@@ -54,6 +55,9 @@ class LiveConsole {
 			this.#connect();
 			this.loadAll().catch(() => {});
 		};
+		setInterval(() => {
+			if (this.loaded && this.connection !== "open" && !document.hidden) this.loadAll().catch(() => {});
+		}, POLL_MS);
 		window.addEventListener("online", recover);
 		document.addEventListener("visibilitychange", () => {
 			if (!document.hidden) recover();
@@ -77,8 +81,10 @@ class LiveConsole {
 		try {
 			const run = await api.run(id);
 			const index = this.runs.findIndex((r) => r.id === id);
+			const ended = index !== -1 && isLive(this.runs[index]) && !isLive(run);
 			if (index === -1) this.runs = [run, ...this.runs];
 			else this.runs[index] = run;
+			if (ended) await this.loadAll();
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 404) this.runs = this.runs.filter((r) => r.id !== id);
 		}

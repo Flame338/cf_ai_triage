@@ -2222,3 +2222,39 @@ Session `e9d49f90-9843-462b-ac27-0ebcbf49a9b6` · commit `63fb153`
 ```text
 Then implement it anyways. Then raise a PR after locally testing it locally and seeing that all behaviours hold
 ```
+
+## 2026-12-15 01:20:01 +05:30
+
+Session `81f1a3bd-ec61-4416-b630-f95eb3b8e518` · commit `490ec43`
+
+```text
+I had a friend review the website cold. Here's what they said
+
+"
+
+<pasted_content id="7e68">
+Fix Before Submitting
+
+1. WebSocket stuck on `reconnecting` causes stale UI state (High priority): Throughout a full test session, both the header (`279 indexed · reconnecting`) and `Live logs` (`WebSocket · reconnecting`) never connected. Because state refreshes depend on that socket, after the first remediation completed and verified healthy, the header stayed stuck on `DEGRADED`, KEDB still read `0 active · 0 verified`, the primary CTA stayed `Remediate`, `02 KEDB` showed `No known errors yet`, and `04 CHAT`'s `Grounded context` sidebar showed `DEGRADED` right next to the LLM replying "The health is now reported as HEALTHY." A hard page reload immediately fixed everything. Fix the WebSocket connection and add a REST state-refetch fallback whenever a workflow completes (or lightweight polling while the socket isn't `OPEN`) so a reviewer never hits a stale screen.
+2. Add a GitHub repo link in the app: There is no link to your repository anywhere on the live page. Adding a subtle `GitHub` link in the header or `? How it works` popover makes it effortless for a reviewer sharing the demo internally to jump straight to the code and `PROMPTS.md`.
+3. Minor UI rough edges: There is a brief blank flash before `"Loading your sandbox..."` renders on first load, and the expanded `Decision log` table's `Detail` column overflows slightly, causing a horizontal scrollbar.
+</pasted_content id="7e68">
+
+"
+```
+
+## 2026-12-15 01:24:30 +05:30
+
+Session `81f1a3bd-ec61-4416-b630-f95eb3b8e518` · commit `6683837`
+
+```text
+Yes, push it
+```
+
+## 2026-12-15 01:27:36 +05:30
+
+Session `81f1a3bd-ec61-4416-b630-f95eb3b8e518` · commit `b5b6806`
+
+```text
+Open the PR
+```

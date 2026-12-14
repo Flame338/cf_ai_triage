@@ -10,6 +10,10 @@
 		<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Geist:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
 		<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&icon_names=article,block,bolt,cancel,check,check_circle,chevron_right,close,content_copy,description,expand_less,expand_more,front_hand,help,history_edu,menu_book,more_vert,play_arrow,progress_activity,radio_button_unchecked,remove,restart_alt,search,send,tune,unfold_more&display=block" rel="stylesheet" />
 		<title>Triage</title>
+		<style>
+			html { background: #f5f4ef; }
+			#boot { margin: 0; padding: 2rem; font: 15px/1.5 system-ui, sans-serif; color: #57534e; }
+		</style>
 		<script>
 			// Right after a deploy the new page can arrive before its scripts do, which leaves it blank. Reload once;
 			// the guard stops a loop when a script is really missing.
@@ -37,6 +41,7 @@
 		%sveltekit.head%
 	</head>
 	<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+		<p id="boot">Loading your sandbox…</p>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>
