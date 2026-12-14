@@ -51,14 +51,14 @@ for (const mod of src) {
 		if (/\bas\s+(?!const\b)[A-Za-z_{\[]/.test(stripped)) {
 			fail("no-type-assertions", mod.path, n, "Type assertion (`as`) bypasses boundary parsing.", "Parse and narrow the value in src/core/boundaries.ts instead of casting with `as`.");
 		}
-		const named = line.match(/\b(MY_DURABLE_OBJECT|AI_BUDGET)\.getByName\(\s*([^,)]*)/);
-		if (named && !(named[1] === "MY_DURABLE_OBJECT" ? /^`sandbox:\$\{/.test(named[2]) : named[2] === "AI_BUDGET_NAME")) {
+		const named = line.match(/\b(SANDBOXES|AI_BUDGET)\.getByName\(\s*([^,)]*)/);
+		if (named && !(named[1] === "SANDBOXES" ? /^`sandbox:\$\{/.test(named[2]) : named[2] === "AI_BUDGET_NAME")) {
 			fail(
 				"sandbox-naming",
 				mod.path,
 				n,
-				named[1] === "MY_DURABLE_OBJECT" ? `MY_DURABLE_OBJECT.getByName(${named[2]}) reaches an object outside the visitor's sandbox.` : `AI_BUDGET.getByName(${named[2]}) is not the one global budget.`,
-				named[1] === "MY_DURABLE_OBJECT"
+				named[1] === "SANDBOXES" ? `SANDBOXES.getByName(${named[2]}) reaches an object outside the visitor's sandbox.` : `AI_BUDGET.getByName(${named[2]}) is not the one global budget.`,
+				named[1] === "SANDBOXES"
 					? "Name the object `sandbox:${sid}` with a sid from resolveSession in src/http/session.ts (or a run's params.sandbox), so one visitor never reads another's state."
 					: "Use AI_BUDGET_NAME from src/core/budget.ts; a second budget object would split the global count and lift the daily cap.",
 			);

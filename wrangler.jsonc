@@ -35,7 +35,7 @@
 		"bindings": [
 			{
 				"class_name": "MyDurableObject",
-				"name": "MY_DURABLE_OBJECT"
+				"name": "SANDBOXES"
 			},
 			{
 				"class_name": "AiBudget",
@@ -83,7 +83,7 @@
 			"bindings": [
 				{
 					"class_name": "MyDurableObject",
-					"name": "MY_DURABLE_OBJECT"
+					"name": "SANDBOXES"
 				},
 				{
 					"class_name": "AiBudget",

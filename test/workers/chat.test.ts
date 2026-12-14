@@ -307,7 +307,7 @@ describe("approving a run from chat", () => {
 
 describe("selectLatestRunOutcome", () => {
 	it("returns the newest incident's latest run with its verdict, or pending, and nothing for a new incident", async () => {
-		await runInDurableObject(env.MY_DURABLE_OBJECT.getByName("chat-outcome"), (_instance, state) => {
+		await runInDurableObject(env.SANDBOXES.getByName("chat-outcome"), (_instance, state) => {
 			const sql = state.storage.sql;
 			expect(selectLatestRunOutcome(sql)).toBeNull();
 			sql.exec("INSERT INTO incidents (id, status, summary, opened_at) VALUES ('inc-1', 'open', 'test', 1)");

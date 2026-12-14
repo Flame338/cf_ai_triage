@@ -68,7 +68,7 @@ The live demo has no login. Each visitor instead gets a sandbox of their own, an
 
 **Sessions.** The first `/api/*` request without a valid cookie gets a `__Host-triage_sid` cookie holding `crypto.randomUUID()` and its HMAC-SHA256 under the `SESSION_SECRET` secret, marked `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/`. The sandbox id is read from that cookie only, after `crypto.subtle.verify` checks the signature. An unsigned, forged or malformed value gets a fresh id, and no header or query parameter can name a sandbox, so a visitor cannot fix someone else's session or pick an id to dodge the per-sandbox limits. The code is in `src/http/session.ts`.
 
-**Silos.** Every route, the WebSocket and the chat stream talk to `MY_DURABLE_OBJECT.getByName("sandbox:<sid>")`. A run's Workflow params carry the sandbox it came from, and every step writes back to that sandbox only. Reset Sandbox resets the visitor's own sandbox. A new sandbox seeds itself with the corpus, as Reset Sandbox leaves it.
+**Silos.** Every route, the WebSocket and the chat stream talk to `SANDBOXES.getByName("sandbox:<sid>")`. A run's Workflow params carry the sandbox it came from, and every step writes back to that sandbox only. Reset Sandbox resets the visitor's own sandbox. A new sandbox seeds itself with the corpus, as Reset Sandbox leaves it.
 
 **Run ownership.** The Workflows binding can look up any run id, so `POST /api/remediations` records the new id in the sandbox's `sandbox_runs` table before it answers 202. Reading a run, approving it over HTTP and approving it from chat all check that table first, and answer 404 for a run the sandbox did not start, the same as for an id that never existed.
 

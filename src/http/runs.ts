@@ -4,7 +4,7 @@ import { projectRun, type RunView } from "../core/console";
 import { APPROVAL_EVENT } from "../remediation/workflow";
 
 export function triage(env: Env, sid: SessionId) {
-	return env.MY_DURABLE_OBJECT.getByName(`sandbox:${sid}`);
+	return env.SANDBOXES.getByName(`sandbox:${sid}`);
 }
 
 export type SendResult = { ok: true; answer: ApprovalAnswer } | { ok: false; status: 400 | 404; error: string };

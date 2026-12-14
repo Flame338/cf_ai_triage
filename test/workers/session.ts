@@ -21,7 +21,7 @@ export async function visit(input: RequestInfo | URL, init?: RequestInit, sid = 
 }
 
 export function sandbox(sid = SID) {
-	return env.MY_DURABLE_OBJECT.getByName(`sandbox:${sid}`);
+	return env.SANDBOXES.getByName(`sandbox:${sid}`);
 }
 
 export async function createRun(options: { id: string; params: { scenario?: PostActionScenario } }, sid = SID) {

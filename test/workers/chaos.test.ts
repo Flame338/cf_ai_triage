@@ -204,7 +204,7 @@ describe("console WebSocket", () => {
 	});
 });
 
-async function setHealthy(stub: ReturnType<typeof env.MY_DURABLE_OBJECT.getByName>): Promise<void> {
+async function setHealthy(stub: ReturnType<typeof env.SANDBOXES.getByName>): Promise<void> {
 	await runInDurableObject(stub, (_instance, state) => {
 		state.storage.sql.exec("UPDATE health SET status = 'HEALTHY', failure_type = NULL WHERE id = 1");
 	});

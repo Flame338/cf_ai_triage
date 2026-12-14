@@ -37,7 +37,7 @@ export const APPROVAL_EVENT = "approval";
 /** No answer by then means no action. */
 const APPROVAL_TIMEOUT = "30 minutes";
 
-type SandboxStub = ReturnType<Env["MY_DURABLE_OBJECT"]["getByName"]>;
+type SandboxStub = ReturnType<Env["SANDBOXES"]["getByName"]>;
 
 const RUNBOOK_HITS = 3;
 const POSTMORTEM_HITS = 2;
@@ -60,7 +60,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		const params = decodeRemediationParams(event.payload);
 		if (!params.ok) throw new Error(`invalid remediation params: ${params.error}`);
 		const runId = event.instanceId;
-		const sandbox = this.env.MY_DURABLE_OBJECT.getByName(`sandbox:${params.value.sandbox}`);
+		const sandbox = this.env.SANDBOXES.getByName(`sandbox:${params.value.sandbox}`);
 
 		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => sandbox.collectTelemetry());
 		if (telemetry.health.status === "HEALTHY") {
