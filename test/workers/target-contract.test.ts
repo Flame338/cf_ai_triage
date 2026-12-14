@@ -1,7 +1,5 @@
-import { ALLOWED_LATENESS_MS, CONTROL_WINDOW_MS, OBSERVE_WINDOW_MS } from "../../src/core/cloudflare-api";
 import type { ActionId } from "../../src/core/actions";
 import { remediationTarget } from "../../src/remediation/target";
-import { ENV, FakeCloudflare } from "./fake-cloudflare";
 import { sandbox, visit } from "./session";
 import { describeRemediationTargetContract, type Arranged, type Outcome } from "./target-contract";
 
@@ -16,8 +14,6 @@ async function openIncidentAndApply(runId: string, actionId: ActionId) {
 	return { effect: { runId, actionId, appliedAtMs: applied.appliedAtMs }, since: { appliedAtMs: applied.appliedAtMs, incidentStartedAtMs } };
 }
 
-const outbox = async (key: string) => sandbox().effectOutbox({ op: "read", key });
-
 describeRemediationTargetContract({
 	name: "simulated",
 	async arrange(outcome: Outcome, runId: string): Promise<Arranged> {
@@ -25,26 +21,4 @@ describeRemediationTargetContract({
 		return { target: remediationTarget(sandbox(), { kind: "simulated", scenario: outcome }), effect, since };
 	},
 	async settle() {},
-	outbox,
-});
-
-const fakes = new Map<string, FakeCloudflare>();
-
-describeRemediationTargetContract({
-	name: "cloudflare",
-	async arrange(outcome: Outcome, runId: string): Promise<Arranged> {
-		const { effect, since } = await openIncidentAndApply(runId, "rollback_last_deploy");
-		const fake = new FakeCloudflare(since.appliedAtMs + 1_000);
-		fake.log({ from: since.incidentStartedAtMs - CONTROL_WINDOW_MS, spanMs: CONTROL_WINDOW_MS, count: 1_000, failing: 20 });
-		if (outcome === "heals") fake.log({ from: since.appliedAtMs, spanMs: OBSERVE_WINDOW_MS, count: 400, failing: 8 });
-		if (outcome === "persists") fake.log({ from: since.appliedAtMs, spanMs: OBSERVE_WINDOW_MS, count: 400, failing: 160 });
-		fakes.set(runId, fake);
-		return { target: remediationTarget(sandbox(), { kind: "cloudflare" }, ENV, fake.deps()), effect, since };
-	},
-	async settle({ effect, since }: Arranged) {
-		const fake = fakes.get(effect.runId);
-		if (fake === undefined) throw new Error(`no fake for ${effect.runId}`);
-		fake.now = since.appliedAtMs + OBSERVE_WINDOW_MS + ALLOWED_LATENESS_MS;
-	},
-	outbox,
 });

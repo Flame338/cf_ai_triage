@@ -54,11 +54,8 @@ describe("session ids and run params", () => {
 
 	it("never takes a sandbox from the request body, and requires one in workflow params", () => {
 		expect(decodeRemediationRequest({ scenario: "persists", sandbox: SID })).toEqual({ ok: true, value: { scenario: "persists" } });
-		expect(decodeRemediationParams({ scenario: "persists", sandbox: SID })).toEqual({ ok: true, value: { scenario: "persists", sandbox: SID, operator: false } });
-		expect(decodeRemediationParams({ sandbox: SID })).toEqual({ ok: true, value: { scenario: "heals", sandbox: SID, operator: false } });
-		expect(decodeRemediationRequest({ scenario: "heals", operator: true })).toEqual({ ok: true, value: { scenario: "heals" } });
-		expect(decodeRemediationParams({ sandbox: SID, operator: true })).toMatchObject({ ok: true, value: { operator: true } });
-		for (const operator of ["true", 1, {}, null]) expect(decodeRemediationParams({ sandbox: SID, operator })).toMatchObject({ ok: true, value: { operator: false } });
+		expect(decodeRemediationParams({ scenario: "persists", sandbox: SID })).toEqual({ ok: true, value: { scenario: "persists", sandbox: SID } });
+		expect(decodeRemediationParams({ sandbox: SID })).toEqual({ ok: true, value: { scenario: "heals", sandbox: SID } });
 		expect(decodeRemediationParams({}).ok).toBe(false);
 		expect(decodeRemediationParams({ sandbox: "triage" }).ok).toBe(false);
 		expect(decodeRemediationParams({ sandbox: SID, scenario: "explodes" }).ok).toBe(false);

@@ -7,7 +7,6 @@ import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLo
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
 import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
 import { injectBurst, observePostActionLines, writePostActionLines, type Written } from "./simulator";
-import { runOutbox, type OutboxCommand } from "../store/outbox";
 import { SearchIndex } from "./search-index";
 import { broadcast, chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
 import { hasSandboxRun, insertSandboxRun } from "../store/runs";
@@ -123,11 +122,6 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	observePostAction(appliedAtMs: number) {
 		return observePostActionLines(this.touchSandbox(), appliedAtMs);
-	}
-
-	effectOutbox(command: OutboxCommand) {
-		const sql = this.touchSandbox();
-		return this.ctx.storage.transactionSync(() => runOutbox(sql, command, Date.now()));
 	}
 
 	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */

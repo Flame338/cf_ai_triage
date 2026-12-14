@@ -127,7 +127,7 @@ describe("small decoders", () => {
 
 	it("decodeRemediationParams needs a v4 session id and keeps the scenario rules", () => {
 		const sandbox = "00000000-0000-4000-8000-000000000000";
-		expect(decodeRemediationParams({ sandbox })).toEqual({ ok: true, value: { scenario: "heals", sandbox, operator: false } });
+		expect(decodeRemediationParams({ sandbox })).toEqual({ ok: true, value: { scenario: "heals", sandbox } });
 		expect(decodeRemediationParams({ sandbox, scenario: "explodes" }).ok).toBe(false);
 		for (const bad of [{}, { sandbox: "triage" }, { sandbox: "00000000-0000-1000-8000-000000000000" }, null]) {
 			expect(decodeRemediationParams(bad)).toEqual({ ok: false, error: "sandbox must be a session id" });

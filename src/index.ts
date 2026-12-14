@@ -3,7 +3,7 @@ import type { LanguageModel } from "ai";
 import { estimateNeurons } from "./core/budget";
 import { buildChatPrompt, CHAT_MAX_TOKENS, CHAT_MODEL, citableIds, citedSources, verifyCitations, workersAiChatRunner } from "./core/chat";
 import type { ModelRunner } from "./core/diagnosis";
-import { decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult, type RemediationParams, type SessionId } from "./core/boundaries";
+import { decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult, type SessionId } from "./core/boundaries";
 import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 import { AiBudget } from "./triage/budget";
@@ -97,7 +97,7 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (!limited.admitted) return limited.response;
 		const body = await readOptionalJson(request, decodeRemediationRequest);
 		if (!body.ok) return json({ error: body.error }, 400);
-		const params: RemediationParams = { ...body.value, sandbox: sid, operator: false };
+		const params = { ...body.value, sandbox: sid };
 		let instance: Awaited<ReturnType<Env["REMEDIATION_WORKFLOW"]["create"]>>;
 		try {
 			instance = await env.REMEDIATION_WORKFLOW.create({ params });

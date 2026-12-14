@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isSessionId } from "../../src/core/boundaries";
 import { evidenceOf } from "../../src/core/console";
-import { decodeEffectReceipt, decodeTargetToggle, effectKey, failingAllowance, judge, targetSpecOf } from "../../src/core/effects";
+import { effectKey, failingAllowance, judge, targetSpecOf } from "../../src/core/effects";
 
 describe("effects port", () => {
 	it("keys an effect by run and action, so replays of one step share a key", () => {
@@ -14,27 +14,7 @@ describe("effects port", () => {
 	it("maps workflow params to the simulated target", () => {
 		const sandbox = "00000000-0000-4000-8000-000000000000";
 		if (!isSessionId(sandbox)) throw new Error("expected a session id");
-		expect(targetSpecOf({ scenario: "persists", sandbox, operator: false })).toEqual({ kind: "simulated", scenario: "persists" });
-		expect(targetSpecOf({ scenario: "persists", sandbox, operator: true })).toEqual({ kind: "simulated", scenario: "persists" });
-		expect(targetSpecOf({ scenario: "persists", sandbox, operator: false }, "cloudflare")).toEqual({ kind: "simulated", scenario: "persists" });
-		expect(targetSpecOf({ scenario: "persists", sandbox, operator: true }, "cloudflare")).toEqual({ kind: "cloudflare" });
-	});
-
-	it("keeps the simulator unless the toggle says exactly cloudflare", () => {
-		expect(decodeTargetToggle(undefined)).toBe("simulated");
-		expect(decodeTargetToggle("Cloudflare")).toBe("simulated");
-		expect(decodeTargetToggle("cloudflare ")).toBe("simulated");
-		expect(decodeTargetToggle("cloudflare")).toBe("cloudflare");
-	});
-
-	it("decodes stored receipts and rejects anything else", () => {
-		expect(decodeEffectReceipt({ key: "k", status: "performed", observedLines: 6 })).toEqual({ key: "k", status: "performed", observedLines: 6 });
-		expect(decodeEffectReceipt({ key: "k", status: "skipped", reason: "r", extra: 1 })).toEqual({ key: "k", status: "skipped", reason: "r" });
-		expect(decodeEffectReceipt({ key: "k", status: "performed" })).toBeNull();
-		expect(decodeEffectReceipt({ key: "k", status: "skipped" })).toBeNull();
-		expect(decodeEffectReceipt({ status: "performed", observedLines: 1 })).toBeNull();
-		expect(decodeEffectReceipt({ key: "k", status: "done", observedLines: 1 })).toBeNull();
-		expect(decodeEffectReceipt(null)).toBeNull();
+		expect(targetSpecOf({ scenario: "persists", sandbox })).toEqual({ kind: "simulated", scenario: "persists" });
 	});
 });
 

@@ -2,11 +2,11 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type Workflo
 import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
 import type { Health } from "../core/chaos";
 import { evidenceOf, type ProposalView } from "../core/console";
-import type { EffectReceipt, Observation, RemediationTarget, Since } from "../core/effects";
+import { targetSpecOf, type EffectReceipt, type Observation, type RemediationTarget, type Since } from "../core/effects";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
 import type { DiagnosisNotes } from "../core/learn";
-import { remediationTarget, targetSpecFor, type SandboxStub } from "./target";
+import { remediationTarget, type SandboxStub } from "./target";
 import { buildDiagnosisPrompt, DIAGNOSE_MAX_TOKENS, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type ModelRunner, type Telemetry } from "../core/diagnosis";
 import { AI_BUDGET_EXHAUSTED, AI_BUDGET_NAME, estimateNeurons } from "../core/budget";
 
@@ -48,7 +48,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		if (!params.ok) throw new Error(`invalid remediation params: ${params.error}`);
 		const runId = event.instanceId;
 		const sandbox = this.env.SANDBOXES.getByName(`sandbox:${params.value.sandbox}`);
-		const target = remediationTarget(sandbox, targetSpecFor(params.value, this.env), this.env);
+		const target = remediationTarget(sandbox, targetSpecOf(params.value));
 
 		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => target.collectTelemetry());
 		if (telemetry.health.status === "HEALTHY") {

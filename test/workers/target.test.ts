@@ -44,3 +44,22 @@ describe("simulated RemediationTarget", () => {
 		expect(receipt).toEqual({ key: "target-2/cap_retries", status: "performed", observedLines: 0 });
 	});
 });
+
+describe("verify-healing after a skipped effect", () => {
+	it("is inconclusive and escalates with the target's reason, leaving the KEDB alone", async () => {
+		expect((await visit(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
+		const applied = await triage().applyRemediation("skip-verify", "cap_retries", { kind: "policy" });
+		if (applied.status !== "applied") throw new Error("expected the fix to apply");
+		const reason = "the target did not carry out the fix: nothing to roll back";
+		const verification = await triage().verifyHealing("skip-verify", { appliedAtMs: applied.appliedAtMs, actionId: "cap_retries", templates: [], knownErrorId: null, notes: { summary: "", rootCause: "" }, observation: { status: "unavailable", reason } });
+		expect(verification).toMatchObject({ verdict: "inconclusive", lines: 0, knownErrorId: null, health: { status: "HEALING" } });
+		const checks = (await triage().guardChecks("skip-verify")).filter((c) => c.phase === "verify");
+		expect(checks.map(({ name, passed, detail }) => ({ name, passed, detail }))).toEqual([
+			{ name: "post_action_telemetry", passed: false, detail: reason },
+			{ name: "healing_verified", passed: false, detail: "inconclusive: health stays HEALING" },
+			{ name: "kedb_update", passed: true, detail: "unchanged: nothing to judge the fix by" },
+			{ name: "escalated_to_human", passed: false, detail: `${reason}; a human must check whether it worked` },
+		]);
+	});
+});

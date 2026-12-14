@@ -1,10 +1,9 @@
 import type { ActionId } from "./actions";
-import { isRecord, type RemediationParams } from "./boundaries";
+import type { RemediationParams } from "./boundaries";
 import type { PostActionScenario, Verdict } from "./chaos";
 import type { Telemetry } from "./diagnosis";
 
-export type TargetSpec = { kind: "simulated"; scenario: PostActionScenario } | { kind: "cloudflare" };
-export type TargetKind = TargetSpec["kind"];
+export type TargetSpec = { kind: "simulated"; scenario: PostActionScenario };
 
 export interface Effect {
 	runId: string;
@@ -30,30 +29,18 @@ export type Observation =
 	| { status: "unavailable"; reason: string };
 
 export interface RemediationTarget {
-	readonly kind: TargetKind;
+	readonly kind: TargetSpec["kind"];
 	collectTelemetry(): Promise<Telemetry>;
 	perform(effect: Effect): Promise<EffectReceipt>;
 	observe(since: Since): Promise<Observation>;
 }
 
-/** Visitor runs always get the simulator; only an operator run, started with account credentials, can reach the real target. */
-export function targetSpecOf(params: RemediationParams, toggle: TargetKind = "simulated"): TargetSpec {
-	return toggle === "cloudflare" && params.operator ? { kind: "cloudflare" } : { kind: "simulated", scenario: params.scenario };
-}
-
-export function decodeTargetToggle(value: unknown): TargetKind {
-	return value === "cloudflare" ? "cloudflare" : "simulated";
+export function targetSpecOf(params: RemediationParams): TargetSpec {
+	return { kind: "simulated", scenario: params.scenario };
 }
 
 export function effectKey({ runId, actionId }: Effect): string {
 	return `${runId}/${actionId}`;
-}
-
-export function decodeEffectReceipt(value: unknown): EffectReceipt | null {
-	if (!isRecord(value) || typeof value.key !== "string") return null;
-	if (value.status === "performed" && typeof value.observedLines === "number") return { key: value.key, status: "performed", observedLines: value.observedLines };
-	if (value.status === "skipped" && typeof value.reason === "string") return { key: value.key, status: "skipped", reason: value.reason };
-	return null;
 }
 
 export interface Judgement {
