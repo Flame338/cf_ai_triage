@@ -41,17 +41,20 @@ export interface TargetStats {
 	errors5xx: number;
 }
 
+export type TargetDeploy = { status: "deployed"; version: number; atMs: number } | { status: "superseded" };
+
 export type TargetRollback =
 	| { status: "rolled_back"; fromVersion: number; toVersion: number; atMs: number }
-	| { status: "nothing_to_roll_back"; activeVersion: number };
+	| { status: "nothing_to_roll_back"; activeVersion: number }
+	| { status: "superseded" };
 
 /** The checkout API's RPC surface, as Triage reaches it through the TARGET service binding. */
 export interface TargetApi {
 	/** Serves one request for a sandbox. Triage's own calls come here; the public `fetch` takes only token URLs. */
 	handle(sandbox: string, request: Request): Promise<Response>;
-	deploy(sandbox: string, version: number): Promise<{ version: number; atMs: number }>;
+	deploy(sandbox: string, version: number, fence: number): Promise<TargetDeploy>;
 	/** Keyed, so a retried Workflow step rolls back once. */
-	rollback(sandbox: string, key: string): Promise<TargetRollback>;
+	rollback(sandbox: string, key: string, fence: number): Promise<TargetRollback>;
 	recentErrors(sandbox: string, sinceMs: number): Promise<TargetError[]>;
 	stats(sandbox: string, sinceMs: number): Promise<TargetStats>;
 	recentRequests(sandbox: string, sinceMs: number): Promise<TargetRequest[]>;

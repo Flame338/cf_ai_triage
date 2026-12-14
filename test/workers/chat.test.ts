@@ -106,7 +106,7 @@ describe("POST /api/chat", () => {
 		await runInDurableObject(stub, (_instance, state) => {
 			const sql = state.storage.sql;
 			const { id } = sql.exec<{ id: string }>("SELECT id FROM incidents WHERE resolved_at IS NULL").one();
-			insertRemediation(sql, { runId: "run-earlier", incidentId: id, actionId: "terminate_idle_transactions", appliedAtMs: Date.now(), approvedBy: "policy" });
+			insertRemediation(sql, { runId: "run-earlier", incidentId: id, actionId: "terminate_idle_transactions", appliedAtMs: Date.now(), approvedBy: "policy", fence: 0 });
 		});
 		const stateBlock = async () => {
 			const model = fakeModel(() => "ok");
@@ -311,10 +311,10 @@ describe("selectLatestRunOutcome", () => {
 			const sql = state.storage.sql;
 			expect(selectLatestRunOutcome(sql)).toBeNull();
 			sql.exec("INSERT INTO incidents (id, status, summary, opened_at) VALUES ('inc-1', 'open', 'test', 1)");
-			insertRemediation(sql, { runId: "run-a", incidentId: "inc-1", actionId: "rollback_last_deploy", approvedBy: "policy", appliedAtMs: 10 });
+			insertRemediation(sql, { runId: "run-a", incidentId: "inc-1", actionId: "rollback_last_deploy", approvedBy: "policy", appliedAtMs: 10, fence: 0 });
 			sql.exec("INSERT INTO verifications (run_id, incident_id, verdict, lines, failing, created_at) VALUES ('run-a', 'inc-1', 'verified', 4, 0, 11)");
 			expect(selectLatestRunOutcome(sql)).toEqual({ runId: "run-a", actionId: "rollback_last_deploy", appliedAtMs: 10, verdict: "verified" });
-			insertRemediation(sql, { runId: "run-b", incidentId: "inc-1", actionId: "restart_pods", approvedBy: "ops", appliedAtMs: 20 });
+			insertRemediation(sql, { runId: "run-b", incidentId: "inc-1", actionId: "restart_pods", approvedBy: "ops", appliedAtMs: 20, fence: 0 });
 			expect(selectLatestRunOutcome(sql)).toEqual({ runId: "run-b", actionId: "restart_pods", appliedAtMs: 20, verdict: null });
 			sql.exec("INSERT INTO incidents (id, status, summary, opened_at) VALUES ('inc-2', 'open', 'next', 30)");
 			expect(selectLatestRunOutcome(sql)).toBeNull();

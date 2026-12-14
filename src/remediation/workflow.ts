@@ -87,8 +87,8 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 			return { ...diagnosed, approval: record, applied, verification: null };
 		}
 
-		const { appliedAtMs } = applied;
-		const effect = { runId, actionId: action, appliedAtMs };
+		const { appliedAtMs, fence } = applied;
+		const effect = { runId, actionId: action, appliedAtMs, fence };
 		const receipt = await step
 			.do("emit-post-action", DO_STEP, async (): Promise<EffectReceipt> => target.perform(effect))
 			.catch((error: unknown): EffectReceipt => ({ key: effectKey(effect), status: "skipped", reason: `the target did not answer: ${messageOf(error)}` }));

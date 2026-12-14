@@ -33,8 +33,7 @@ describe("checkout API", () => {
 	it("throws a real TypeError on config v2, answers 500, and records each error with the config version", async () => {
 		const sandbox = "00000000-0000-4000-8000-000000000001";
 		const since = Date.now();
-		const { version } = await object(sandbox).deploy(2);
-		expect(version).toBe(2);
+		expect(await object(sandbox).deploy(2, 1)).toMatchObject({ status: "deployed", version: 2 });
 		expect(await burst(sandbox)).toEqual([500, 500, 500, 500]);
 		const errors = await object(sandbox).recentErrors(since);
 		expect(errors).toHaveLength(4);
@@ -44,11 +43,11 @@ describe("checkout API", () => {
 
 	it("rolls back once per key, and has nothing to roll back below the first deploy", async () => {
 		const sandbox = "00000000-0000-4000-8000-000000000002";
-		await object(sandbox).deploy(2);
-		const first = await object(sandbox).rollback("run-1/rollback_config");
+		await object(sandbox).deploy(2, 1);
+		const first = await object(sandbox).rollback("run-1/rollback_config", 1);
 		expect(first).toMatchObject({ status: "rolled_back", fromVersion: 2, toVersion: 1 });
-		expect(await object(sandbox).rollback("run-1/rollback_config")).toEqual(first);
-		expect(await object(sandbox).rollback("run-2/rollback_config")).toEqual({ status: "nothing_to_roll_back", activeVersion: 1 });
+		expect(await object(sandbox).rollback("run-1/rollback_config", 1)).toEqual(first);
+		expect(await object(sandbox).rollback("run-2/rollback_config", 1)).toEqual({ status: "nothing_to_roll_back", activeVersion: 1 });
 		const since = Date.now();
 		expect(await burst(sandbox)).toEqual([200, 200, 200, 200]);
 		expect(await object(sandbox).stats(since)).toEqual({ requests: 4, errors5xx: 0 });
@@ -56,14 +55,14 @@ describe("checkout API", () => {
 
 	it("rolls back onto a version that is still broken when v2 was pushed twice", async () => {
 		const sandbox = "00000000-0000-4000-8000-000000000003";
-		await object(sandbox).deploy(2);
-		await object(sandbox).deploy(2);
-		expect(await object(sandbox).rollback("k")).toMatchObject({ status: "rolled_back", fromVersion: 2, toVersion: 2 });
+		await object(sandbox).deploy(2, 1);
+		await object(sandbox).deploy(2, 1);
+		expect(await object(sandbox).rollback("k", 1)).toMatchObject({ status: "rolled_back", fromVersion: 2, toVersion: 2 });
 		expect(await burst(sandbox, 1)).toEqual([500]);
 	});
 
 	it("keeps each sandbox's config apart", async () => {
-		await object(A).deploy(2);
+		await object(A).deploy(2, 1);
 		expect(await burst(A, 1)).toEqual([500]);
 		expect(await burst(B, 1)).toEqual([200]);
 	});
@@ -79,7 +78,7 @@ describe("checkout API", () => {
 	it("records each request with what a caller needs to match it: id, route, status, config version, source and stack", async () => {
 		const sandbox = "00000000-0000-4000-8000-000000000006";
 		const since = Date.now();
-		await object(sandbox).deploy(2);
+		await object(sandbox).deploy(2, 1);
 		const response = await api.handle(sandbox, priceRequest(0));
 		expect(await response.json()).toMatchObject({ error: "internal error", message: "TypeError: config.discount.toFixed is not a function" });
 		const [record] = await object(sandbox).recentRequests(since);
@@ -97,7 +96,7 @@ describe("checkout API", () => {
 		expect(ok.status).toBe(200);
 		expect(ok.headers.get("Access-Control-Allow-Origin")).toBe("*");
 		expect(ok.headers.get("Access-Control-Expose-Headers")).toContain(TARGET_HEADERS.requestId);
-		await object(sandbox).deploy(2);
+		await object(sandbox).deploy(2, 1);
 		const broken = await SELF.fetch(`https://target.test/p/${token}/price?sku=sku-tee&qty=1`);
 		expect(broken.status).toBe(500);
 		const [, record] = await object(sandbox).recentRequests(0);
@@ -114,7 +113,7 @@ describe("checkout API", () => {
 
 	it("forgets a sandbox a day after its last call, and starts again on v1", async () => {
 		const sandbox = "00000000-0000-4000-8000-000000000005";
-		await object(sandbox).deploy(2);
+		await object(sandbox).deploy(2, 1);
 		expect(await runDurableObjectAlarm(object(sandbox))).toBe(true);
 		expect(await object(sandbox).activeConfig()).toMatchObject({ version: 1 });
 		expect(await object(sandbox).recentErrors(0)).toEqual([]);

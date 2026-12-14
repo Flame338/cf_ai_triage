@@ -16,7 +16,7 @@ async function openIncidentAndApply(runId: string, actionId: ActionId) {
 	const applied = await sandbox().applyRemediation(runId, actionId, { kind: "human", by: "contract" });
 	if (applied.status !== "applied") throw new Error(`expected ${actionId} to apply: ${applied.reason}`);
 	const incidentStartedAtMs = (await sandbox().collectTelemetry()).health.startedAtMs;
-	return { effect: { runId, actionId, appliedAtMs: applied.appliedAtMs }, since: { appliedAtMs: applied.appliedAtMs, incidentStartedAtMs } };
+	return { effect: { runId, actionId, appliedAtMs: applied.appliedAtMs, fence: applied.fence }, since: { appliedAtMs: applied.appliedAtMs, incidentStartedAtMs } };
 }
 
 describeRemediationTargetContract({
@@ -41,13 +41,15 @@ describeRemediationTargetContract({
 	outcomes: ["heals", "persists"],
 	async arrange(outcome: Outcome, runId: string): Promise<Arranged> {
 		const post = (path: string) => visit(`${BASE}${path}`, { method: "POST" });
-		if ((await post("/api/reset")).status !== 200 || (await post("/api/chaos/bad_config_deploy")).status !== 200) throw new Error("could not break the checkout API");
+		const reset = await post("/api/reset");
+		const broken = await post("/api/chaos/bad_config_deploy");
+		if (reset.status !== 200 || broken.status !== 200) throw new Error("could not break the checkout API");
 		// Pushing the bad config twice means the rollback lands on a version that is still broken.
-		if (outcome === "persists") await env.TARGET.deploy(SID, 2);
+		if (outcome === "persists") await env.TARGET.deploy(SID, 2, (await broken.json<{ burst: number }>()).burst);
 		const applied = await sandbox().applyRemediation(runId, "rollback_config", { kind: "policy" });
 		if (applied.status !== "applied") throw new Error(`expected rollback_config to apply: ${applied.reason}`);
 		const incidentStartedAtMs = (await sandbox().collectTelemetry()).health.startedAtMs;
-		const effect = { runId, actionId: "rollback_config" as const, appliedAtMs: applied.appliedAtMs };
+		const effect = { runId, actionId: "rollback_config" as const, appliedAtMs: applied.appliedAtMs, fence: applied.fence };
 		return { target: remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET), effect, since: { appliedAtMs: applied.appliedAtMs, incidentStartedAtMs } };
 	},
 	async settle() {},

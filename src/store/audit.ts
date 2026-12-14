@@ -59,18 +59,19 @@ export interface RemediationRow {
 	actionId: string;
 	approvedBy: string;
 	appliedAtMs: number;
+	fence: number;
 }
 
 export function selectRemediation(sql: SqlStorage, runId: string): RemediationRow | null {
 	const rows = sql
-		.exec<{ run_id: string; incident_id: string; action_id: string; approved_by: string; applied_at: number }>(
-			"SELECT run_id, incident_id, action_id, approved_by, applied_at FROM remediations WHERE run_id = ?",
+		.exec<{ run_id: string; incident_id: string; action_id: string; approved_by: string; applied_at: number; fence: number }>(
+			"SELECT run_id, incident_id, action_id, approved_by, applied_at, fence FROM remediations WHERE run_id = ?",
 			runId,
 		)
 		.toArray();
 	if (rows.length === 0) return null;
 	const [row] = rows;
-	return { runId: row.run_id, incidentId: row.incident_id, actionId: row.action_id, approvedBy: row.approved_by, appliedAtMs: row.applied_at };
+	return { runId: row.run_id, incidentId: row.incident_id, actionId: row.action_id, approvedBy: row.approved_by, appliedAtMs: row.applied_at, fence: row.fence };
 }
 
 export function countRemediations(sql: SqlStorage, incidentId: string, exceptRunId: string): number {
@@ -79,12 +80,13 @@ export function countRemediations(sql: SqlStorage, incidentId: string, exceptRun
 
 export function insertRemediation(sql: SqlStorage, row: RemediationRow): void {
 	sql.exec(
-		"INSERT INTO remediations (run_id, incident_id, action_id, approved_by, applied_at) VALUES (?, ?, ?, ?, ?)",
+		"INSERT INTO remediations (run_id, incident_id, action_id, approved_by, applied_at, fence) VALUES (?, ?, ?, ?, ?, ?)",
 		row.runId,
 		row.incidentId,
 		row.actionId,
 		row.approvedBy,
 		row.appliedAtMs,
+		row.fence,
 	);
 }
 

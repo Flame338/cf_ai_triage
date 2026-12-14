@@ -2,7 +2,7 @@ import { env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionId } from "../../src/core/actions";
 import { priceRequest, TARGET_HEADERS, type TargetApi, type TargetRequest } from "../../src/core/target-api";
-import { remediationTarget } from "../../src/remediation/target";
+import { remediationTarget, resetEverything } from "../../src/remediation/target";
 import type { RemediationResult } from "../../src/index";
 import { createRun, sandbox, sessionId, SID, visit } from "./session";
 
@@ -38,6 +38,18 @@ async function run(id: string, { diagnosis, approval, sid = SID }: RunOptions): 
 }
 
 /** Sends the checkout API a fresh burst straight through the binding and returns its statuses. */
+function deployingThrough(deploy: TargetApi["deploy"]): TargetApi {
+	return {
+		handle: (sandboxId, request) => env.TARGET.handle(sandboxId, request),
+		deploy,
+		rollback: (sandboxId, key, fence) => env.TARGET.rollback(sandboxId, key, fence),
+		recentErrors: (sandboxId, sinceMs) => env.TARGET.recentErrors(sandboxId, sinceMs),
+		stats: (sandboxId, sinceMs) => env.TARGET.stats(sandboxId, sinceMs),
+		recentRequests: (sandboxId, sinceMs) => env.TARGET.recentRequests(sandboxId, sinceMs),
+		capabilityToken: (sandboxId) => env.TARGET.capabilityToken(sandboxId),
+	};
+}
+
 async function probe(sid = SID): Promise<number[]> {
 	const statuses: number[] = [];
 	for (let i = 0; i < 5; i++) {
@@ -147,8 +159,9 @@ describe("the real app", () => {
 	});
 
 	it("fails a rollback that lands on a version still broken, and leaves the system DEGRADED", async () => {
-		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
-		await env.TARGET.deploy(SID, 2);
+		const broken = await post("/api/chaos/bad_config_deploy");
+		expect(broken.status).toBe(200);
+		await env.TARGET.deploy(SID, 2, (await broken.json<{ burst: number }>()).burst);
 		const out = await run("real-persists", { diagnosis: "rollback_config" });
 		expect(out.verification).toMatchObject({ verdict: "failed", lines: 20, failing: 20, health: { status: "DEGRADED" } });
 	});
@@ -203,23 +216,48 @@ describe("the real app", () => {
 	});
 
 	it("leaves the checkout API healthy when a reset lands while the break is deploying", async () => {
-		const racing: TargetApi = {
-			...env.TARGET,
-			handle: (sandboxId, request) => env.TARGET.handle(sandboxId, request),
-			deploy: async (sandboxId, version) => {
-				const deployed = await env.TARGET.deploy(sandboxId, version);
-				await sandbox().reset();
-				return deployed;
-			},
-			rollback: (sandboxId, key) => env.TARGET.rollback(sandboxId, key),
-			recentErrors: (sandboxId, sinceMs) => env.TARGET.recentErrors(sandboxId, sinceMs),
-			stats: (sandboxId, sinceMs) => env.TARGET.stats(sandboxId, sinceMs),
-			recentRequests: (sandboxId, sinceMs) => env.TARGET.recentRequests(sandboxId, sinceMs),
-			capabilityToken: (sandboxId) => env.TARGET.capabilityToken(sandboxId),
-		};
+		const racing = deployingThrough(async (sandboxId, version, fence) => {
+			const deployed = await env.TARGET.deploy(sandboxId, version, fence);
+			await sandbox().reset(await sandbox().reserveReset());
+			return deployed;
+		});
 		const result = await remediationTarget(sandbox(), SID, { kind: "service" }, racing).break("bad_config_deploy");
 		expect(result).toMatchObject({ ok: false, health: { status: "HEALTHY" } });
 		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+	});
+
+	it("keeps a newer break's config when a break that a reset overtook settles late", async () => {
+		const overtaken = deployingThrough(async (sandboxId, version, fence) => {
+			expect((await post("/api/reset")).status).toBe(200);
+			expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+			return env.TARGET.deploy(sandboxId, version, fence);
+		});
+		expect(await remediationTarget(sandbox(), SID, { kind: "service" }, overtaken).break("bad_config_deploy")).toMatchObject({ ok: false });
+		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+	});
+
+	it("leaves a break that opens inside a reset in place, incident and bad config together", async () => {
+		const midReset = deployingThrough(async (sandboxId, version, fence) => {
+			expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+			return env.TARGET.deploy(sandboxId, version, fence);
+		});
+		await resetEverything(sandbox(), SID, midReset);
+		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+	});
+
+	it("refuses a late rollback from a run whose incident a reset and a newer break replaced", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const applied = await sandbox().applyRemediation("real-late", "rollback_config", { kind: "policy" });
+		if (applied.status !== "applied") throw new Error(applied.reason);
+		expect((await post("/api/reset")).status).toBe(200);
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const target = remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET);
+		const effect = { runId: "real-late", actionId: "rollback_config" as const, appliedAtMs: applied.appliedAtMs, fence: applied.fence };
+		expect(await target.perform(effect)).toMatchObject({ status: "skipped" });
+		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
 	});
 
 	it("puts the checkout API back on the good config when the sandbox is reset", async () => {

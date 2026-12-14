@@ -4,7 +4,7 @@ export const MODULE_LINE_BUDGETS = {
 	"src/core/boundaries.ts": 283,
 	"src/core/seed.ts": 331,
 	"src/remediation/kedb.ts": 268,
-	"src/triage/durable-object.ts": 313,
+	"src/triage/durable-object.ts": 306,
 };
 
 // Step names are persisted per Workflow instance: a renamed step re-runs in every instance already past it.

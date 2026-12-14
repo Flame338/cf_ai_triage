@@ -1,0 +1,37 @@
+---
+title: "A known error's lifecycle in the KEDB"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: absent
+    lg1: active
+    lg2: demoted
+  }
+  class lg0 tan
+  class lg1 teal
+  class lg2 orange
+  s0: Not in the KEDB
+  s1: Active: proposed on a fingerprint match, postmortem written
+  s2: Active: proposed on a fingerprint match
+  s3: Not in the KEDB, postmortem written
+  s4: Demoted: never proposed again, postmortem written
+  s5: Demoted: never proposed again
+  [*] --> s0
+  s0 --> s1: a diagnosed fix is verified
+  s1 --> s2: someone deletes the postmortem
+  s1 --> s3: someone clears the KEDB
+  s1 --> s4: the entry's fix fails verification
+  s2 --> s0: someone clears the KEDB
+  s2 --> s1: the entry's own fix is verified again or a diagnosed fix with the same action and fingerprint is verified
+  s2 --> s5: the entry's fix fails verification
+  s3 --> s0: someone deletes the postmortem
+  s3 --> s1: a diagnosed fix is verified
+  s4 --> s3: someone clears the KEDB
+  s4 --> s5: someone deletes the postmortem
+  s5 --> s0: someone clears the KEDB
+  class s0 tan
+  class s1 teal
+  class s2 teal
+  class s3 tan
+  class s4 orange
+  class s5 orange

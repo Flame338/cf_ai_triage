@@ -2158,3 +2158,67 @@ Session `0b8aee54-26cc-4ccb-a8a4-514f1a9bdffd` · commit `deecb89`
 ```text
 Also, clean up the worktrees after
 ```
+
+## 2026-12-15 00:27:02 +05:30
+
+Session `b2c1fb12-14a9-4839-b809-d700546aa26a` · commit `611c180`
+
+```text
+/pstack:poteto-mode Write TLA+ models for the parts of Triage where actors interleave: first the break/reset/settle saga, then the remediation workflow under at-least-once step replay. Each action is one Durable Object transaction. State safety invariants, such as "broken config means an incident is open" and "an effect is applied once per effectKey", and liveness properties with fairness on the approval timeout. Model-check them with TLC through /statechart. Confirm each one fails on the known leftover race and on a variant with the guard removed. Then turn the break/reset rule into a project skill with /create-formal-verification-skill, and draw statecharts for the KEDB lifecycle and the console's connection store.
+```
+
+## 2026-12-15 00:29:21 +05:30
+
+Session `b2c1fb12-14a9-4839-b809-d700546aa26a` · commit `611c180`
+
+```text
+Kill the race condition & follow the prompt given in the image
+```
+
+## 2026-12-15 00:34:31 +05:30
+
+Session `b2c1fb12-14a9-4839-b809-d700546aa26a` · commit `611c180`
+
+```text
+Commit changes then resume TLA+ work
+```
+
+## 2026-12-15 00:48:42 +05:30
+
+Session `b2c1fb12-14a9-4839-b809-d700546aa26a` · commit `23acf0d`
+
+```text
+Yes, close it
+```
+
+## 2026-12-15 00:53:19 +05:30
+
+Session `b2c1fb12-14a9-4839-b809-d700546aa26a` · commit `23acf0d`
+
+```text
+Yes, commit both
+```
+
+## 2026-12-15 00:54:13 +05:30
+
+Session `b2c1fb12-14a9-4839-b809-d700546aa26a` · commit `63fb153`
+
+```text
+Fence the rollbacks too
+```
+
+## 2026-12-15 00:56:12 +05:30
+
+Session `e9d49f90-9843-462b-ac27-0ebcbf49a9b6` · commit `63fb153`
+
+```text
+I could fence the rollbacks too but why do that practically speaking?
+```
+
+## 2026-12-15 00:57:53 +05:30
+
+Session `e9d49f90-9843-462b-ac27-0ebcbf49a9b6` · commit `63fb153`
+
+```text
+Then implement it anyways. Then raise a PR after locally testing it locally and seeing that all behaviours hold
+```

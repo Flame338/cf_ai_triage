@@ -11,6 +11,7 @@ export interface Effect {
 	runId: string;
 	actionId: ActionId;
 	appliedAtMs: number;
+	fence: number;
 }
 
 export type EffectReceipt = { key: string; status: "performed"; observedLines: number } | { key: string; status: "skipped"; reason: string };

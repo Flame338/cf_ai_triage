@@ -37,6 +37,8 @@ Imports point down this table; `scripts/layers.mjs` says which layer may import 
 ## Deeper docs (load only when needed)
 
 - KEDB fingerprints and the verify loop: `docs/kedb.md`
+- TLA+ models of break/reset/settle and remediation step replay, with the rules they check: `.claude/skills/verify-break-reset/SKILL.md`
+- Statecharts of the KEDB lifecycle and the console's live connection: `docs/statecharts/` (TLA+ models; redraw with `/statechart`)
 - Workers Free plan CPU and memory measurements: `docs/free-plan-fit.md`
 - LuxCore WASM build flags and sizes: `src/luxcore/README.md`
 - Visitor sandboxes, rate limits and the AI budget (threat model): "Visitor sandboxes and abuse limits" in README.md

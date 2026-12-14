@@ -26,7 +26,7 @@ describe("simulated RemediationTarget", () => {
 		const applied = await triage().applyRemediation("target-1", "cap_retries", { kind: "policy" });
 		if (applied.status !== "applied") throw new Error("expected the fix to apply");
 		const target = remediationTarget(triage(), SID, { kind: "simulated", scenario: "persists" }, env.TARGET);
-		const effect = { runId: "target-1", actionId: "cap_retries" as const, appliedAtMs: applied.appliedAtMs };
+		const effect = { runId: "target-1", actionId: "cap_retries" as const, appliedAtMs: applied.appliedAtMs, fence: applied.fence };
 
 		const first = await target.perform(effect);
 		const logs = (await triage().state()).logs;
@@ -41,7 +41,7 @@ describe("simulated RemediationTarget", () => {
 	it("observes nothing when the scenario is silent", async () => {
 		expect((await visit(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
 		const target = remediationTarget(triage(), SID, { kind: "simulated", scenario: "silent" }, env.TARGET);
-		const receipt = await target.perform({ runId: "target-2", actionId: "cap_retries", appliedAtMs: Date.now() });
+		const receipt = await target.perform({ runId: "target-2", actionId: "cap_retries", appliedAtMs: Date.now(), fence: 0 });
 		expect(receipt).toEqual({ key: "target-2/cap_retries", status: "performed", observedLines: 0 });
 	});
 });

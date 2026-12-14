@@ -14,6 +14,18 @@ export function touchedByOpened(opened: Opened): Touched {
 	return opened.ok ? touchedByWrite(opened) : {};
 }
 
+export function touchedByReset(cleared: boolean): Touched {
+	if (!cleared) return {};
+	return {
+		index: "rebuild",
+		announce: [],
+		events: (state) => [
+			{ type: "logs", replace: true, lines: state.logs },
+			{ type: "chat", replace: true, messages: [] },
+		],
+	};
+}
+
 export function openIncident(sql: SqlStorage, failureType: FailureType, startedAtMs: number, linesOf: (burst: number) => Document[]): Opened {
 	const health = readHealth(sql);
 	if (health.status !== "HEALTHY") return { ok: false, health };
@@ -46,9 +58,11 @@ export function recordVerifyRequests(sql: SqlStorage, requests: readonly TargetR
 	return { docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
 }
 
-export function clearIncidents(sql: SqlStorage, nowMs: number): void {
+export function clearIncidents(sql: SqlStorage, fence: number, nowMs: number): boolean {
+	if (readBurstNumber(sql) !== fence) return false;
 	deleteChaosLogs(sql);
 	deleteChatMessages(sql);
 	resolveOpenIncidents(sql, nowMs);
 	writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: nowMs });
+	return true;
 }
