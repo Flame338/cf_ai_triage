@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { live } from "#lib/live.svelte.ts";
+	import { intro, INTRO_TRIGGER_ID } from "./intro.svelte.ts";
 	import { FAILURE_TYPES, type FailureType } from "#lib/types.ts";
 
 	const TITLES: Record<FailureType, string> = {
@@ -18,7 +19,9 @@
 <section aria-label="Inject a failure" class="p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
 	<div class="flex items-center justify-between gap-gutter-sm">
 		<h1 class="font-label text-label-lg text-on-surface"><span class="max-md:hidden">1 · Inject a failure</span><span class="md:hidden">1 · Inject failure</span></h1>
-		<span class="font-mono text-mono-sm text-on-surface-variant">Simulator</span>
+		<button id={INTRO_TRIGGER_ID} type="button" aria-expanded={intro.open} aria-controls="intro" onclick={() => intro.toggle()} class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded">
+			<span class="material-symbols-outlined text-[16px]" aria-hidden="true">help</span>How this works
+		</button>
 	</div>
 	<div class="flex flex-col gap-gutter-sm max-md:hidden">
 		{#each FAILURE_TYPES as failureType (failureType)}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { live } from "#lib/live.svelte.ts";
+	import { isLive, live } from "#lib/live.svelte.ts";
 	import type { RunView } from "#lib/types.ts";
 	import { percent, shortId } from "./util.ts";
 
@@ -21,13 +21,13 @@
 <section aria-label="Incident telemetry" class="grid grid-cols-2 md:grid-cols-4 gap-gutter-md items-stretch">
 	<article class="{card} max-md:hidden">
 		<span class="font-label text-label-sm text-on-surface-variant">Health</span>
-		<div class="flex items-center gap-gutter-xs">
+		<div class="flex flex-wrap items-center gap-gutter-xs">
 			<span class="px-gutter-sm py-gutter-xs rounded-sm font-mono text-mono-sm transition-colors duration-state-change ease-out {tone}">{live.health?.status ?? "…"}</span>
-			{#if live.health?.failureType}<span class="font-mono text-mono-sm text-on-surface-variant truncate">{live.health.failureType}</span>{/if}
+			{#if live.health?.failureType}<span class="font-mono text-mono-sm text-on-surface-variant">{#each live.health.failureType.split("_") as part, i (i)}{i > 0 ? "_" : ""}<wbr />{part}{/each}</span>{/if}
 		</div>
 	</article>
 	<article class={card}>
-		<span class="font-label text-label-sm text-on-surface-variant">Active run</span>
+		<span class="font-label text-label-sm text-on-surface-variant">{run && isLive(run) ? "Active run" : "Last run"}</span>
 		<span class="font-mono text-mono-md text-on-surface tabular-nums truncate" title={run?.id ?? ""}>{run ? shortId(run.id) : "—"}</span>
 	</article>
 	<article class={card}>

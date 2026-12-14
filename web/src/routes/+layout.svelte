@@ -6,7 +6,7 @@
 	import KillSwitch from "#lib/shell/KillSwitch.svelte";
 	import SegmentedNav from "#lib/shell/SegmentedNav.svelte";
 	import SimulationFooter from "#lib/shell/SimulationFooter.svelte";
-	import { FAILURE_TYPES } from "#lib/types.ts";
+	import { SHORTCUT_TYPES } from "#lib/types.ts";
 	import { onMount } from "svelte";
 
 	let { children } = $props();
@@ -25,7 +25,7 @@
 			return;
 		}
 		if (event.metaKey || event.ctrlKey || event.altKey || live.busy) return;
-		const failureType = FAILURE_TYPES[Number(event.key) - 1];
+		const failureType = SHORTCUT_TYPES[Number(event.key) - 1];
 		if (failureType !== undefined && live.health?.status === "HEALTHY") void live.inject(failureType);
 		else if (event.key.toLowerCase() === "r") void live.reset();
 	}
@@ -82,18 +82,23 @@
 		</div>
 	</header>
 
-	{#if live.message}
-		<div
-			role="status"
-			aria-live="polite"
-			class={[
-				"border-b border-outline-variant px-gutter-lg md:px-page-margin py-gutter-xs font-mono text-mono-sm animate-snappy-in",
-				live.message.error ? "bg-error-container text-on-error-container" : "bg-surface-container-low text-on-surface-variant",
-			]}
-		>
-			<div class="max-w-[1440px] mx-auto wrap-anywhere">{live.message.text}</div>
-		</div>
-	{/if}
+	<div role="status" aria-live="polite" aria-label="Notifications" onfocusin={() => live.holdMessage(true)} onfocusout={() => live.holdMessage(false)}>
+		{#if live.message}
+			<div
+				class={[
+					"border-b border-outline-variant px-gutter-lg md:px-page-margin py-gutter-xs font-mono text-mono-sm animate-snappy-in",
+					live.message.error ? "bg-error-container text-on-error-container" : "bg-surface-container-low text-on-surface-variant",
+				]}
+			>
+				<div class="max-w-[1440px] mx-auto flex items-center justify-between gap-gutter-sm">
+					<span class="wrap-anywhere">{live.message.text}</span>
+					<button type="button" aria-label="Dismiss message" onclick={() => live.dismissMessage()} class="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+						<span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+					</button>
+				</div>
+			</div>
+		{/if}
+	</div>
 
 	<main class="flex-1 w-full max-w-[1440px] mx-auto px-gutter-lg md:px-page-margin py-gutter-lg md:py-gutter-xl">
 		{@render children()}

@@ -1,5 +1,5 @@
 <script module lang="ts">
-	export type CardState = "open" | "sending" | "sent" | "failed" | "stale";
+	export type CardState = "open" | "sending" | "failed";
 	export interface Card {
 		entryId: number;
 		runId: string;
@@ -36,8 +36,6 @@
 		{
 			open: "",
 			sending: "Sending…",
-			sent: `${card.approved ? "Approved" : "Rejected"} by ${approver}. The run re-checks live health before it applies anything.`,
-			stale: card.note || `Run ${card.runId} is no longer waiting for approval (${run?.status ?? "unknown"}).`,
 			failed: `${card.note} Send the command again to retry.`,
 		}[card.state],
 	);

@@ -7,7 +7,7 @@ import { decodeChatStreamRequest, decodeModelText, type SessionId } from "../cor
 import { readJson } from "./body";
 import { admitAi } from "./admission";
 import { answerChatCommand, type CommandOutcome } from "./chat-command";
-import { triage } from "./runs";
+import { triage, waitingRuns } from "./runs";
 
 export type ChatUIMessage = UIMessage<never, { grounding: Grounding }>;
 
@@ -29,8 +29,8 @@ export async function streamChat(request: Request, env: Env, sid: SessionId, mod
 	let turn: Turn;
 	if (outcome !== null) turn = { kind: "command", outcome };
 	else {
-		const context = await stub.chatContext(message);
-		const prompt = buildChatPrompt(context, message);
+		const [context, waiting] = await Promise.all([stub.chatContext(message), waitingRuns(env, sid)]);
+		const prompt = buildChatPrompt(context, message, waiting);
 		const admission = await admitAi(env, estimateNeurons(prompt, CHAT_MAX_TOKENS));
 		if (!admission.admitted) return admission.response;
 		turn = { kind: "model", context, prompt };

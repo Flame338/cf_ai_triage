@@ -60,12 +60,12 @@ export class SearchIndex {
 		this.hydrated = { hydrateMs: performance.now() - started, hydratedAt: new Date().toISOString() };
 	}
 
-	snippet(doc: Document, query: string): string {
-		const marked = query === "" ? null : this.index.snippet(doc.id, "body", query, SNIPPET);
-		return marked ?? (doc.body.length > SNIPPET.length ? `${doc.body.slice(0, SNIPPET.length)}…` : doc.body);
+	snippet(doc: Document, query: string, length: number = SNIPPET.length): string {
+		const marked = query === "" ? null : this.index.snippet(doc.id, "body", query, { ...SNIPPET, length });
+		return marked ?? (doc.body.length > length ? `${doc.body.slice(0, length)}…` : doc.body);
 	}
 
-	search(query: string, limit: number, kind: Kind | null): SearchHit[] {
+	search(query: string, limit: number, kind: Kind | null, snippetLength: number = SNIPPET.length): SearchHit[] {
 		// The index cannot filter by kind, so a filtered search ranks every match and lets SQLite keep the top `limit` of that kind.
 		const hits = this.index.search(query, kind === null ? limit : this.index.size());
 		if (hits.length === 0) return [];
@@ -82,7 +82,7 @@ export class SearchIndex {
 			failure_type: row.failureType,
 			title: row.title,
 			score: hits[row.rank - 1].score,
-			snippet: this.index.snippet(row.id, "body", query, SNIPPET) ?? "",
+			snippet: this.index.snippet(row.id, "body", query, { ...SNIPPET, length: snippetLength }) ?? "",
 		}));
 	}
 }
