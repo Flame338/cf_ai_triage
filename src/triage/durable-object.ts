@@ -6,7 +6,8 @@ import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
 import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
-import { injectBurst, writePostActionLines, type Written } from "./simulator";
+import { injectBurst, observePostActionLines, writePostActionLines, type Written } from "./simulator";
+import { runOutbox, type OutboxCommand } from "../store/outbox";
 import { SearchIndex } from "./search-index";
 import { broadcast, chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
 import { hasSandboxRun, insertSandboxRun } from "../store/runs";
@@ -109,8 +110,7 @@ export class MyDurableObject extends DurableObject<Env> {
 		this.touchSandbox();
 		const outcome = injectBurst(this.ctx.storage, failureType, Date.now());
 		if (!outcome.ok) return outcome;
-		const state = this.publish(outcome);
-		return { ok: true, burst: outcome.burst, lines: outcome.docs.length, state };
+		return { ok: true, burst: outcome.burst, lines: outcome.docs.length, state: this.publish(outcome) };
 	}
 
 	/** Writes the lines the simulated system logs after a fix and returns how many; a retry rewrites the same rows. */
@@ -119,6 +119,15 @@ export class MyDurableObject extends DurableObject<Env> {
 		const written = writePostActionLines(this.ctx.storage, runId, appliedAtMs, scenario);
 		if (written.docs.length > 0) this.publish(written);
 		return written.docs.length;
+	}
+
+	observePostAction(appliedAtMs: number) {
+		return observePostActionLines(this.touchSandbox(), appliedAtMs);
+	}
+
+	effectOutbox(command: OutboxCommand) {
+		const sql = this.touchSandbox();
+		return this.ctx.storage.transactionSync(() => runOutbox(sql, command, Date.now()));
 	}
 
 	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
@@ -132,8 +141,7 @@ export class MyDurableObject extends DurableObject<Env> {
 			writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: now });
 		});
 		this.index.rebuild();
-		const state = this.state();
-		this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
+		const state = this.announce([]);
 		this.broadcast({ type: "logs", replace: true, lines: state.logs });
 		this.broadcast({ type: "chat", replace: true, messages: [] });
 		return state;
@@ -166,7 +174,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		return lookup;
 	}
 
-	/** Judges the fix from the lines logged after it, once per run, and updates health, the incident and the KEDB. */
 	verifyHealing(runId: string, request: VerifyRequest): Verification {
 		const sql = this.touchSandbox();
 		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
@@ -229,10 +236,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	applyRemediation(runId: string, action: ActionId, approval: Approval): ApplyResult {
 		const sql = this.touchSandbox();
 		const result = this.ctx.storage.transactionSync(() => applyNow(sql, runId, action, approval, Date.now()));
-		if (result.status === "applied" && !result.replayed) {
-			const state = this.state();
-			this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
-		}
+		if (result.status === "applied" && !result.replayed) this.announce([]);
 		this.broadcast({ type: "run", runId });
 		return result;
 	}
@@ -284,12 +288,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	debugStats(): DebugStats {
-		return {
-			docCount: this.index.size(),
-			byKind: countDocumentsByKind(this.touchSandbox()),
-			heapBytes: this.index.heapBytes(),
-			...this.index.hydration,
-		};
+		return { docCount: this.index.size(), byKind: countDocumentsByKind(this.touchSandbox()), heapBytes: this.index.heapBytes(), ...this.index.hydration };
 	}
 
 	private publish({ docs, trimmed }: Written): ConsoleState {

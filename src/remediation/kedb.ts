@@ -2,10 +2,10 @@ import { isActionId, type ActionId } from "../core/actions";
 import { isFailureType, isKnownErrorStatus, isVerdict } from "../core/boundaries";
 import type { Health, Verdict } from "../core/chaos";
 import { buildPostmortem, postmortemId, type DiagnosisNotes } from "../core/learn";
-import { CHAOS_GLOB, toLogLine, writeDocument } from "../store/documents";
+import { writeDocument } from "../store/documents";
 import { ensureOpenIncident, readHealth, resolveOpenIncidents, writeHealth } from "../store/state";
 import { selectRemediation, writeGuardChecks } from "../store/audit";
-import type { LogLine } from "../core/chaos";
+import { judge, type Observation } from "../core/effects";
 import type { Document, FailureType } from "../core/seed";
 import { matchTemplates, type KnownErrorStatus, type Overlap } from "../core/templates";
 
@@ -45,6 +45,7 @@ export interface VerifyRequest {
 	templates: string[];
 	knownErrorId: string | null;
 	notes: DiagnosisNotes;
+	observation: Observation;
 }
 
 export interface Verification {
@@ -61,9 +62,7 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 	const done = selectVerification(sql, runId);
 	if (done !== null) return { verification: toVerification(done, readHealth(sql), true), postmortem: null };
 
-	const lines = selectChaosLogsAfter(sql, request.appliedAtMs);
-	const failing = lines.filter((line) => !line.title.endsWith(" INFO")).length;
-	const verdict: Verdict = lines.length === 0 ? "inconclusive" : failing > 0 ? "failed" : "verified";
+	const { verdict, lines, failing, telemetryDetail, escalation } = judge(request.observation, request.appliedAtMs);
 
 	const before = readHealth(sql);
 	const incidentId = ensureOpenIncident(sql, before);
@@ -101,7 +100,7 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 		}
 	}
 
-	const row: VerificationRow = { runId, incidentId, verdict, knownErrorId, lines: lines.length, failing, createdAtMs: nowMs };
+	const row: VerificationRow = { runId, incidentId, verdict, knownErrorId, lines, failing, createdAtMs: nowMs };
 	insertVerification(sql, row);
 	writeGuardChecks(
 		sql,
@@ -109,10 +108,10 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 		"verify",
 		incidentId,
 		[
-			{ name: "post_action_telemetry", passed: lines.length > 0, detail: `${lines.length} lines logged after the fix at ${new Date(request.appliedAtMs).toISOString()}, ${failing} WARN or ERROR` },
+			{ name: "post_action_telemetry", passed: lines > 0, detail: telemetryDetail },
 			{ name: "healing_verified", passed: verdict === "verified", detail: `${verdict}: ${transition}` },
 			{ name: "kedb_update", passed: verdict !== "failed", detail: describeKedbUpdate(verdict, request, knownErrorId) },
-			{ name: "escalated_to_human", passed: verdict !== "inconclusive", detail: verdict === "inconclusive" ? "no telemetry after the fix; a human must check whether it worked" : "not needed" },
+			{ name: "escalated_to_human", passed: verdict !== "inconclusive", detail: escalation },
 		],
 		nowMs,
 	);
@@ -265,15 +264,4 @@ function insertVerification(sql: SqlStorage, row: VerificationRow): void {
 		row.failing,
 		row.createdAtMs,
 	);
-}
-
-function selectChaosLogsAfter(sql: SqlStorage, afterMs: number): LogLine[] {
-	return sql
-		.exec<{ id: string; failure_type: string | null; title: string; body: string; created_at: number }>(
-			"SELECT id, failure_type, title, body, created_at FROM documents WHERE id GLOB ? AND created_at > ? ORDER BY created_at, id",
-			CHAOS_GLOB,
-			afterMs,
-		)
-		.toArray()
-		.map(toLogLine);
 }

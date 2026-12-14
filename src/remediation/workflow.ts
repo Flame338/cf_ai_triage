@@ -2,11 +2,11 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type Workflo
 import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
 import type { Health } from "../core/chaos";
 import { evidenceOf, type ProposalView } from "../core/console";
-import { targetSpecOf, type EffectReceipt } from "../core/effects";
+import type { EffectReceipt, Observation, RemediationTarget, Since } from "../core/effects";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
 import type { DiagnosisNotes } from "../core/learn";
-import { remediationTarget, type SandboxStub } from "./target";
+import { remediationTarget, targetSpecFor, type SandboxStub } from "./target";
 import { buildDiagnosisPrompt, DIAGNOSE_MAX_TOKENS, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type ModelRunner, type Telemetry } from "../core/diagnosis";
 import { AI_BUDGET_EXHAUSTED, AI_BUDGET_NAME, estimateNeurons } from "../core/budget";
 
@@ -48,7 +48,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		if (!params.ok) throw new Error(`invalid remediation params: ${params.error}`);
 		const runId = event.instanceId;
 		const sandbox = this.env.SANDBOXES.getByName(`sandbox:${params.value.sandbox}`);
-		const target = remediationTarget(sandbox, targetSpecOf(params.value));
+		const target = remediationTarget(sandbox, targetSpecFor(params.value, this.env), this.env);
 
 		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => target.collectTelemetry());
 		if (telemetry.health.status === "HEALTHY") {
@@ -83,8 +83,11 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		}
 
 		const { appliedAtMs } = applied;
-		await step.do("emit-post-action", DO_STEP, async (): Promise<EffectReceipt> => target.perform({ runId, actionId: action, appliedAtMs }));
-		await step.sleep("stabilize", `${this.stabilizationSeconds()} seconds`);
+		const receipt = await step.do("emit-post-action", DO_STEP, async (): Promise<EffectReceipt> => target.perform({ runId, actionId: action, appliedAtMs }));
+		const observation: Observation =
+			receipt.status === "skipped"
+				? { status: "unavailable", reason: `the target did not carry out the fix: ${receipt.reason}` }
+				: await this.observe(step, target, { appliedAtMs, incidentStartedAtMs: telemetry.health.startedAtMs });
 		const verification = await step.do("verify-healing", DO_STEP, async (): Promise<Verification> =>
 			sandbox.verifyHealing(runId, {
 				appliedAtMs,
@@ -92,9 +95,18 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 				templates: telemetry.templates,
 				knownErrorId: proposal.source === "kedb" ? proposal.match.knownErrorId : null,
 				notes: notesFor(proposal),
+				observation,
 			}),
 		);
 		return { ...diagnosed, approval: record, applied, verification };
+	}
+
+	private async observe(step: WorkflowStep, target: RemediationTarget, since: Since): Promise<Observation> {
+		await step.sleep("stabilize", `${this.stabilizationSeconds()} seconds`);
+		const first = await step.do("observe-healing", DO_STEP, async (): Promise<Observation> => target.observe(since));
+		if (first.status !== "not_yet") return first;
+		await step.sleepUntil("await-lateness", first.readyAtMs);
+		return step.do("observe-late", DO_STEP, async (): Promise<Observation> => target.observe(since));
 	}
 
 	private async diagnose(step: WorkflowStep, sandbox: SandboxStub, telemetry: Telemetry): Promise<Proposal> {

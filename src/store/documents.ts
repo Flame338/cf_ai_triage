@@ -1,6 +1,7 @@
 import { isFailureType, isKind } from "../core/boundaries";
 import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { burstIdPrefix, CHAOS_ID_PREFIX, type LogLine } from "../core/chaos";
+import type { LineCount } from "../core/effects";
 import type { Document, FailureType, Kind } from "../core/seed";
 
 const UPSERT_DOCUMENT = `
@@ -90,7 +91,7 @@ export function selectNewestLearnedPostmortem(sql: SqlStorage, failureType: Fail
 	return { id: row.id, kind: "postmortem", failureType, title: row.title, body: row.body, createdAtMs: row.created_at };
 }
 
-export const CHAOS_GLOB = `${CHAOS_ID_PREFIX}*`;
+const CHAOS_GLOB = `${CHAOS_ID_PREFIX}*`;
 
 export function trimChaosLogs(sql: SqlStorage, keep: number): string[] {
 	return sql
@@ -118,7 +119,7 @@ export function selectRecentChaosLogs(sql: SqlStorage, limit: number): LogLine[]
 		.map(toLogLine);
 }
 
-export function toLogLine(row: { id: string; failure_type: string | null; title: string; body: string; created_at: number }): LogLine {
+function toLogLine(row: { id: string; failure_type: string | null; title: string; body: string; created_at: number }): LogLine {
 	return { id: row.id, failureType: isFailureType(row.failure_type) ? row.failure_type : null, title: row.title, body: row.body, createdAtMs: row.created_at };
 }
 
@@ -130,4 +131,14 @@ export function selectBurstLogs(sql: SqlStorage, burst: number): LogLine[] {
 		)
 		.toArray()
 		.map(toLogLine);
+}
+
+export function countChaosLogsAfter(sql: SqlStorage, afterMs: number): LineCount {
+	return sql
+		.exec<{ lines: number; failing: number }>(
+			"SELECT COUNT(*) AS lines, COALESCE(SUM(substr(title, -5) <> ' INFO'), 0) AS failing FROM documents WHERE id GLOB ? AND created_at > ?",
+			CHAOS_GLOB,
+			afterMs,
+		)
+		.one();
 }

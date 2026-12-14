@@ -1,6 +1,7 @@
 import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type PostActionScenario } from "../core/chaos";
 import type { Document, FailureType } from "../core/seed";
-import { trimChaosLogs, writeDocument } from "../store/documents";
+import type { LineCount } from "../core/effects";
+import { countChaosLogsAfter, trimChaosLogs, writeDocument } from "../store/documents";
 import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, writeHealth } from "../store/state";
 
 export interface Written {
@@ -35,4 +36,8 @@ export function writePostActionLines(storage: DurableObjectStorage, runId: strin
 		for (const doc of docs) writeDocument(sql, doc);
 		return { docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
 	});
+}
+
+export function observePostActionLines(sql: SqlStorage, appliedAtMs: number): LineCount {
+	return countChaosLogsAfter(sql, appliedAtMs);
 }

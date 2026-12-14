@@ -1,6 +1,6 @@
 # Known Error Database and post-action verification
 
-A remediation run follows the MAPE-K loop. It monitors (`collect-telemetry`), analyzes (`kedb-lookup`, or else `luxcore-search` and `llama-diagnose`), plans (`decide-approval`, `await-approval`), executes (`apply-remediation`), and checks the result (`emit-post-action`, `stabilize`, `verify-healing`). The Known Error Database (KEDB) is the knowledge part. It keeps the fixes that verification confirmed, and the 4R case-based reasoning cycle (retrieve, reuse, revise, retain) runs over it.
+A remediation run follows the MAPE-K loop. It monitors (`collect-telemetry`), analyzes (`kedb-lookup`, or else `luxcore-search` and `llama-diagnose`), plans (`decide-approval`, `await-approval`), executes (`apply-remediation`), and checks the result (`emit-post-action`, `stabilize`, `observe-healing`, `verify-healing`). The Known Error Database (KEDB) is the knowledge part. It keeps the fixes that verification confirmed, and the 4R case-based reasoning cycle (retrieve, reuse, revise, retain) runs over it.
 
 ## Fingerprints
 
@@ -37,13 +37,17 @@ A hit on an active entry proposes the entry's action and skips search and diagno
 
 ## Verification
 
-After a fix applies, `emit-post-action` writes 6 lines just after `appliedAtMs`. The `scenario` param sets what they are: `heals` (INFO, the default), `persists` (the failure continues) or `silent` (no lines). The run then sleeps `VERIFY_STABILIZATION_SECONDS`. `verify-healing` reads only chaos lines with `created_at > appliedAtMs` and decides:
+After a fix applies, `emit-post-action` calls `RemediationTarget.perform`, `observe-healing` asks the target what it logged after `appliedAtMs`, and `verify-healing` judges that observation (`judge` in `src/core/effects.ts`).
+
+The simulator writes 6 lines just after `appliedAtMs` and counts the lines with `created_at > appliedAtMs`. The `scenario` param sets what they are: `heals` (INFO, the default), `persists` (the failure continues) or `silent` (no lines). It has no background noise, so it reports no control period and any WARN or ERROR line fails the fix:
 
 | Verdict | When | Health | Incident | KEDB |
 |---|---|---|---|---|
 | verified | lines, none WARN or ERROR | HEALING to HEALTHY | resolved | retain: the fast-path entry, the active entry with the same action that matches, or a new `ke-<runId>`. Templates are merged and `verified_count` goes up by one. A generated postmortem `pm-learned-<runId>` is written and indexed, so later searches find it. |
 | failed | any WARN or ERROR line | HEALING to DEGRADED | open | not retained. A fast-path entry gets `failed_count + 1` and becomes `demoted`, so later runs take the slow path. |
-| inconclusive | no lines | unchanged | open | unchanged. `escalated_to_human` is written as a failed check. |
+| inconclusive | no lines, logs still arriving, or nothing to observe | unchanged | open | unchanged. `escalated_to_human` is written as a failed check. |
+
+A real system always logs some WARN lines, so the Cloudflare adapter judges against a control period before the incident instead of against zero (`failingAllowance`).
 
 The `verifications` row, keyed by run id, is written in the same transaction as these changes. A retried step finds the row and returns the stored verdict, so `verified_count` and `failed_count` count each run once.
 
