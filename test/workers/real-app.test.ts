@@ -101,6 +101,8 @@ describe("the real app", () => {
 		expect(logs.filter((l) => l.title === "checkout-api ERROR")).toHaveLength(20);
 		const recovered = logs.slice(-20);
 		expect(recovered.every((l) => l.title === "checkout-api INFO" && / INFO GET \/price 200 \(config v1\)$/.test(l.body))).toBe(true);
+		const times = recovered.map((l) => l.createdAtMs);
+		expect(times).toEqual([...times].sort((x, y) => x - y));
 	});
 
 	it("leaves the errors in place when the human rejects the rollback", async () => {
