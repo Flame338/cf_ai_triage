@@ -1,4 +1,3 @@
-// Quiet on pass; prints only the failing step's output on error.
 import { spawnSync } from "node:child_process";
 
 const steps = [

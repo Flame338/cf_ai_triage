@@ -14,17 +14,14 @@
 
 	const run = $derived(live.runs.find((r) => r.id === selectedId) ?? null);
 
-	// Follow the run that needs attention: one waiting for a human, else the newest live one.
 	$effect(() => {
 		const target = live.waitingRun?.id ?? live.liveRun?.id;
 		if (target) selectedId = target;
 	});
-	// Otherwise settle on the newest run once they load, and again if the selected one disappears.
 	$effect(() => {
 		if (selectedId === null || !live.runs.some((r) => r.id === selectedId)) selectedId = live.runs[0]?.id ?? null;
 	});
 
-	// A live run's status changes without an event (it completes after its last write), so poll it and tick the stabilize countdown.
 	onMount(() => {
 		let tickCount = 0;
 		const timer = setInterval(() => {

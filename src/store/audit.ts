@@ -29,12 +29,10 @@ export function selectGuardChecks(sql: SqlStorage, runId: string): GuardCheck[] 
 		.map((row) => ({ phase: row.phase, name: row.check_name, passed: row.passed === 1, detail: row.detail ?? "", createdAtMs: row.created_at }));
 }
 
-/** Stores why a run proposed its action. One row per run, so a retried decide step overwrites it. */
 export function writeRunProposal(sql: SqlStorage, runId: string, proposal: ProposalView, nowMs: number): void {
 	sql.exec("INSERT OR REPLACE INTO run_proposals (run_id, proposal, created_at) VALUES (?, ?, ?)", runId, JSON.stringify(proposal), nowMs);
 }
 
-/** Null when the run has not reached the decide step, or when the stored row no longer decodes. */
 export function selectRunProposal(sql: SqlStorage, runId: string): ProposalView | null {
 	const rows = sql.exec<{ proposal: string }>("SELECT proposal FROM run_proposals WHERE run_id = ?", runId).toArray();
 	if (rows.length === 0) return null;
@@ -48,7 +46,6 @@ export function selectRunProposal(sql: SqlStorage, runId: string): ProposalView 
 	return null;
 }
 
-/** Runs that wrote any audit row, newest activity first. */
 export function selectRecentRunIds(sql: SqlStorage, limit: number): string[] {
 	return sql
 		.exec<{ run_id: string }>("SELECT run_id FROM guard_checks WHERE run_id IS NOT NULL GROUP BY run_id ORDER BY MAX(id) DESC LIMIT ?", limit)
@@ -76,7 +73,6 @@ export function selectRemediation(sql: SqlStorage, runId: string): RemediationRo
 	return { runId: row.run_id, incidentId: row.incident_id, actionId: row.action_id, approvedBy: row.approved_by, appliedAtMs: row.applied_at };
 }
 
-/** Remediations applied to an incident by runs other than `exceptRunId`, so a run's own retry does not count against it. */
 export function countRemediations(sql: SqlStorage, incidentId: string, exceptRunId: string): number {
 	return sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM remediations WHERE incident_id = ? AND run_id != ?", incidentId, exceptRunId).one().n;
 }
@@ -92,10 +88,6 @@ export function insertRemediation(sql: SqlStorage, row: RemediationRow): void {
 	);
 }
 
-/**
- * The newest remediation applied to the newest incident, open or resolved, with its verdict once verify-healing
- * has judged it. A new incident has none until its own run applies, rather than showing the previous incident's.
- */
 export function selectLatestRunOutcome(sql: SqlStorage): RunOutcome | null {
 	const rows = sql
 		.exec<{ run_id: string; action_id: string; applied_at: number; verdict: string | null }>(

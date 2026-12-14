@@ -2,7 +2,6 @@
 	import Highlight from "./Highlight.svelte";
 	import { groundingOf, messageText, splitCitations, STATE_ID, type ChatMessage } from "./grounding.ts";
 
-	/** `onopen` shows a cited document in place, in the same drawer KEDB uses. */
 	let { message, streaming = false, onopen }: { message: ChatMessage; streaming?: boolean; onopen: (id: string) => void } = $props();
 
 	const grounding = $derived(groundingOf(message));

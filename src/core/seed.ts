@@ -16,7 +16,6 @@ export interface Document {
 const MASK64 = 0xffffffffffffffffn;
 const MULT = 6364136223846793005n;
 
-/** PCG32 (XSH RR), as in O'Neill's reference pcg32_srandom_r / pcg32_random_r. */
 export class Pcg32 {
 	private state = 0n;
 	private inc: bigint;

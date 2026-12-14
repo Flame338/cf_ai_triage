@@ -37,6 +37,5 @@ export function closeSocket(ws: WebSocket, code?: number, reason?: string): void
 		if (code !== undefined && (code === 1000 || (code >= 3000 && code <= 4999))) ws.close(code, reason);
 		else ws.close();
 	} catch {
-		// Already closed.
 	}
 }

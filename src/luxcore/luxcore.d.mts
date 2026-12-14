@@ -1,4 +1,3 @@
-// Types for the Emscripten glue that scripts/build-luxcore.sh generates next to this file.
 // Pointers and size_t are both 32-bit numbers in wasm32.
 
 type Ptr = number;

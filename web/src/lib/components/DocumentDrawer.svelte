@@ -3,7 +3,6 @@
 	import PostmortemDrawer from "#lib/components/PostmortemDrawer.svelte";
 	import type { Document } from "#lib/types.ts";
 
-	/** One document by id with its full body: chat evidence, and Search's `?doc=` links. */
 	let { id, onclose }: { id: string | null; onclose: () => void } = $props();
 
 	type Loaded = { state: "loading" } | { state: "found"; doc: Document } | { state: "missing" } | { state: "error"; message: string };

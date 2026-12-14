@@ -10,7 +10,6 @@ function post(path: string, body?: unknown): Promise<Response> {
 	return SELF.fetch(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
-/** Runs one instance to completion with llama-diagnose failing every attempt, so no Workers AI call is made. */
 async function runWithoutModel(id: string): Promise<{ output: RemediationResult; telemetry: Telemetry }> {
 	await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, id);
 	await instance.modify(async (m) => {
@@ -62,7 +61,6 @@ describe("RemediationWorkflow steps 1 to 3", () => {
 		expect(typeof id).toBe("string");
 		expect((await post("/api/remediations", { scenario: "explodes" })).status).toBe(400);
 		expect((await SELF.fetch(`${BASE}/api/remediations`, { method: "POST", body: "{" })).status).toBe(400);
-		// An empty POST reaches a deployed Worker with a non-null, zero-length body.
 		const empty = await SELF.fetch(`${BASE}/api/remediations`, { method: "POST", body: "" });
 		expect(empty.status).toBe(202);
 		expect(((await empty.json()) as { params: unknown }).params).toEqual({ scenario: "heals" });

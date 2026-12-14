@@ -26,7 +26,6 @@ function proposal(actionId: ActionId): DiagnoseOutcome {
 }
 
 interface RunOptions {
-	/** What llama-diagnose answers if the run reaches it; "down" fails it, so a slow-path run proposes nothing. */
 	diagnosis: ActionId | "down";
 	scenario?: PostActionScenario;
 	approval?: { approved: boolean; by: string } | "timeout";
@@ -34,7 +33,6 @@ interface RunOptions {
 
 type Diagnosed = Extract<RemediationResult, { status: "diagnosed" }>;
 
-/** Runs one instance to completion against the current incident, with no Workers AI call and no real sleep. */
 async function run(id: string, options: RunOptions): Promise<Diagnosed> {
 	await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, id);
 	await instance.modify(async (m) => {
@@ -56,7 +54,6 @@ async function chaos(failureType: FailureType): Promise<void> {
 	expect((await post(`/api/chaos/${failureType}`)).status).toBe(200);
 }
 
-/** Learns a fix the slow way: one incident, diagnosed, applied, verified. */
 async function learn(id: string, failureType: FailureType, actionId: ActionId): Promise<string> {
 	await chaos(failureType);
 	const out = await run(id, { diagnosis: actionId });
@@ -104,7 +101,6 @@ describe("KEDB fast path and post-action verification", () => {
 		const hits = await triage().search("generated remediation run reviewed", 5, "postmortem");
 		expect(hits.map((h) => h.id)).toContain("pm-learned-learn-1");
 
-		// A generated postmortem can be deleted over HTTP; the seed corpus cannot.
 		const del = (id: string) => SELF.fetch(`${BASE}/api/postmortems/${id}`, { method: "DELETE" });
 		expect((await del("pm-001")).status).toBe(400);
 		expect((await del("pm-learned-learn-1")).status).toBe(200);
@@ -120,7 +116,6 @@ describe("KEDB fast path and post-action verification", () => {
 	it("takes the fast path on the next burst of the same failure, skipping search and diagnosis", async () => {
 		const id = await learn("fast-learn", "upstream_502_cascade", "cap_retries");
 		await chaos("upstream_502_cascade");
-		// The model is down, so a slow-path run could only ask a human; this one applies the known fix.
 		const out = await run("fast-1", { diagnosis: "down" });
 
 		expect(out.proposal).toMatchObject({ source: "kedb", match: { hit: true, knownErrorId: id, actionId: "cap_retries" } });
@@ -189,7 +184,6 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(await knownError(id)).toMatchObject({ status: "demoted", verifiedCount: 1, failedCount: 1 });
 		expect(await triage().guardChecks("fail-fast")).toContainEqual(expect.objectContaining({ phase: "verify", name: "kedb_update", passed: false, detail: `demoted ${id}: its fix did not heal the system` }));
 
-		// The demoted entry is off the fast path: the next run on the same incident falls back to diagnosis.
 		const next = await run("fail-next", { diagnosis: "down" });
 		expect(next.proposal).toMatchObject({ source: "llama" });
 		expect(next.proposal.source === "llama" && next.proposal.outcome.status).toBe("needs_human");

@@ -1,4 +1,3 @@
-// Validates git commit messages against CLAUDE.md milestone trailer rules.
 import { readFileSync } from "node:fs";
 
 const file = process.argv[2];
@@ -17,7 +16,6 @@ while (lines.length > 0 && lines[lines.length - 1].trim() === "") {
 }
 
 const subject = lines[0]?.trim() ?? "";
-// Chores (`chore:` / `chore(scope):`) carry no milestone or co-author trailers.
 if (!subject || /^(Merge |Revert |fixup!|squash!|chore(\([^)]*\))?!?: )/.test(subject)) {
 	process.exit(0);
 }

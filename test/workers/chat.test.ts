@@ -13,7 +13,6 @@ interface ChatResponse extends VerifiedReply {
 	messages: ChatEntry[];
 }
 
-/** A stand-in for Workers AI that records each prompt and answers from it. */
 function fakeModel(answer: (prompt: ChatMessage[]) => unknown): ModelRunner & { prompts: ChatMessage[][] } {
 	const prompts: ChatMessage[][] = [];
 	const run = async (messages: ChatMessage[]) => {
@@ -23,7 +22,6 @@ function fakeModel(answer: (prompt: ChatMessage[]) => unknown): ModelRunner & { 
 	return Object.assign(run, { prompts });
 }
 
-/** The ids the prompt listed inside <documents>, in order. */
 function shownIds(prompt: ChatMessage[]): string[] {
 	const block = prompt[prompt.length - 1].content.match(/<documents>([\s\S]*)<\/documents>/)?.[1] ?? "";
 	return [...block.matchAll(/^\[([^\]]+)\]/gm)].map((m) => m[1]);
@@ -243,14 +241,12 @@ describe("approving a run from chat", () => {
 			return ((await res.json()) as ChatResponse).reply;
 		};
 
-		// Said in other words, the model answers and nothing is held.
 		await say("yes approve it");
 		expect(model.prompts).toHaveLength(1);
 		expect(await say("confirm")).toContain("Nothing is waiting");
 		expect(await say("approve")).toContain("Nothing was held or sent");
 		expect(await say("approve no-such-run")).toContain("Nothing was held or sent");
 
-		// A held command is dropped by any message that is not exactly "confirm".
 		expect(await say("approve CHAT-RUN")).toContain("chat-run-1");
 		await say("what does a rollback do?");
 		expect(await say("confirm")).toContain("Nothing is waiting");
@@ -259,14 +255,12 @@ describe("approving a run from chat", () => {
 		expect(echo).toContain("chat-run-1");
 		expect(echo).toContain("rollback_last_deploy");
 		expect(echo).toContain("scope:");
-		// Only the two messages that were not commands reached the model.
 		expect(model.prompts).toHaveLength(2);
 		expect(await env.MY_DURABLE_OBJECT.getByName("triage").guardChecks("chat-run-1")).not.toContainEqual(expect.objectContaining({ phase: "approval" }));
 
 		expect(await say("confirm")).toContain("Sent the approval for run chat-run-1");
 		await instance.waitForStatus("complete");
 		expect(await instance.getOutput()).toMatchObject({ approval: { status: "approved", by: "chat" }, applied: { status: "applied", actionId: "rollback_last_deploy", approvedBy: "chat" } });
-		// The apply step re-checked live health, as it does for an approval over HTTP.
 		expect(await env.MY_DURABLE_OBJECT.getByName("triage").guardChecks("chat-run-1")).toContainEqual(expect.objectContaining({ phase: "apply", name: "permission", passed: true }));
 		expect(await say("confirm")).toContain("Nothing is waiting");
 	});

@@ -49,7 +49,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		});
 	}
 
-	/** Upgrades /api/ws to a hibernatable WebSocket and sends a snapshot straight away. */
 	async fetch(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 			return Response.json({ error: "expected a WebSocket upgrade" }, { status: 426, headers: { Upgrade: "websocket" } });
@@ -58,7 +57,6 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	async webSocketMessage(): Promise<void> {
-		// The console only listens; "ping" is answered by the auto-response without reaching here.
 	}
 
 	async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -81,7 +79,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		}
 	}
 
-	/** Writes one burst of failure logs and marks the system DEGRADED, unless it is already unhealthy. */
 	chaos(failureType: FailureType): ChaosResult {
 		const outcome = injectBurst(this.ctx.storage, failureType, Date.now());
 		if (!outcome.ok) return outcome;
@@ -89,14 +86,12 @@ export class MyDurableObject extends DurableObject<Env> {
 		return { ok: true, burst: outcome.burst, lines: outcome.docs.length, state };
 	}
 
-	/** Writes the lines the simulated system logs after a fix and returns how many; a retry rewrites the same rows. */
 	emitPostAction(runId: string, appliedAtMs: number, scenario: PostActionScenario): number {
 		const written = writePostActionLines(this.ctx.storage, runId, appliedAtMs, scenario);
 		if (written.docs.length > 0) this.publish(written);
 		return written.docs.length;
 	}
 
-	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
 	reset(): ConsoleState {
 		const sql = this.ctx.storage.sql;
 		this.ctx.storage.transactionSync(() => {
@@ -127,13 +122,11 @@ export class MyDurableObject extends DurableObject<Env> {
 		};
 	}
 
-	/** Health plus a summary of every log line of the open incident, for the remediation workflow. */
 	collectTelemetry(): Telemetry {
 		const sql = this.ctx.storage.sql;
 		return summarizeTelemetry(readHealth(sql), selectBurstLogs(sql, readBurstNumber(sql)));
 	}
 
-	/** Looks the incident's templates up in the KEDB and records the result under the run's "kedb" phase. */
 	lookupKnownError(runId: string, templates: string[]): KedbLookup {
 		const sql = this.ctx.storage.sql;
 		const lookup = this.ctx.storage.transactionSync(() => lookupNow(sql, runId, templates, Date.now()));
@@ -141,7 +134,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		return lookup;
 	}
 
-	/** Judges the fix from the lines logged after it, once per run, and updates health, the incident and the KEDB. */
 	verifyHealing(runId: string, request: VerifyRequest): Verification {
 		const sql = this.ctx.storage.sql;
 		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
@@ -156,15 +148,10 @@ export class MyDurableObject extends DurableObject<Env> {
 		return selectKnownErrors(this.ctx.storage.sql, false);
 	}
 
-	/** A runbook, postmortem or log line with its full body, for the console's document view. */
 	document(id: string): Document | null {
 		return selectDocument(this.ctx.storage.sql, id);
 	}
 
-	/**
-	 * Deletes one generated postmortem from SQLite and the index. Only pm-learned-* documents can go;
-	 * the seed corpus stays. Reset Demo keeps generated postmortems, so this is the way to remove one.
-	 */
 	forgetPostmortem(id: string): "deleted" | "not_found" | "not_generated" {
 		if (!id.startsWith(LEARNED_POSTMORTEM_PREFIX)) return "not_generated";
 		if (!deleteDocument(this.ctx.storage.sql, id)) return "not_found";
@@ -173,7 +160,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		return "deleted";
 	}
 
-	/** Empties the KEDB. Reset Demo keeps it, so a second press of the same failure takes the fast path. */
 	forgetKnownErrors(): number {
 		const sql = this.ctx.storage.sql;
 		const deleted = this.ctx.storage.transactionSync(() => deleteKnownErrors(sql));
@@ -181,10 +167,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		return deleted;
 	}
 
-	/**
-	 * Runs the approval policy against live state and records every check under the run's "decide" phase.
-	 * The proposal is stored in the same transaction, so a run waiting for approval can show why it proposed its action.
-	 */
 	decideApproval(runId: string, proposal: ProposalView): RecordedDecision {
 		const sql = this.ctx.storage.sql;
 		const action = proposedActionOf(proposal);
@@ -204,7 +186,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		this.hub.send({ type: "run", runId });
 	}
 
-	/** Re-checks the policy against live health and applies the action at most once per run. */
 	applyRemediation(runId: string, action: ActionId, approval: Approval): ApplyResult {
 		const sql = this.ctx.storage.sql;
 		const result = this.ctx.storage.transactionSync(() => applyNow(sql, runId, action, approval, Date.now()));
@@ -225,22 +206,16 @@ export class MyDurableObject extends DurableObject<Env> {
 		return readKillSwitch(this.ctx.storage.sql);
 	}
 
-	/** While on, every action needs a human, whatever its risk attributes. */
 	setKillSwitch(on: boolean): boolean {
 		writeKillSwitch(this.ctx.storage.sql, on);
 		this.hub.send({ type: "killSwitch", enabled: on });
 		return on;
 	}
 
-	/**
-	 * Everything one chat answer is grounded on. The router calls the model between this and recordChat,
-	 * so no storage work waits on inference.
-	 */
 	chatContext(message: string): ChatContext {
 		return buildChatContext(this.ctx.storage.sql, this.index, message);
 	}
 
-	/** Stores a question and its answer as one pair, keeps the newest rows, and pushes the pair to every console. */
 	recordChat(message: string, reply: AssistantTurn): ChatEntry[] {
 		const sql = this.ctx.storage.sql;
 		const messages = this.ctx.storage.transactionSync(() => insertChatTurn(sql, message, reply, Date.now(), CHAT_HISTORY_ROWS));
@@ -248,12 +223,10 @@ export class MyDurableObject extends DurableObject<Env> {
 		return messages;
 	}
 
-	/** Holds a chat approve or reject until the next message. */
 	holdChatCommand(pending: PendingCommand): void {
 		writePendingCommand(this.ctx.storage.sql, pending, Date.now());
 	}
 
-	/** Every chat message takes the held command, so only the message right after it can send it. */
 	takeChatCommand(): PendingCommand | null {
 		const sql = this.ctx.storage.sql;
 		return this.ctx.storage.transactionSync(() => takePendingCommand(sql));
@@ -272,13 +245,11 @@ export class MyDurableObject extends DurableObject<Env> {
 		};
 	}
 
-	/** Indexes new and trimmed rows, then pushes health and the new lines to every console. */
 	private publish({ docs, trimmed }: Written): ConsoleState {
 		this.index.apply(docs, trimmed);
 		return this.announce(docs);
 	}
 
-	/** Pushes health, and any new log lines, to every console. */
 	private announce(lines: Document[]): ConsoleState {
 		const state = this.state();
 		this.hub.health(state);

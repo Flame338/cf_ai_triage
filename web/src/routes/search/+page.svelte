@@ -39,13 +39,11 @@
 		return () => clearTimeout(timer);
 	});
 
-	// The URL is the source of truth: an external navigation (KEDB drawer link, chat source) updates the box.
 	$effect(() => {
 		const q = urlQuery;
 		if (untrack(() => text.trim()) !== q) text = q;
 	});
 
-	// Search whenever the URL query or kind changes, and again when the index changes underneath it.
 	$effect(() => {
 		live.docCount;
 		void run(urlQuery, urlKind);

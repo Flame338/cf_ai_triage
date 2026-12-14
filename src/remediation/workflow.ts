@@ -2,17 +2,15 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type Workflo
 import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
 import type { Health } from "../core/chaos";
 import { evidenceOf, type ProposalView } from "../core/console";
-import { effectKey, targetSpecOf, type EffectReceipt } from "../core/effects";
+import { targetSpecOf, type EffectReceipt } from "../core/effects";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
 import type { DiagnosisNotes } from "../core/learn";
 import { remediationTarget } from "./target";
 import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "../core/diagnosis";
 
-/** Workflow input, decoded again in run() since a direct create can pass anything; it picks the target the run acts on. */
 export type RemediationInput = Partial<RemediationParams>;
 
-/** Where the proposed action came from: a known error on the fast path, or search and diagnosis on the slow path. */
 export type Proposal =
 	| { source: "kedb"; match: Extract<KedbLookup, { hit: true }> }
 	| { source: "llama"; query: string; evidence: string[]; outcome: DiagnoseOutcome };
@@ -22,20 +20,15 @@ export type RemediationResult =
 	| {
 			status: "diagnosed";
 			health: Health;
-			/** The incident's fingerprint, looked up in the KEDB. */
 			templates: string[];
 			proposal: Proposal;
 			decision: RecordedDecision;
 			approval: ApprovalRecord;
-			/** Null when nothing was attempted: denied, rejected or timed out. */
 			applied: ApplyResult | null;
-			/** Null unless the action was applied. */
 			verification: Verification | null;
 	  };
 
-/** The event a human sends to answer a require_approval decision; see POST /api/remediations/:id/approval. */
 export const APPROVAL_EVENT = "approval";
-/** No answer by then means no action. */
 const APPROVAL_TIMEOUT = "30 minutes";
 
 const RUNBOOK_HITS = 3;
@@ -45,12 +38,6 @@ const DO_STEP: WorkflowStepConfig = { retries: { limit: 3, delay: "1 second", ba
 const AI_STEP: WorkflowStepConfig = { retries: { limit: 2, delay: "5 seconds", backoff: "exponential" }, timeout: "2 minutes" };
 
 /**
- * A remediation as a MAPE-K loop over the Known Error Database (KEDB):
- * collect telemetry, look the incident's log templates up in the KEDB, and on a match take the
- * known fix (fast path); otherwise search runbooks and postmortems and ask the model (slow path).
- * Both paths then pass the same gates: decide, approve, apply. After a fix, the run waits for the
- * system to settle and verifies it from the lines logged since; only a verified fix is kept in the KEDB.
- *
  * Each step.do result is stored, so after a crash the instance replays finished steps from storage
  * and resumes at the first unfinished one. Results are kept small and plain JSON for that reason.
  */
@@ -94,7 +81,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		}
 
 		const { appliedAtMs } = applied;
-		await step.do("emit-post-action", DO_STEP, async (): Promise<EffectReceipt> => target.perform({ key: effectKey(runId, action), runId, actionId: action, appliedAtMs }));
+		await step.do("emit-post-action", DO_STEP, async (): Promise<EffectReceipt> => target.perform({ runId, actionId: action, appliedAtMs }));
 		await step.sleep("stabilize", `${this.stabilizationSeconds()} seconds`);
 		const verification = await step.do("verify-healing", DO_STEP, async (): Promise<Verification> =>
 			this.triage().verifyHealing(runId, {
@@ -108,7 +95,6 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		return { ...diagnosed, approval: record, applied, verification };
 	}
 
-	/** The slow path: search runbooks and postmortems, then ask the model. */
 	private async diagnose(step: WorkflowStep, telemetry: Telemetry): Promise<Proposal> {
 		const query = searchQueryFor(telemetry);
 		const evidence = await step.do("luxcore-search", DO_STEP, async (): Promise<Evidence[]> => {
@@ -122,13 +108,11 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		try {
 			outcome = await step.do("llama-diagnose", AI_STEP, async () => diagnose(workersAiRunner(this.env.AI), buildDiagnosisPrompt(telemetry, evidence)));
 		} catch (error) {
-			// Retries are spent (Workers AI down or over quota); fall back rather than fail the instance.
 			outcome = needsHuman("Workers AI did not answer", 0, [error instanceof Error ? error.message : String(error)]);
 		}
 		return { source: "llama", query, evidence: evidence.map((e) => e.id), outcome };
 	}
 
-	/** How long the system gets to settle after a fix before it is judged; VERIFY_STABILIZATION_SECONDS in wrangler.jsonc. */
 	private stabilizationSeconds(): number {
 		const parsed = decodeStabilizationSeconds(this.env.VERIFY_STABILIZATION_SECONDS);
 		if (parsed.ok) return parsed.value;
@@ -136,9 +120,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		return DEFAULT_STABILIZATION_SECONDS;
 	}
 
-	/** Waits for a human answer. A timeout, or an answer that does not parse, means no action. */
 	private async awaitApproval(step: WorkflowStep): Promise<ApprovalRecord> {
-		// The payload's declared type is only a hint; whoever sent the event may not have used the HTTP route.
 		let payload: unknown;
 		try {
 			payload = (await step.waitForEvent<Partial<ApprovalAnswer>>("await-approval", { type: APPROVAL_EVENT, timeout: APPROVAL_TIMEOUT })).payload;
@@ -155,7 +137,6 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 	}
 }
 
-/** What the console shows of a proposal. The Durable Object derives the action and outcome from it, so the stored view and the decision cannot disagree. */
 function toProposalView(proposal: Proposal): ProposalView {
 	if (proposal.source === "kedb") {
 		const { knownErrorId, actionId, overlap } = proposal.match;
@@ -169,7 +150,6 @@ function toProposalView(proposal: Proposal): ProposalView {
 	return { source: "llama", query, evidence, outcome: { status: "proposed", actionId, summary, rootCause, rationale, confidence, attempts: outcome.attempts } };
 }
 
-/** What the postmortem says about the incident: the model's diagnosis, or the known error that matched. */
 function notesFor(proposal: Proposal): DiagnosisNotes {
 	if (proposal.source === "kedb") {
 		const { knownErrorId, overlap } = proposal.match;

@@ -9,7 +9,6 @@ import type { DiagnoseOutcome } from "../../src/core/diagnosis";
 
 const BASE = "https://triage.test";
 
-/** A model that streams the given pieces as text deltas and records every call. */
 function streamingModel(pieces: string[]) {
 	return new MockLanguageModelV4({
 		doStream: async () => ({
@@ -45,7 +44,6 @@ function ask(model: MockLanguageModelV4, body: unknown): Promise<Response> {
 	).fetch(request, env);
 }
 
-/** The body the AI SDK chat transport sends. */
 function turn(text: string, extra: Record<string, unknown> = {}) {
 	return { id: "chat-1", trigger: "submit-message", messages: [{ id: "u1", role: "user", parts: [{ type: "text", text }] }], ...extra };
 }
@@ -109,7 +107,6 @@ describe("POST /api/chat/stream", () => {
 		expect([user.role, user.content]).toEqual(["user", "How do I fix the database pool exhaustion?"]);
 		expect(assistant).toMatchObject({ id: g.entryId, role: "assistant", content: g.reply, citedIds: g.citedIds, droppedIds: g.droppedIds });
 
-		// The prompt is the same grounded prompt /api/chat builds, with the system turn split out.
 		const [call] = model.doStreamCalls;
 		expect(call.temperature).toBe(0.2);
 		expect(call.maxOutputTokens).toBe(256);

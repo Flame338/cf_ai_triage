@@ -1,4 +1,3 @@
-// The Worker's wire types, imported from its pure core so the console and the API cannot drift apart.
 export type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, ProposalView, RunStage, RunStatus, RunView, SearchHit, StageState } from "../../../src/core/console";
 export type { Health, HealthStatus, LogLine, PostActionScenario, Verdict } from "../../../src/core/chaos";
 export type { ChatEntry } from "../../../src/core/chat";
@@ -12,7 +11,6 @@ import type { ActionId } from "../../../src/core/actions";
 import type { FailureType } from "../../../src/core/seed";
 import type { KnownErrorStatus } from "../../../src/core/templates";
 
-/** One row of GET /api/known-errors (KnownErrorRow in src/remediation/kedb.ts, which names SqlStorage and so stays out of the browser build). */
 export interface KnownError {
 	id: string;
 	failureType: FailureType | null;

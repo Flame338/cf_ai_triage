@@ -2,7 +2,6 @@
 	import { goto } from "$app/navigation";
 	import { onMount } from "svelte";
 
-	// The incident view lives at /.
 	onMount(() => void goto("/", { replace: true }));
 </script>
 

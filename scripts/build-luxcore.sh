@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Builds LuxCore into a WebAssembly reactor for Workers: src/luxcore/luxcore.{mjs,wasm}.
-#
 #   LUXCORE_DIR  LuxCore checkout (default F:/LuxCore)
 #   EMSDK        emsdk root        (default F:/emsdk), Emscripten 4.0.0 like LuxCore's CI
 set -euo pipefail
@@ -15,8 +13,6 @@ emsdk_unix="$(cygpath -u "$emsdk" 2>/dev/null || echo "$emsdk")"  # PATH needs /
 export PATH="$emsdk_unix/upstream/emscripten:$emsdk_unix/upstream/bin:$PATH"
 export EM_CONFIG="$emsdk/.emscripten"
 
-# Only the in-memory C API. lux_index_save / lux_index_load / lux_index_load_with are left
-# out, so the linker drops Index::save / Index::load and with them SaveFile and MappedFile.
 exports=(
   _malloc _free
   _lux_status_message

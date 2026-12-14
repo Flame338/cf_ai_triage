@@ -13,12 +13,10 @@ export function writeDocument(sql: SqlStorage, doc: Document): void {
 	sql.exec(UPSERT_DOCUMENT, doc.id, doc.kind, doc.failureType, doc.title, doc.body, doc.createdAtMs);
 }
 
-/** Deletes one document and says whether it existed. */
 export function deleteDocument(sql: SqlStorage, id: string): boolean {
 	return sql.exec("DELETE FROM documents WHERE id = ?", id).rowsWritten > 0;
 }
 
-/** One document with its full body, or null when no row has that id. */
 export function selectDocument(sql: SqlStorage, id: string): Document | null {
 	const rows = sql
 		.exec<{ id: string; kind: string; failure_type: string | null; title: string; body: string; created_at: number }>(
@@ -94,7 +92,6 @@ export function selectNewestLearnedPostmortem(sql: SqlStorage, failureType: Fail
 
 export const CHAOS_GLOB = `${CHAOS_ID_PREFIX}*`;
 
-/** Deletes all but the newest `keep` chaos rows and returns the ids it deleted. */
 export function trimChaosLogs(sql: SqlStorage, keep: number): string[] {
 	return sql
 		.exec<{ id: string }>(
@@ -110,7 +107,6 @@ export function deleteChaosLogs(sql: SqlStorage): number {
 	return sql.exec("DELETE FROM documents WHERE id GLOB ?", CHAOS_GLOB).rowsWritten;
 }
 
-/** The newest chaos log lines, oldest first. Chaos ids sort by burst and line, so id order is time order. */
 export function selectRecentChaosLogs(sql: SqlStorage, limit: number): LogLine[] {
 	return sql
 		.exec<{ id: string; failure_type: string | null; title: string; body: string; created_at: number }>(
@@ -126,7 +122,6 @@ export function toLogLine(row: { id: string; failure_type: string | null; title:
 	return { id: row.id, failureType: isFailureType(row.failure_type) ? row.failure_type : null, title: row.title, body: row.body, createdAtMs: row.created_at };
 }
 
-/** Every line of one burst, including the post-action lines written for it, oldest first. */
 export function selectBurstLogs(sql: SqlStorage, burst: number): LogLine[] {
 	return sql
 		.exec<{ id: string; failure_type: string | null; title: string; body: string; created_at: number }>(

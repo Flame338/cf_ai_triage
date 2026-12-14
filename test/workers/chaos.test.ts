@@ -17,12 +17,10 @@ async function getState(): Promise<ConsoleState> {
 	return res.json();
 }
 
-/** Replaces the numbers in a log message so two lines compare by template. */
 function template(message: string): string {
 	return message.replace(/[\d.]+/g, "#");
 }
 
-/** A burst body is "<timestamp> <level> <message>". */
 function bodyTemplate(body: string): string {
 	return template(body.replace(/^\S+ \S+ /, ""));
 }
@@ -55,12 +53,10 @@ describe("chaos bursts", () => {
 				expect(doc.createdAtMs).toBeLessThanOrEqual(NOW);
 				expect(doc.body.startsWith(new Date(doc.createdAtMs).toISOString())).toBe(true);
 			}
-			// Timestamps rise through the burst, and errors appear once it has escalated.
 			const times = burst.map((d) => d.createdAtMs);
 			expect(times).toEqual([...times].sort((a, b) => a - b));
 			expect(burst.slice(0, 6).some((d) => d.title.endsWith("ERROR"))).toBe(false);
 			expect(burst.some((d) => d.title.endsWith("ERROR"))).toBe(true);
-			// Every failing line uses one of the seed's log templates for the same failure type, so M4 search links it to that type.
 			for (const doc of failing) expect(seedTemplates.get(bodyTemplate(doc.body)), doc.body).toBe(failureType);
 			return new Set(failing.map((d) => bodyTemplate(d.body)));
 		});
@@ -139,7 +135,6 @@ describe("chaos, health and reset routes", () => {
 
 	it("keeps only the newest 200 chaos rows", async () => {
 		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
-		// Healing arrives in M5; until then, Reset would delete the rows, so clear health directly between presses.
 		const presses = Math.ceil(200 / BURST_SIZE) + 1;
 		let lastBurst = 0;
 		for (let i = 0; i < presses; i++) {

@@ -10,11 +10,6 @@ export type ChatUIMessage = UIMessage<never, { grounding: Grounding }>;
 
 const TEXT_ID = "answer";
 
-/**
- * POST /api/chat/stream. One assistant message per request: a text part (the model's draft token by token, or
- * a command's reply in one piece) and, once the answer is final, a `data-grounding` part. The turn is stored
- * only after that, so a failed model call leaves no half turn.
- */
 export async function streamChat(request: Request, env: Env, model: LanguageModel): Promise<Response> {
 	const body = await readJson(request, decodeChatStreamRequest);
 	if (!body.ok) return Response.json({ error: body.error }, { status: 400 });

@@ -10,13 +10,11 @@ const WAITING: WaitingRun[] = [
 	{ id: "f00d-0002", actionId: "terminate_idle_transactions", failedChecks: [] },
 ];
 
-/** What chat does with a message, with no command held: parse, then match against the waiting runs. */
 function handle(message: string): ChatCommand | HeldCommand {
 	const command = parseChatCommand(message);
 	return command.kind === "command" ? holdChatCommand(command, WAITING) : command;
 }
 
-/** Whether a message would hold anything that a later "confirm" could send. */
 function holds(message: string): boolean {
 	const result = handle(message);
 	return "pending" in result && result.pending !== null;

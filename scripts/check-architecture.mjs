@@ -1,5 +1,3 @@
-// Architectural fitness functions for cf_ai_triage.
-// Exits 0 silently on pass; prints remediation-bearing diagnostics on failure.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -11,16 +9,13 @@ const ALLOWED_ROOT_JSON = new Set(["package.json", "package-lock.json", "tsconfi
 const MAX_MODULE_LINES = 350;
 const SIZE_EXEMPT = new Set(["src/luxcore/index.ts"]);
 
-// The simulated system stays behind the RemediationTarget port: orchestration never learns that a run is simulated.
 const SIMULATION_NAMES = /\b(scenario|PostActionScenario|POST_ACTION_SCENARIOS|buildBurst|buildPostActionLines|injectBurst|writePostActionLines|emitPostAction)\b/;
 const SIMULATION_MODULES = new Set(["src/core/chaos.ts", "src/core/boundaries.ts", "src/core/effects.ts", "src/remediation/target.ts", "src/triage/simulator.ts", "src/triage/durable-object.ts"]);
-// Telemetry and effects reach the Durable Object only through a RemediationTarget, so a real target can replace the simulator in one place.
 const TARGET_RPC = /\)\.(collectTelemetry|emitPostAction)\(/;
 const TARGET_MODULE = "src/remediation/target.ts";
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
-// Gitignored build outputs: docs may name them, but a clean checkout has not built them yet.
 const BUILD_OUTPUTS = ["web/build"];
 const REPO_PATH = /^(src|scripts|test|docs|web|\.github|\.githooks|\.claude)\/[\w./-]*$/;
 
@@ -33,7 +28,6 @@ const src = parseTree("src");
 const tests = parseTree("test");
 const layerOf = (path) => LAYERS.find((l) => path === l.path || path.startsWith(l.path));
 
-// Root hygiene: no stray JSON dumps (context rot).
 for (const entry of readdirSync(root)) {
 	if (entry.endsWith(".json") && !ALLOWED_ROOT_JSON.has(entry)) {
 		fail("no-stray-root-json", entry, null, "Stray JSON file in repo root.", `Delete ${entry} or move fixtures into test/fixtures/ so agent searches do not ingest raw dumps.`);
@@ -186,7 +180,6 @@ for (const mod of src) {
 		if (!existsSync(join(root, path))) fail("doc-stale-path", mod.path, null, `Comment names ${path}, which does not exist.`, "Point the comment at the module's current path.");
 	}
 }
-// The console may borrow the pure core (wire types, the actions catalog), never the Worker's shells.
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 for (const file of walk(join(root, "web", "src")).filter((f) => /\.(ts|svelte)$/.test(f))) {
 	const rel = file.slice(root.length + 1).replaceAll("\\", "/");

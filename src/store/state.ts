@@ -14,20 +14,14 @@ export function writeHealth(sql: SqlStorage, health: Health): void {
 	sql.exec("UPDATE health SET status = ?, failure_type = ?, started_at = ? WHERE id = 1", health.status, health.failureType, health.startedAtMs);
 }
 
-/** The number of the newest burst; the open incident, if any, is that burst's, because chaos only fires while HEALTHY. */
 export function readBurstNumber(sql: SqlStorage): number {
 	return sql.exec<{ bursts: number }>("SELECT bursts FROM health WHERE id = 1").one().bursts;
 }
 
-/** Increments and returns the burst counter, which survives Reset so every press gets new values. */
 export function nextBurstNumber(sql: SqlStorage): number {
 	return sql.exec<{ bursts: number }>("UPDATE health SET bursts = bursts + 1 WHERE id = 1 RETURNING bursts").one().bursts;
 }
 
-/**
- * The open incident's id, opening one if health is unhealthy and none is open; null when HEALTHY.
- * Stores that went DEGRADED before incidents were recorded get theirs on first use.
- */
 export function ensureOpenIncident(sql: SqlStorage, health: Health): string | null {
 	if (health.status === "HEALTHY") return null;
 	const open = sql.exec<{ id: string }>("SELECT id FROM incidents WHERE resolved_at IS NULL ORDER BY opened_at DESC LIMIT 1").toArray();

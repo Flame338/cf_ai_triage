@@ -77,8 +77,6 @@
 		nameError = false;
 	}
 
-	// The conversation lives in the Durable Object. Seed from it once it has loaded, and follow a reset,
-	// which clears it. Turns other tabs add while this page is open are not merged in.
 	let knownEntries = 0;
 	$effect(() => {
 		live.chatVersion;
@@ -95,7 +93,6 @@
 		knownEntries = count;
 	});
 
-	// The confirmation card follows the newest assistant message, the only one whose held command the server still has.
 	$effect(() => {
 		const run = card ? (live.runs.find((r) => r.id === card!.runId) ?? null) : null;
 		if (card?.state === "sending") {
@@ -131,7 +128,6 @@
 		if (log) pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 	}
 
-	// Follow new text while the reader is at the bottom.
 	$effect(() => {
 		chat.messages.length;
 		last && messageText(last);
@@ -143,7 +139,6 @@
 
 	const promptClass = "w-full p-gutter-md rounded bg-surface-container-low border border-outline-variant hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none text-left font-body text-body-md text-on-surface transition-colors duration-state-change ease-out disabled:opacity-60";
 
-	/** The cited document open in the drawer, or null. */
 	let openDoc = $state<string | null>(null);
 </script>
 

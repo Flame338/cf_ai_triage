@@ -25,20 +25,17 @@ function proposal(actionId: ActionId): DiagnoseOutcome {
 	};
 }
 
-/** What a scripted model proposal looks like to the console, for calling decideApproval directly. */
 function viewOf(actionId: ActionId): ProposalView {
 	return { source: "llama", query: "", evidence: [], outcome: { status: "proposed", actionId, summary: "Users see errors.", rootCause: "A test fault.", rationale: "Scripted for the test.", confidence: 0.99, attempts: 1 } };
 }
 
 type Answer = { approved: boolean; by: string } | "timeout" | "none";
 
-/** Everything a run may change, so a run that changes nothing can be compared before and after. */
 async function snapshot() {
 	const { health, docCount, byKind, logs } = await triage().state();
 	return { health, docCount, byKind, logCount: logs.length, knownErrors: await triage().knownErrors() };
 }
 
-/** Injects a failure, runs one instance with a scripted diagnosis, and answers the approval step as told. */
 async function run(id: string, failureType: FailureType, actionId: ActionId, answer: Answer) {
 	expect((await post(`/api/chaos/${failureType}`)).status).toBe(200);
 	const before = await snapshot();
@@ -57,7 +54,6 @@ async function run(id: string, failureType: FailureType, actionId: ActionId, ans
 	return { ...output, before };
 }
 
-/** Read from the Durable Object: once the introspector is disposed, the instance is gone, so /api/remediations/:id is 404. */
 function guardChecks(id: string) {
 	return triage().guardChecks(id);
 }
@@ -80,7 +76,6 @@ describe("approval policy in RemediationWorkflow", () => {
 		const checks = await guardChecks("auto-1");
 		expect(checks.filter((c) => c.phase === "decide").map((c) => c.name)).toEqual(["outcome_proposed", "failure_type_match", "disruption_budget", "reversible", "scope", "kill_switch"]);
 		expect(checks.filter((c) => c.phase === "apply").map((c) => c.name)).toContain("permission");
-		// The KEDB was empty, so the lookup missed; a miss is not a failed check, so every row passed.
 		expect(checks.every((c) => c.passed && c.detail.length > 0)).toBe(true);
 		expect(checks).toContainEqual(expect.objectContaining({ phase: "kedb", name: "kedb_match", passed: true, detail: expect.stringMatching(/^miss: /) }));
 	});
@@ -92,7 +87,6 @@ describe("approval policy in RemediationWorkflow", () => {
 		expect(out.applied).toMatchObject({ status: "applied", approvedBy: "oncall" });
 		const checks = await guardChecks("approve-1");
 		expect(checks).toContainEqual(expect.objectContaining({ phase: "approval", name: "human_approval", passed: true }));
-		// The approval gate shows these details to the operator, so they carry no policy syntax.
 		expect(checks.filter((c) => c.phase === "decide").map((c) => c.detail)).not.toContainEqual(expect.stringContaining("on fail"));
 	});
 
@@ -201,7 +195,6 @@ describe("apply step guards", () => {
 		expect(decision.verdict).toBe("deny");
 		expect(decision.reason).toContain("budget is spent");
 
-		// A new incident gets a fresh budget.
 		expect((await post("/api/reset")).status).toBe(200);
 		expect((await post("/api/chaos/upstream_502_cascade")).status).toBe(200);
 		expect((await stub.decideApproval("budget-new", viewOf("enable_circuit_breaker"))).verdict).toBe("auto");

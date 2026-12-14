@@ -1,6 +1,6 @@
 import type { PostActionScenario } from "../core/chaos";
 import type { Telemetry } from "../core/diagnosis";
-import type { Effect, EffectReceipt, RemediationTarget, TargetSpec } from "../core/effects";
+import { effectKey, type Effect, type EffectReceipt, type RemediationTarget, type TargetSpec } from "../core/effects";
 
 export function remediationTarget(env: Env, spec: TargetSpec): RemediationTarget {
 	switch (spec.kind) {
@@ -15,7 +15,7 @@ function simulatedTarget(env: Env, scenario: PostActionScenario): RemediationTar
 		kind: "simulated",
 		collectTelemetry: async (): Promise<Telemetry> => triage().collectTelemetry(),
 		perform: async (effect: Effect): Promise<EffectReceipt> => ({
-			key: effect.key,
+			key: effectKey(effect),
 			observedLines: await triage().emitPostAction(effect.runId, effect.appliedAtMs, scenario),
 		}),
 	};

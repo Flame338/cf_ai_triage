@@ -22,7 +22,6 @@ const DOCUMENTS = "/api/documents/";
 const WORKFLOW_UNAVAILABLE = "remediation runs need a deployed Workflow, and this deployment has none; Worker previews cannot create one, so run them on production or under npm run dev";
 const APPROVAL_SUFFIX = "/approval";
 
-/** The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream. */
 export function createHandler(chatRunner: (env: Env) => ModelRunner, streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL)) {
 	return {
 		fetch: (request: Request, env: Env): Promise<Response> => route(request, env, chatRunner(env), streamModel),
@@ -36,7 +35,6 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner, stream
 	const method = request.method;
 
 	if (pathname === "/api/ws") {
-		// The Durable Object accepts the socket; forwarding the request keeps the upgrade intact.
 		return triage(env).fetch(request);
 	}
 	if (pathname === "/api/search") {
@@ -144,10 +142,6 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner, stream
 	return json({ error: "not found" }, 404);
 }
 
-/**
- * Reads the context from the Durable Object, asks the model outside it, and writes the turn back only once
- * the model has answered, so a failed call leaves no half turn behind.
- */
 async function chat(env: Env, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
 	const command = await answerChatCommand(env, message, approver);
 	if (command !== null) return commandReply(env, message, command);
@@ -170,7 +164,6 @@ async function chat(env: Env, run: ModelRunner, message: string, approver: strin
 	return json({ ...answer, sources, messages });
 }
 
-/** A chat turn the model took no part in: stored and pushed like any other, with nothing to cite. `sent` says whether this message delivered an approval answer to a run. */
 async function commandReply(env: Env, message: string, { reply, held, sent }: CommandOutcome): Promise<Response> {
 	const answer = { reply, citedIds: [], droppedIds: [] };
 	const messages = await triage(env).recordChat(message, { answer, sources: [], held });

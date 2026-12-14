@@ -1,24 +1,18 @@
 import type { UIMessage } from "ai";
 import type { ChatEntry, Evidence, PendingCommand } from "#lib/types.ts";
 
-/** The `data-grounding` part the chat stream ends with (see POST /api/chat/stream). */
 export interface Grounding {
-	/** The verified text; it replaces the streamed draft. */
 	reply: string;
 	citedIds: string[];
-	/** Ids the model cited that the retrieval never returned; already stripped from `reply`. */
 	droppedIds: string[];
 	sources: Evidence[];
-	/** The approve or reject the next "confirm" would send. */
 	held: PendingCommand | null;
-	/** True when this message delivered an approval. */
 	sent: boolean;
 	entryId: number;
 }
 
 export type ChatMessage = UIMessage<never, { grounding: Grounding }>;
 
-/** The id a citation uses for a fact read from the live state rather than a document. */
 export const STATE_ID = "state";
 
 export function groundingOf(message: ChatMessage): Grounding | null {
@@ -26,14 +20,12 @@ export function groundingOf(message: ChatMessage): Grounding | null {
 	return null;
 }
 
-/** What a message shows: the verified reply once it arrived, otherwise the streamed text so far. */
 export function messageText(message: ChatMessage): string {
 	const grounding = groundingOf(message);
 	if (grounding) return grounding.reply;
 	return message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
 
-/** The stored conversation as stream-shaped messages, so a reload shows what the stream showed. */
 export function fromEntries(entries: ChatEntry[]): ChatMessage[] {
 	return entries.map((entry): ChatMessage => {
 		const id = `entry-${entry.id}`;
@@ -54,7 +46,6 @@ export function fromEntries(entries: ChatEntry[]): ChatMessage[] {
 
 export type TextPiece = { kind: "text"; text: string } | { kind: "cite"; id: string };
 
-/** Splits a reply into plain text and the `[id]` citations the verifier kept. A bracket that is not a cited id stays text. */
 export function splitCitations(text: string, citedIds: readonly string[]): TextPiece[] {
 	const pieces: TextPiece[] = [];
 	const known = new Set(citedIds);
@@ -75,7 +66,6 @@ export interface Highlighted {
 	marked: boolean;
 }
 
-/** LuxCore wraps matches in **…**; odd-numbered parts are the matches. */
 export function highlight(snippet: string): Highlighted[] {
 	return snippet
 		.split("**")

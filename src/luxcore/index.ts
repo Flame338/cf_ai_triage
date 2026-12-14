@@ -1,8 +1,3 @@
-// Thin wrapper over LuxCore's in-memory C API (luxcore_c.h), compiled by scripts/build-luxcore.sh.
-//
-// Every call copies its strings into linear memory with _malloc, and every allocation it makes,
-// and every lux_text / lux_hits / lux_strings the C side hands back, is freed in a finally block.
-
 import wasmModule from "./luxcore.wasm";
 import createLuxCore, { type LuxCoreModule } from "./luxcore.mjs";
 
@@ -24,7 +19,6 @@ class LuxError extends Error {
 	constructor(
 		readonly status: number,
 		message: string,
-		/** UTF-8 byte offset into the query, for INVALID_QUERY from the *Query methods. */
 		readonly errorOffset?: number,
 	) {
 		super(errorOffset === undefined ? message : `${message} at byte ${errorOffset}`);
@@ -38,7 +32,6 @@ export interface Hit {
 }
 
 export interface SnippetOptions {
-	/** Snippet length in bytes; LuxCore's default is 160. */
 	length?: number;
 	startMarker?: string;
 	endMarker?: string;
@@ -48,10 +41,6 @@ export interface SnippetOptions {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/**
- * Instantiates a fresh LuxCore module, with its own linear memory, from the WebAssembly.Module
- * Wrangler compiled at upload. Callers own the result: nothing here is shared between callers.
- */
 export function instantiateLuxCore(): Promise<LuxCoreModule> {
 	return createLuxCore({
 		instantiateWasm(imports, receiveInstance) {
@@ -62,7 +51,6 @@ export function instantiateLuxCore(): Promise<LuxCoreModule> {
 	});
 }
 
-/** The allocations of one call into the module, all released together. */
 class Frame {
 	private readonly cleanups: (() => void)[] = [];
 
@@ -77,7 +65,6 @@ class Frame {
 		return ptr;
 	}
 
-	/** A zeroed 32-bit out-parameter (a pointer, size_t or int). */
 	slot(): number {
 		const ptr = this.alloc(4);
 		this.m.HEAPU32[ptr >>> 2] = 0;
@@ -88,7 +75,6 @@ class Frame {
 		return this.m.HEAPU32[slot >>> 2];
 	}
 
-	/** Copies a string in as UTF-8 and returns [pointer, byte length]. */
 	string(value: string): [number, number] {
 		const capacity = value.length * 3;
 		const ptr = this.alloc(capacity);
@@ -129,7 +115,6 @@ export class LuxIndex {
 		return new LuxIndex(m, out);
 	}
 
-	/** Frees the index. The object is unusable afterwards. */
 	free(): void {
 		if (this.ptr !== 0) {
 			this.m._lux_index_free(this.ptr);
@@ -146,7 +131,6 @@ export class LuxIndex {
 		});
 	}
 
-	/** Returns whether a document with this key was there to remove. */
 	remove(key: string): boolean {
 		return this.call((f, m, index) => {
 			const [k, kl] = f.string(key);
@@ -164,7 +148,6 @@ export class LuxIndex {
 		});
 	}
 
-	/** A stored field ("title" or "body"), or null if the document or field is not there. */
 	stored(key: string, field: string): string | null {
 		return this.call((f, m, index) => {
 			const [k, kl] = f.string(key);
@@ -177,7 +160,6 @@ export class LuxIndex {
 		});
 	}
 
-	/** Plain search: the query is a list of terms. */
 	search(query: string, limit = 10): Hit[] {
 		return this.call((f, m, index) => {
 			const [q, ql] = f.string(query);
@@ -187,7 +169,6 @@ export class LuxIndex {
 		});
 	}
 
-	/** Search with LuxCore's query syntax; throws LuxError with errorOffset on a bad query. */
 	searchQuery(query: string, limit = 10): Hit[] {
 		return this.call((f, m, index) => {
 			const [q, ql] = f.string(query);
@@ -207,7 +188,6 @@ export class LuxIndex {
 		});
 	}
 
-	/** A highlighted snippet of a stored field, or null if the document or field is not there. */
 	snippet(key: string, field: string, query: string, options?: SnippetOptions): string | null {
 		return this.snippetOf(key, field, query, options, false);
 	}
@@ -216,7 +196,6 @@ export class LuxIndex {
 		return this.snippetOf(key, field, query, options, true);
 	}
 
-	/** A highlighted snippet of text the caller holds, analysed like this index's documents. */
 	snippetText(text: string, query: string, options?: SnippetOptions): string {
 		return this.snippetTextOf(text, query, options, false);
 	}
