@@ -6,6 +6,7 @@
 	import HealthBadge from "#lib/shell/HealthBadge.svelte";
 	import KillSwitch from "#lib/shell/KillSwitch.svelte";
 	import SegmentedNav from "#lib/shell/SegmentedNav.svelte";
+	import { actionKeyLabel, actionKeyOf } from "#lib/shell/nav.ts";
 	import ShortcutsDialog from "#lib/shell/ShortcutsDialog.svelte";
 	import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/svelte/popover";
 	import { SHORTCUT_TYPES } from "#lib/types.ts";
@@ -32,10 +33,16 @@
 			shortcutsOpen = true;
 			return;
 		}
-		if (event.metaKey || event.ctrlKey || event.altKey || live.busy) return;
-		const failureType = SHORTCUT_TYPES[Number(event.key) - 1];
-		if (failureType !== undefined && live.health?.status === "HEALTHY") void live.inject(failureType);
-		else if (event.key.toLowerCase() === "r") void live.reset();
+		const key = actionKeyOf(event);
+		if (key === null || live.busy) return;
+		const failureType = SHORTCUT_TYPES[Number(key) - 1];
+		if (failureType !== undefined && live.health?.status === "HEALTHY") {
+			event.preventDefault();
+			void live.inject(failureType);
+		} else if (key === "R") {
+			event.preventDefault();
+			void live.reset();
+		}
 	}
 </script>
 
@@ -46,7 +53,7 @@
 		type="button"
 		disabled={live.busy}
 		aria-label={compact ? "Reset Sandbox" : undefined}
-		title="Clears your sandbox's incident logs and chat and returns it to HEALTHY; keeps its KEDB and learned postmortems. Other visitors are not affected (key R)"
+		title={`Clears your sandbox's incident logs and chat and returns it to HEALTHY; keeps its KEDB and learned postmortems. Other visitors are not affected (${actionKeyLabel("R")})`}
 		onclick={() => live.reset()}
 		class={compact ? iconButton : "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border border-outline-variant bg-surface-container text-on-surface-variant font-label text-label-lg hover:border-primary hover:text-on-surface transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"}
 	>

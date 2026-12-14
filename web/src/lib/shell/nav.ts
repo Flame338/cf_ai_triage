@@ -1,4 +1,13 @@
-export const SEARCH_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
+const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+export const SEARCH_KEY = MAC ? "⌘K" : "Ctrl K";
+
+export const actionKeyLabel = (key: string) => (MAC ? `⌥${key}` : `Alt ${key}`);
+
+export function actionKeyOf(event: KeyboardEvent): string | null {
+	if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+	return /^(?:Digit|Key)(\w)$/.exec(event.code)?.[1] ?? null;
+}
 
 export interface View {
 	href: string;

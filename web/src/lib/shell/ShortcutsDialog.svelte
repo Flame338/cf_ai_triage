@@ -2,13 +2,13 @@
 	import Icon from "#lib/components/Icon.svelte";
 	import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog";
 	import { SHORTCUT_TYPES } from "#lib/types.ts";
-	import { SEARCH_KEY } from "./nav.ts";
+	import { SEARCH_KEY, actionKeyLabel } from "./nav.ts";
 
 	let { open = $bindable(false) }: { open?: boolean } = $props();
 
 	const KEYS = [
-		...SHORTCUT_TYPES.map((failureType, i) => ({ key: String(i + 1), what: failureType === "bad_config_deploy" ? "Break the real app" : `Inject ${failureType}` })),
-		{ key: "R", what: "Reset Sandbox" },
+		...SHORTCUT_TYPES.map((failureType, i) => ({ key: actionKeyLabel(String(i + 1)), what: failureType === "bad_config_deploy" ? "Break the real app" : `Inject ${failureType}` })),
+		{ key: actionKeyLabel("R"), what: "Reset Sandbox" },
 		{ key: SEARCH_KEY, what: "Search" },
 		{ key: "?", what: "Show these shortcuts" },
 	];
