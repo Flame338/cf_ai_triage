@@ -15,7 +15,10 @@
 	let { children } = $props();
 	let shortcutsOpen = $state(false);
 
-	onMount(() => live.start());
+	onMount(() => {
+		document.getElementById("boot")?.remove();
+		live.start();
+	});
 
 	const totalDocs = $derived(live.byKind.runbook + live.byKind.postmortem + live.byKind.log);
 	const iconButton = "inline-flex items-center justify-center w-9 h-9 rounded bg-surface-container text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50";
@@ -84,6 +87,7 @@
 				</div>
 				<KillSwitch />
 				{@render resetButton(false)}
+				<a href="https://github.com/Flame338/cf_ai_triage" target="_blank" rel="noopener" title="Source code and PROMPTS.md" class="font-label text-label-lg text-on-surface-variant underline decoration-outline-variant underline-offset-4 hover:text-on-surface hover:decoration-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">GitHub</a>
 			</div>
 		</div>
 
