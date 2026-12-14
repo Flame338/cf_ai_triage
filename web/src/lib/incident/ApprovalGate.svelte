@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import { ACTIONS } from "../../../../src/core/actions.ts";
 	import { proposedActionOf } from "../../../../src/core/console.ts";
 	import { live } from "#lib/live.svelte.ts";
@@ -128,11 +129,11 @@
 			<p id="approver-error" class="font-body text-body-md text-error" hidden={!error}>{error}</p>
 			<div class="grid grid-cols-2 gap-gutter-sm">
 				<button type="submit" disabled={live.busy} class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-container active:translate-y-px transition-colors duration-state-change ease-out font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50">
-					<span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+					<Icon name="check_circle" class="text-[16px]" />
 					<span>Approve</span>
 				</button>
 				<button type="button" disabled={live.busy} onclick={() => decide(false)} class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant text-error hover:border-error hover:bg-error-container hover:text-on-error-container active:translate-y-px transition-colors duration-state-change ease-out font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error disabled:opacity-50">
-					<span class="material-symbols-outlined text-[16px]" aria-hidden="true">cancel</span>
+					<Icon name="cancel" class="text-[16px]" />
 					<span>Reject</span>
 				</button>
 			</div>

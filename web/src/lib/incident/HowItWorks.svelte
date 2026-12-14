@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@ui-sdk/svelte/popover";
 
 	const STEPS = [
@@ -12,7 +13,7 @@
 	<span class="text-pretty">Triage fixes a production incident on its own, and learns from it.</span>
 	<Popover>
 		<PopoverTrigger class="inline-flex items-center gap-gutter-xs font-label text-label-lg text-on-surface underline decoration-outline-variant underline-offset-4 hover:decoration-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-			<span class="material-symbols-outlined text-[16px]" aria-hidden="true">help</span>How it works
+			<Icon name="help" class="text-[16px]" />How it works
 		</PopoverTrigger>
 		<PopoverContent class="m-0 w-[min(28rem,calc(100vw-2rem))] p-gutter-lg rounded-md bg-surface-container border border-outline-variant shadow-lg flex flex-col gap-gutter-md">
 			<PopoverTitle class="font-title text-title-sm text-on-surface">How Triage works</PopoverTitle>

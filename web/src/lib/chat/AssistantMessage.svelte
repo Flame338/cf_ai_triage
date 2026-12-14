@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import Highlight from "./Highlight.svelte";
 	import { groundingOf, messageText, splitCitations, STATE_ID, type ChatMessage } from "./grounding.ts";
 
@@ -55,7 +56,7 @@
 				{#each grounding.sources as source (source.id)}
 					<li class="px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs">
 						<div class="flex flex-wrap items-center gap-gutter-xs">
-							<span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">{icons[source.kind]}</span>
+							<Icon name={icons[source.kind]} class="text-[16px] text-tertiary" />
 							{@render cite(source.id)}
 							<span class="font-label text-label-sm text-on-surface-variant">{source.kind}</span>
 							<span class="font-title text-title-sm text-on-surface">{source.title}</span>

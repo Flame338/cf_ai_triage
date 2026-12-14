@@ -1,11 +1,13 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import type { PhaseView, RunPhase, RunView, StageState } from "#lib/types.ts";
+	import type { IconName } from "#lib/icons.ts";
 	import { PHASE_LABELS } from "./util.ts";
 
 	let { run, now }: { run: RunView | null; now: number } = $props();
 
 	const IDLE: PhaseView[] = (Object.keys(PHASE_LABELS) as RunPhase[]).map((phase) => ({ phase, state: "pending", startMs: null, endMs: null }));
-	const ICON: Record<StageState, string> = { done: "check_circle", failed: "cancel", active: "progress_activity", pending: "radio_button_unchecked", skipped: "remove" };
+	const ICON: Record<StageState, IconName> = { done: "check_circle", failed: "cancel", active: "progress_activity", pending: "radio_button_unchecked", skipped: "remove" };
 	const TONE: Record<StageState, string> = {
 		done: "text-tertiary",
 		failed: "text-error",
@@ -40,7 +42,7 @@
 		<li aria-current={phase.state === "active" ? "step" : undefined} aria-label="{PHASE_LABELS[phase.phase]}: {extra || phase.state}" class="flex flex-col gap-gutter-xs min-w-0">
 			<span class={["h-1 rounded-full transition-colors duration-state-change", waiting ? "bg-secondary" : BAR[phase.state]]}></span>
 			<span class={["flex max-sm:flex-col max-sm:items-start sm:items-center gap-gutter-xs min-w-0", waiting ? "text-on-secondary-container" : TONE[phase.state]]}>
-				<span class={["material-symbols-outlined text-[16px] shrink-0", phase.state === "active" && !waiting && "animate-spin"]} aria-hidden="true">{waiting ? "front_hand" : ICON[phase.state]}</span>
+				<Icon name={waiting ? "front_hand" : ICON[phase.state]} class={["text-[16px] shrink-0", phase.state === "active" && !waiting && "animate-spin"]} />
 				<span class="font-mono text-mono-sm truncate"><span class="max-lg:hidden">{i + 1} · </span>{PHASE_LABELS[phase.phase]}</span>
 			</span>
 			{#if extra}<span class="font-label text-label-sm text-on-surface-variant tabular-nums text-pretty">{extra}</span>{/if}

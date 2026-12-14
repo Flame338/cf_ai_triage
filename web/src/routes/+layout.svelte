@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import "../app.css";
 	import { goto } from "$app/navigation";
 	import { live } from "#lib/live.svelte.ts";
@@ -49,7 +50,7 @@
 		onclick={() => live.reset()}
 		class={compact ? iconButton : "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border border-outline-variant bg-surface-container text-on-surface-variant font-label text-label-lg hover:border-primary hover:text-on-surface transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"}
 	>
-		<span class="material-symbols-outlined text-[18px]" aria-hidden="true">restart_alt</span>
+		<Icon name="restart_alt" class="text-[18px]" />
 		{#if !compact}Reset Sandbox{/if}
 	</button>
 {/snippet}
@@ -88,7 +89,7 @@
 					{@render resetButton(true)}
 					<Popover>
 						<PopoverTrigger aria-label="Sandbox settings" class={iconButton}>
-							<span class="material-symbols-outlined text-[18px]" aria-hidden="true">more_vert</span>
+							<Icon name="more_vert" class="text-[18px]" />
 						</PopoverTrigger>
 						<PopoverContent class="m-0 p-gutter-md rounded-md bg-surface-container border border-outline-variant shadow-lg flex flex-col gap-gutter-sm">
 							<KillSwitch />
@@ -113,7 +114,7 @@
 				<div class="flex items-center justify-between gap-gutter-sm">
 					<span class="wrap-anywhere">{live.message.text}</span>
 					<button type="button" aria-label="Dismiss message" onclick={() => live.dismissMessage()} class="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-						<span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+						<Icon name="close" class="text-[16px]" />
 					</button>
 				</div>
 			</div>

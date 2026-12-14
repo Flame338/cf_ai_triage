@@ -1,9 +1,11 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/svelte/popover";
 	import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control";
 	import { Toolbar, ToolbarButton } from "@ui-sdk/svelte/toolbar";
 	import { live } from "#lib/live.svelte.ts";
 	import { SHORTCUT_TYPES, type FailureType, type PostActionScenario } from "#lib/types.ts";
+	import type { IconName } from "#lib/icons.ts";
 	import { APPROVAL_GATE_ID } from "./util.ts";
 
 	const REAL: FailureType = "bad_config_deploy";
@@ -33,7 +35,7 @@
 	const shown = $derived(active ?? selected);
 	const real = $derived(shown === REAL);
 
-	type Primary = { label: string; icon: string; run: (() => void) | null };
+	type Primary = { label: string; icon: IconName; run: (() => void) | null };
 	const primary = $derived.by((): Primary => {
 		if (live.waitingRun) return { label: "Review approval", icon: "front_hand", run: reviewApproval };
 		if (live.liveRun) return { label: "Running…", icon: "progress_activity", run: null };
@@ -87,7 +89,7 @@
 					<ToolbarButton>
 						{#snippet render({ props })}
 							<PopoverTrigger {...props} class={secondary} title="Simulated failures repair nothing real, so you choose what the logs show after the fix">
-								<span class="material-symbols-outlined text-[18px]" aria-hidden="true">tune</span>
+								<Icon name="tune" class="text-[18px]" />
 								<span class="max-md:sr-only">Outcome: <b class="text-on-surface font-medium">{SCENARIOS.find((s) => s.value === scenario)?.label}</b></span>
 							</PopoverTrigger>
 						{/snippet}
@@ -112,7 +114,7 @@
 				onclick={() => primary.run?.()}
 				class="flex-1 md:flex-none inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-container active:translate-y-px transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-disabled:opacity-60 aria-disabled:hover:bg-primary aria-disabled:active:translate-y-0"
 			>
-				<span class={["material-symbols-outlined text-[18px]", primary.icon === "progress_activity" && "animate-spin"]} aria-hidden="true">{primary.icon}</span>
+				<Icon name={primary.icon} class={["text-[18px]", primary.icon === "progress_activity" && "animate-spin"]} />
 				<span class="font-label text-label-lg">{primary.label}</span>
 			</ToolbarButton>
 		</div>

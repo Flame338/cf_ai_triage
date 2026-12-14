@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import { live } from "#lib/live.svelte.ts";
 	import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger } from "@ui-sdk/svelte/select";
 	import type { RunView } from "#lib/types.ts";
@@ -58,7 +59,7 @@
 					<SelectLabel class="sr-only">Choose a run</SelectLabel>
 					<SelectTrigger class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded border border-outline-variant bg-surface-container-low font-mono text-mono-sm text-on-surface hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
 						<span>{shortId(run.id)}</span>
-						<span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">unfold_more</span>
+						<Icon name="unfold_more" class="text-[16px] text-on-surface-variant" />
 					</SelectTrigger>
 					<SelectContent class="m-0 min-w-(--anchor-width) max-h-(--available-height) overflow-y-auto p-gutter-xs rounded-md bg-surface-container border border-outline-variant shadow-lg flex flex-col">
 						{#each live.runs as r (r.id)}
@@ -106,7 +107,7 @@
 		<details class="group rounded border border-outline-variant bg-surface-container-low">
 			<summary class="cursor-pointer list-none px-gutter-md py-gutter-sm font-label text-label-sm text-on-surface flex items-center justify-between gap-gutter-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded">
 				<span class="text-pretty">{log.summary}</span>
-				<span class="material-symbols-outlined text-[18px] shrink-0 transition-transform duration-state-change group-open:rotate-180" aria-hidden="true">expand_more</span>
+				<Icon name="expand_more" class="text-[18px] shrink-0 transition-transform duration-state-change group-open:rotate-180" />
 			</summary>
 			<div class="px-gutter-md pb-gutter-md flex flex-col gap-gutter-sm">
 				<label class="flex items-center gap-gutter-xs font-label text-label-sm text-on-surface-variant cursor-pointer">
