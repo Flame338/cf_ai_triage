@@ -3,6 +3,7 @@
 	import { DefaultChatTransport } from "ai";
 	import { onMount, tick } from "svelte";
 	import { live } from "#lib/live.svelte.ts";
+	import { chatErrorText } from "#lib/api.ts";
 	import AssistantMessage from "#lib/chat/AssistantMessage.svelte";
 	import ConfirmCard, { type Card } from "#lib/chat/ConfirmCard.svelte";
 	import ContextPanel from "#lib/chat/ContextPanel.svelte";
@@ -105,7 +106,7 @@
 				card.state = "sent";
 			} else {
 				card.state = "failed";
-				card.note = lastGrounding?.reply ?? chat.error?.message ?? "It was not sent.";
+				card.note = lastGrounding?.reply ?? (chat.error ? chatErrorText(chat.error) : "It was not sent.");
 			}
 			return;
 		}
@@ -209,7 +210,7 @@
 
 		{#if chat.error}
 			<div role="alert" class="mx-gutter-md md:mx-gutter-xl mb-gutter-md px-gutter-md py-gutter-sm rounded border border-error flex flex-wrap items-center justify-between gap-gutter-sm">
-				<p class="font-body text-body-md text-error">{chat.error.message || "The assistant is unavailable; try again shortly."}</p>
+				<p class="font-body text-body-md text-error">{chatErrorText(chat.error)}</p>
 				<button type="button" onclick={() => void chat.regenerate({ body: { approver: approver.trim() || undefined } })} disabled={busy} class="px-gutter-md py-gutter-xs rounded border border-outline-variant font-label text-label-lg text-on-surface hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none">Retry</button>
 			</div>
 		{/if}

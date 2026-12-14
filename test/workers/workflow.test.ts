@@ -1,4 +1,5 @@
-import { SELF, env, introspectWorkflowInstance } from "cloudflare:test";
+import { env, introspectWorkflowInstance } from "cloudflare:test";
+import { visit, sandbox, createRun } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { RemediationResult } from "../../src/index";
 import type { Telemetry } from "../../src/core/diagnosis";
@@ -7,7 +8,7 @@ import { FAILURE_TYPES } from "../../src/core/seed";
 const BASE = "https://triage.test";
 
 function post(path: string, body?: unknown): Promise<Response> {
-	return SELF.fetch(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+	return visit(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
 /** Runs one instance to completion with llama-diagnose failing every attempt, so no Workers AI call is made. */
@@ -18,7 +19,7 @@ async function runWithoutModel(id: string): Promise<{ output: RemediationResult;
 		await m.disableSleeps();
 		await m.mockStepError({ name: "llama-diagnose" }, new Error("Workers AI unavailable"));
 	});
-	await env.REMEDIATION_WORKFLOW.create({ id, params: {} });
+	await createRun({ id, params: {} });
 	await instance.waitForStatus("complete");
 	const telemetry = (await instance.waitForStepResult({ name: "collect-telemetry" })) as Telemetry;
 	return { output: (await instance.getOutput()) as RemediationResult, telemetry };
@@ -27,7 +28,7 @@ async function runWithoutModel(id: string): Promise<{ output: RemediationResult;
 describe("RemediationWorkflow steps 1 to 3", () => {
 	beforeEach(async () => {
 		expect((await post("/api/reset")).status).toBe(200);
-		expect((await SELF.fetch(`${BASE}/api/known-errors`, { method: "DELETE" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/known-errors`, { method: "DELETE" })).status).toBe(200);
 	});
 
 	it("stops after collect-telemetry when the system is healthy", async () => {
@@ -48,7 +49,7 @@ describe("RemediationWorkflow steps 1 to 3", () => {
 		if (proposal.source !== "llama") throw new Error(`expected the slow path, got ${proposal.source}`);
 		expect(proposal.query.length).toBeGreaterThan(0);
 		expect(proposal.evidence.length).toBeGreaterThan(0);
-		const top = await env.MY_DURABLE_OBJECT.getByName("triage").search(proposal.query, 1, "runbook");
+		const top = await sandbox().search(proposal.query, 1, "runbook");
 		expect(top[0].failure_type).toBe(failureType);
 		expect(proposal.evidence[0]).toBe(top[0].id);
 		expect(proposal.outcome).toMatchObject({ status: "needs_human", actionId: null });
@@ -61,17 +62,17 @@ describe("RemediationWorkflow steps 1 to 3", () => {
 		const { id } = (await res.json()) as { id: string };
 		expect(typeof id).toBe("string");
 		expect((await post("/api/remediations", { scenario: "explodes" })).status).toBe(400);
-		expect((await SELF.fetch(`${BASE}/api/remediations`, { method: "POST", body: "{" })).status).toBe(400);
+		expect((await visit(`${BASE}/api/remediations`, { method: "POST", body: "{" })).status).toBe(400);
 		// An empty POST reaches a deployed Worker with a non-null, zero-length body.
-		const empty = await SELF.fetch(`${BASE}/api/remediations`, { method: "POST", body: "" });
+		const empty = await visit(`${BASE}/api/remediations`, { method: "POST", body: "" });
 		expect(empty.status).toBe(202);
 		expect(((await empty.json()) as { params: unknown }).params).toEqual({ scenario: "heals" });
 
-		const status = await SELF.fetch(`${BASE}/api/remediations/${id}`);
+		const status = await visit(`${BASE}/api/remediations/${id}`);
 		expect(status.status).toBe(200);
 		expect(((await status.json()) as { id: string }).id).toBe(id);
 
-		expect((await SELF.fetch(`${BASE}/api/remediations/no-such-instance`)).status).toBe(404);
-		expect((await SELF.fetch(`${BASE}/api/remediations`, { method: "PUT" })).status).toBe(405);
+		expect((await visit(`${BASE}/api/remediations/no-such-instance`)).status).toBe(404);
+		expect((await visit(`${BASE}/api/remediations`, { method: "PUT" })).status).toBe(405);
 	});
 });

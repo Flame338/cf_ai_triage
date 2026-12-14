@@ -1,6 +1,7 @@
-import { SELF, env, introspectWorkflowInstance } from "cloudflare:test";
+import { env, introspectWorkflowInstance } from "cloudflare:test";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
+import { visit, sandbox, createRun, signed } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHandler } from "../../src/index";
 import type { ChatEntry } from "../../src/core/chat";
@@ -37,12 +38,12 @@ function failingModel() {
 	});
 }
 
-function ask(model: MockLanguageModelV4, body: unknown): Promise<Response> {
+async function ask(model: MockLanguageModelV4, body: unknown): Promise<Response> {
 	const request = new Request(`${BASE}/api/chat/stream`, { method: "POST", body: JSON.stringify(body) });
 	return createHandler(
 		() => async () => "unused",
 		() => model,
-	).fetch(request, env);
+	).fetch(await signed(request), env);
 }
 
 /** The body the AI SDK chat transport sends. */
@@ -70,15 +71,15 @@ function grounding(all: Chunk[]): Grounding {
 }
 
 function history(): Promise<ChatEntry[]> {
-	return env.MY_DURABLE_OBJECT.getByName("triage")
+	return sandbox()
 		.chatContext("history")
 		.then((c) => c.history);
 }
 
 describe("POST /api/chat/stream", () => {
 	beforeEach(async () => {
-		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
-		expect((await SELF.fetch(`${BASE}/api/chaos/db_pool_exhaustion`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/chaos/db_pool_exhaustion`, { method: "POST" })).status).toBe(200);
 	});
 
 	it("streams the draft, then a data-grounding part with invented ids stripped, and stores the turn", async () => {
@@ -134,7 +135,7 @@ describe("POST /api/chat/stream", () => {
 			expect(res.status, JSON.stringify(body)).toBe(400);
 			expect(await res.json()).toHaveProperty("error");
 		}
-		const wrong = await createHandler(() => async () => "unused", () => model).fetch(new Request(`${BASE}/api/chat/stream`), env);
+		const wrong = await createHandler(() => async () => "unused", () => model).fetch(await signed(new Request(`${BASE}/api/chat/stream`)), env);
 		expect(wrong.status).toBe(405);
 		expect(model.doStreamCalls).toHaveLength(0);
 	});
@@ -148,9 +149,9 @@ describe("approving a run through /api/chat/stream", () => {
 	};
 
 	beforeEach(async () => {
-		expect((await SELF.fetch(`${BASE}/api/kill-switch`, { method: "POST", body: JSON.stringify({ enabled: false }) })).status).toBe(200);
-		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
-		expect((await SELF.fetch(`${BASE}/api/chaos/oom_memory_leak`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/kill-switch`, { method: "POST", body: JSON.stringify({ enabled: false }) })).status).toBe(200);
+		expect((await visit(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/chaos/oom_memory_leak`, { method: "POST" })).status).toBe(200);
 	});
 
 	it("holds /approve, then sends it on confirm, without calling the model", async () => {
@@ -160,7 +161,7 @@ describe("approving a run through /api/chat/stream", () => {
 			await m.disableSleeps();
 			await m.mockStepResult({ name: "llama-diagnose" }, rollback);
 		});
-		await env.REMEDIATION_WORKFLOW.create({ id: "stream-run-1", params: {} });
+		await createRun({ id: "stream-run-1", params: {} });
 		await instance.waitForStepResult({ name: "decide-approval" });
 
 		const model = streamingModel(["unused"]);

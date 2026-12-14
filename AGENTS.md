@@ -37,6 +37,7 @@ Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run 
 - KEDB fingerprints and the verify loop: `docs/kedb.md`
 - Workers Free plan CPU and memory measurements: `docs/free-plan-fit.md`
 - LuxCore WASM build flags and sizes: `src/luxcore/README.md`
+- Visitor sandboxes, rate limits and the AI budget (threat model): "Visitor sandboxes and abuse limits" in README.md
 - Prompt history and commit trailers: `CLAUDE.md`
 - Current Workers, Durable Objects and Workers AI APIs: https://developers.cloudflare.com/workers/ (read before changing bindings, migrations or AI calls)
 

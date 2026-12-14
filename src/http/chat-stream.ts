@@ -1,25 +1,40 @@
 import { createUIMessageStream, createUIMessageStreamResponse, streamText, type LanguageModel, type UIMessage } from "ai";
-import { buildChatPrompt, CHAT_MAX_TOKENS, CHAT_TEMPERATURE, citableIds, citedSources, verifyCitations } from "../core/chat";
+import { buildChatPrompt, CHAT_MAX_TOKENS, CHAT_TEMPERATURE, citableIds, citedSources, verifyCitations, type ChatContext } from "../core/chat";
+import { estimateNeurons } from "../core/budget";
+import type { ChatMessage } from "../core/diagnosis";
 import { buildGrounding, MODEL_UNAVAILABLE, type Grounding } from "../core/chat-stream";
-import { decodeChatStreamRequest, decodeModelText } from "../core/boundaries";
+import { decodeChatStreamRequest, decodeModelText, type SessionId } from "../core/boundaries";
 import { readJson } from "./body";
-import { answerChatCommand } from "./chat-command";
+import { admitAi } from "./admission";
+import { answerChatCommand, type CommandOutcome } from "./chat-command";
 import { triage } from "./runs";
 
 export type ChatUIMessage = UIMessage<never, { grounding: Grounding }>;
 
 const TEXT_ID = "answer";
 
+type Turn = { kind: "command"; outcome: CommandOutcome } | { kind: "model"; context: ChatContext; prompt: ChatMessage[] };
+
 /**
  * POST /api/chat/stream. One assistant message per request: a text part (the model's draft token by token, or
  * a command's reply in one piece) and, once the answer is final, a `data-grounding` part. The turn is stored
  * only after that, so a failed model call leaves no half turn.
  */
-export async function streamChat(request: Request, env: Env, model: LanguageModel): Promise<Response> {
+export async function streamChat(request: Request, env: Env, sid: SessionId, model: LanguageModel): Promise<Response> {
 	const body = await readJson(request, decodeChatStreamRequest);
 	if (!body.ok) return Response.json({ error: body.error }, { status: 400 });
 	const { message, approver } = body.value;
-	const stub = triage(env);
+	const stub = triage(env, sid);
+	const outcome = await answerChatCommand(env, sid, message, approver);
+	let turn: Turn;
+	if (outcome !== null) turn = { kind: "command", outcome };
+	else {
+		const context = await stub.chatContext(message);
+		const prompt = buildChatPrompt(context, message);
+		const admission = await admitAi(env, estimateNeurons(prompt, CHAT_MAX_TOKENS));
+		if (!admission.admitted) return admission.response;
+		turn = { kind: "model", context, prompt };
+	}
 
 	const stream = createUIMessageStream<ChatUIMessage>({
 		onError: (error) => {
@@ -28,8 +43,8 @@ export async function streamChat(request: Request, env: Env, model: LanguageMode
 		},
 		execute: async ({ writer }) => {
 			writer.write({ type: "start" });
-			const command = await answerChatCommand(env, message, approver);
-			if (command !== null) {
+			if (turn.kind === "command") {
+				const command = turn.outcome;
 				writer.write({ type: "text-start", id: TEXT_ID });
 				writer.write({ type: "text-delta", id: TEXT_ID, delta: command.reply });
 				writer.write({ type: "text-end", id: TEXT_ID });
@@ -39,8 +54,8 @@ export async function streamChat(request: Request, env: Env, model: LanguageMode
 				return;
 			}
 
-			const context = await stub.chatContext(message);
-			const [system, ...turns] = buildChatPrompt(context, message);
+			const { context } = turn;
+			const [system, ...turns] = turn.prompt;
 			let draft = "";
 			let failure: string | null = null;
 			try {

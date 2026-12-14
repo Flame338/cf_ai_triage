@@ -5,7 +5,8 @@ import type { ProposalView } from "../core/console";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
 import type { DiagnosisNotes } from "../core/learn";
-import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "../core/diagnosis";
+import { buildDiagnosisPrompt, DIAGNOSE_MAX_TOKENS, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type ModelRunner, type Telemetry } from "../core/diagnosis";
+import { AI_BUDGET_EXHAUSTED, AI_BUDGET_NAME, estimateNeurons } from "../core/budget";
 
 /** Workflow input; a missing scenario means the fix heals. Decoded again in run(), since a direct create can pass anything. */
 export type RemediationInput = Partial<RemediationParams>;
@@ -36,6 +37,8 @@ export const APPROVAL_EVENT = "approval";
 /** No answer by then means no action. */
 const APPROVAL_TIMEOUT = "30 minutes";
 
+type SandboxStub = ReturnType<Env["SANDBOXES"]["getByName"]>;
+
 const RUNBOOK_HITS = 3;
 const POSTMORTEM_HITS = 2;
 
@@ -57,16 +60,17 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		const params = decodeRemediationParams(event.payload);
 		if (!params.ok) throw new Error(`invalid remediation params: ${params.error}`);
 		const runId = event.instanceId;
+		const sandbox = this.env.SANDBOXES.getByName(`sandbox:${params.value.sandbox}`);
 
-		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => this.triage().collectTelemetry());
+		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => sandbox.collectTelemetry());
 		if (telemetry.health.status === "HEALTHY") {
 			return { status: "no_incident", health: telemetry.health };
 		}
 
-		const lookup = await step.do("kedb-lookup", DO_STEP, async (): Promise<KedbLookup> => this.triage().lookupKnownError(runId, telemetry.templates));
-		const proposal: Proposal = lookup.hit ? { source: "kedb", match: lookup } : await this.diagnose(step, telemetry);
+		const lookup = await step.do("kedb-lookup", DO_STEP, async (): Promise<KedbLookup> => sandbox.lookupKnownError(runId, telemetry.templates));
+		const proposal: Proposal = lookup.hit ? { source: "kedb", match: lookup } : await this.diagnose(step, sandbox, telemetry);
 
-		const decision = await step.do("decide-approval", DO_STEP, async (): Promise<RecordedDecision> => this.triage().decideApproval(runId, toProposalView(proposal)));
+		const decision = await step.do("decide-approval", DO_STEP, async (): Promise<RecordedDecision> => sandbox.decideApproval(runId, toProposalView(proposal)));
 		const diagnosed = { status: "diagnosed" as const, health: telemetry.health, templates: telemetry.templates, proposal, decision };
 
 		const action = decision.verdict === "deny" ? null : decision.actionId;
@@ -78,23 +82,23 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		let record: ApprovalRecord = { status: "not_needed" };
 		if (decision.verdict === "require_approval") {
 			record = await this.awaitApproval(step);
-			await step.do("record-approval", DO_STEP, async () => this.triage().recordApproval(runId, record));
+			await step.do("record-approval", DO_STEP, async () => sandbox.recordApproval(runId, record));
 			if (record.status !== "approved") {
 				return { ...diagnosed, approval: record, applied: null, verification: null };
 			}
 			approval = { kind: "human", by: record.by };
 		}
 
-		const applied = await step.do("apply-remediation", DO_STEP, async (): Promise<ApplyResult> => this.triage().applyRemediation(runId, action, approval));
+		const applied = await step.do("apply-remediation", DO_STEP, async (): Promise<ApplyResult> => sandbox.applyRemediation(runId, action, approval));
 		if (applied.status !== "applied") {
 			return { ...diagnosed, approval: record, applied, verification: null };
 		}
 
 		const { appliedAtMs } = applied;
-		await step.do("emit-post-action", DO_STEP, async (): Promise<number> => this.triage().emitPostAction(runId, appliedAtMs, params.value.scenario));
+		await step.do("emit-post-action", DO_STEP, async (): Promise<number> => sandbox.emitPostAction(runId, appliedAtMs, params.value.scenario));
 		await step.sleep("stabilize", `${this.stabilizationSeconds()} seconds`);
 		const verification = await step.do("verify-healing", DO_STEP, async (): Promise<Verification> =>
-			this.triage().verifyHealing(runId, {
+			sandbox.verifyHealing(runId, {
 				appliedAtMs,
 				actionId: action,
 				templates: telemetry.templates,
@@ -106,18 +110,17 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 	}
 
 	/** The slow path: search runbooks and postmortems, then ask the model. */
-	private async diagnose(step: WorkflowStep, telemetry: Telemetry): Promise<Proposal> {
+	private async diagnose(step: WorkflowStep, sandbox: SandboxStub, telemetry: Telemetry): Promise<Proposal> {
 		const query = searchQueryFor(telemetry);
 		const evidence = await step.do("luxcore-search", DO_STEP, async (): Promise<Evidence[]> => {
 			if (query === "") return [];
-			const stub = this.triage();
-			const [runbooks, postmortems] = await Promise.all([stub.search(query, RUNBOOK_HITS, "runbook"), stub.search(query, POSTMORTEM_HITS, "postmortem")]);
+			const [runbooks, postmortems] = await Promise.all([sandbox.search(query, RUNBOOK_HITS, "runbook"), sandbox.search(query, POSTMORTEM_HITS, "postmortem")]);
 			return [...runbooks, ...postmortems].map((hit) => ({ id: hit.id, kind: hit.kind, failureType: hit.failure_type, title: hit.title, snippet: hit.snippet }));
 		});
 
 		let outcome: DiagnoseOutcome;
 		try {
-			outcome = await step.do("llama-diagnose", AI_STEP, async () => diagnose(workersAiRunner(this.env.AI), buildDiagnosisPrompt(telemetry, evidence)));
+			outcome = await step.do("llama-diagnose", AI_STEP, async () => diagnose(this.budgetedRunner(), buildDiagnosisPrompt(telemetry, evidence)));
 		} catch (error) {
 			// Retries are spent (Workers AI down or over quota); fall back rather than fail the instance.
 			outcome = needsHuman("Workers AI did not answer", 0, [error instanceof Error ? error.message : String(error)]);
@@ -147,8 +150,12 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		return answer.value.approved ? { status: "approved", by: answer.value.by } : { status: "rejected", by: answer.value.by };
 	}
 
-	private triage() {
-		return this.env.MY_DURABLE_OBJECT.getByName("triage");
+	private budgetedRunner(): ModelRunner {
+		const run = workersAiRunner(this.env.AI);
+		return async (messages) => {
+			if (!(await this.env.AI_BUDGET.getByName(AI_BUDGET_NAME).take(estimateNeurons(messages, DIAGNOSE_MAX_TOKENS))).ok) throw new Error(AI_BUDGET_EXHAUSTED);
+			return run(messages);
+		};
 	}
 }
 

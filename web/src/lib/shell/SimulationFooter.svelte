@@ -8,7 +8,7 @@
 <footer class="border-t border-outline-variant bg-surface-container-low">
 	<div class="max-w-[1440px] mx-auto px-gutter-lg md:px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
 		<div class="flex flex-wrap items-center gap-gutter-sm">
-			<span class="font-label text-label-sm text-on-surface-variant mr-gutter-xs">DEMO / FAULT SIMULATION</span>
+			<span class="font-label text-label-sm text-on-surface-variant mr-gutter-xs" title="Faults, runs, chat and the KEDB here are yours alone; this sandbox is deleted after a day unused">YOUR SANDBOX / FAULT SIMULATION</span>
 			{#each FAILURE_TYPES as failureType, i (failureType)}
 				<button
 					type="button"
@@ -24,11 +24,11 @@
 		<button
 			type="button"
 			disabled={live.busy}
-			title="Clears incident logs and returns health to HEALTHY; keeps the KEDB and learned postmortems (key R)"
+			title="Clears your sandbox's incident logs and chat and returns it to HEALTHY; keeps its KEDB and learned postmortems. Other visitors are not affected (key R)"
 			onclick={() => live.reset()}
 			class="font-mono text-mono-sm text-on-surface-variant hover:text-on-surface transition-colors duration-state-change ease-out disabled:opacity-50"
 		>
-			[R] Reset Demo
+			[R] Reset Sandbox
 		</button>
 	</div>
 </footer>

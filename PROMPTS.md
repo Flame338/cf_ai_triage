@@ -932,3 +932,79 @@ Session `8b627b3a-52d0-4091-ae5a-b41eac51450f` · commit `b697c86`
 ```text
 Raise a PR, watch CI
 ```
+
+## 2026-12-14 00:58:27 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `fe1a4e5`
+
+```text
+
+
+<pasted_content id="b914">
+Goal: Keep the live demo open with no login friction while isolating visitors in ephemeral per-visitor silos and defending the Cloudflare Free tier (100k requests/day, 100k SQLite row writes/day, 10k Workers AI neurons/day) against Denial of Wallet and Sybil abuse.
+
+* Strict session management: Mint an HMAC-signed `triage_sid` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-` prefix) using `crypto.randomUUID()`. Reject unsigned or malformed values and never accept a sandbox ID from headers or query strings, preventing session fixation and forged-UUID bypasses of `SANDBOX_LIMITER`.
+* Silo model: Change `triage(env)` in runs.ts to `triage(env, sid)` (`MY_DURABLE_OBJECT.getByName(\`sandbox:${sid}`)`), threading`sid`through every HTTP route, WebSocket upgrade, and chat stream. Add`sandbox`to`RemediationParams`in [boundaries.ts](file:///f:/cf_ai_triage/src/core/boundaries.ts) so`RemediationWorkflow` writes back to the originating silo.
+* BOLA prevention: Record each workflow `runId` in the originating sandbox DO on `POST /api/remediations` before returning `202`. Require SQLite membership (not just the 8-item `RECENT_RUNS` slice) on `GET /api/remediations/:id`, `POST /api/remediations/:id/approval`, and chat approval, returning `404` otherwise.
+* Debounced sliding-window TTL: Extend each sandbox's 24-hour alarm only when the remaining lease drops below 23 hours (preserving Free-tier SQLite row-write quota); on expiry, call `ctx.storage.deleteAll()`. New silos self-seed as Reset Demo does.
+* Two-tier admission control & load shedding:
+   * Local approximate rate limits (`ratelimits` in wrangler.jsonc, period `10` or `60` s, distinct `namespace_id` values in `previews`): `AI_LIMITER` (by `sid`) on `/api/chat`, `/api/chat/stream`, and `/api/remediations`; `WRITE_LIMITER` (by `sid`) on chaos, reset, kill-switch, approval, and deletes; `SANDBOX_LIMITER` (by `CF-Connecting-IP`) when minting a new signed `sid`. Respond with RFC 6585 `429 Too Many Requests`, `Retry-After`, and a JSON error body.
+   * Strongly consistent global quota (fail-closed load shedding): Add a singleton `getByName("budget")` Durable Object counting Workers AI invocations (or estimated neurons) per UTC day against a cap safely under the 10,000 neurons/day Free allowance. Check it before every `env.AI.run` call (including chat streams and workflow `llama-diagnose` retries) and shed load with `503` once exhausted, leaving KEDB fast-path runs and non-AI routes operational.
+* Console & README: Label state as an isolated visitor sandbox, keep Reset Demo scoped to it, surface `429`/`503` errors, and replace "No authentication" in README.md with the silo, Sybil, and Denial-of-Wallet threat model (noting that IP rotation still mints silos and the global budget DO is what caps AI spend).
+
+Done when: Workers tests verify silo isolation across two `sid`s, BOLA `404`s on cross-sandbox run IDs (including right after `POST /api/remediations`), `429` + `Retry-After` on each local limiter, `503` load shedding past the daily global budget, and `npm run check` passes.
+</pasted_content id="b914">
+
+```
+
+## 2026-12-14 09:32:45 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `fe1a4e5`
+
+```text
+Continue
+```
+
+## 2026-12-14 09:38:40 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `e0f1207`
+
+```text
+I want you to run /pstack:no-prose & /pstack:no-comments over these commits
+```
+
+## 2026-12-14 09:46:53 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `34e535b`
+
+```text
+Rename it here
+```
+
+## 2026-12-14 09:48:19 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `513b06a`
+
+```text
+<create-pr-command>
+## Overview
+
+Create a pull request for the changes in this session, ready for review (not a draft).
+
+## Steps
+
+1. Check for uncommitted changes. If any exist, stage and commit them with a message that describes what changed and why.
+2. Push the branch to the remote.
+3. Open the PR with `gh pr create`. Do not pass `--draft`: the user chose “Create PR”, not “Create draft PR”, for this request, and that explicit choice overrides any saved memory, standing instruction, or earlier plan to open it as a draft. When the target below names a base branch and that branch exists on origin (`git ls-remote --heads origin <base>`), pass it with `--base`; otherwise leave `--base` off and let gh infer it. Write a title that summarizes the change and a body that covers what changed, why, and anything a reviewer should know. If the repo has a PR template, follow it.
+4. Report the PR URL when done. Wrap the URL in a `<pr-created>` tag on its own line so the UI can render a live status card, like this: `<pr-created>https://github.com/owner/repo/pull/123</pr-created>`
+
+If an open PR already exists for this branch, push any new commits and report the existing URL wrapped in the same `<pr-created>` tag instead of creating a duplicate, and leave that PR's draft or ready state as it is.
+
+## Target
+
+Repository: Flame338/cf_ai_triage
+Branch: claude/visitor-sandboxes
+Base branch: main
+Working directory: F:\cf_ai_triage
+</create-pr-command>
+```
