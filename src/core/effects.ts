@@ -36,8 +36,9 @@ export interface RemediationTarget {
 	observe(since: Since): Promise<Observation>;
 }
 
+/** Visitor runs always get the simulator; only an operator run, started with account credentials, can reach the real target. */
 export function targetSpecOf(params: RemediationParams, toggle: TargetKind = "simulated"): TargetSpec {
-	return toggle === "cloudflare" ? { kind: "cloudflare" } : { kind: "simulated", scenario: params.scenario };
+	return toggle === "cloudflare" && params.operator ? { kind: "cloudflare" } : { kind: "simulated", scenario: params.scenario };
 }
 
 export function decodeTargetToggle(value: unknown): TargetKind {

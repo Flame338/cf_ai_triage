@@ -72,6 +72,8 @@ The live demo has no login. Each visitor instead gets a sandbox of their own, an
 
 **Run ownership.** The Workflows binding can look up any run id, so `POST /api/remediations` records the new id in the sandbox's `sandbox_runs` table before it answers 202. Reading a run, approving it over HTTP and approving it from chat all check that table first, and answer 404 for a run the sandbox did not start, the same as for an id that never existed.
 
+**Operator runs.** Visitor runs always use the simulator. `POST /api/remediations` starts every run with `operator: false`, and the request body cannot change that. The real Cloudflare target is used only when `REMEDIATION_TARGET` is `cloudflare` and the run says `operator: true`. Only someone holding the account's credentials can start such a run, with `wrangler workflows trigger cf-ai-triage-remediation '{"sandbox":"<uuid>","operator":true}'`. The sandbox still supplies the simulated incident. A visitor therefore cannot roll back a real Worker even with the toggle on.
+
 **Expiry.** A sandbox holds a 24-hour lease as its Durable Object alarm. To save row writes, the alarm only moves once less than 23 hours are left, so a busy sandbox rewrites it at most once an hour. When the alarm fires, the object calls `ctx.storage.deleteAll()` and closes its sockets. If the visitor comes back, the sandbox seeds itself again.
 
 **Admission control.** Three Workers rate limiters, each counting over 60 seconds, answer `429 Too Many Requests` with `Retry-After` and a JSON reason:
@@ -99,6 +101,7 @@ These limits are approximate and counted per Cloudflare location, so they slow a
 ## Not built yet
 
 - **Voice input.** Chat is typed only.
+- **The real remediation target is groundwork.** Effects and observation through the Cloudflare API exist behind `REMEDIATION_TARGET`, but this assignment's deployment leaves it off and binds no API token, so the live demo only ever drives the simulator. Incident detection is still simulated, and the adapter has made no live API call.
 - **No user accounts.** Visitors are isolated from each other, but nobody is identified within a sandbox. The approval payload only checks that `by` is a string of 1 to 64 characters, so the audit trail records an unverified name. An answer sent from chat is recorded as `chat`.
 - **Only diagnosis time is compared.** The run card puts a fast-path run's time from KEDB lookup to decision next to the last slow-path run's, read from the guard check timestamps. Each generated postmortem records its own end-to-end time to resolve, but nothing compares those.
 

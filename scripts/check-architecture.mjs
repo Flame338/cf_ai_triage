@@ -63,6 +63,9 @@ for (const mod of src) {
 		if (mod.path !== TARGET_MODULE && TARGET_RPC.test(bare)) {
 			fail("effects-port", mod.path, n, `Calls ${bare.match(TARGET_RPC)[1]} on the Durable Object directly.`, `Go through the RemediationTarget that ${TARGET_MODULE} builds.`);
 		}
+		if (/\boperator:\s*true\b/.test(bare)) {
+			fail("operator-only", mod.path, n, "Starts a run as an operator.", "Only someone with Cloudflare account credentials starts operator runs, with wrangler workflows trigger; Worker code always passes operator: false.");
+		}
 		if (!OUTBOX_CALLERS.has(mod.path) && OUTBOX_RPC.test(bare)) {
 			fail("effects-port", mod.path, n, "Calls effectOutbox outside a RemediationTarget adapter.", `Only ${[...OUTBOX_CALLERS].join(" and ")} plan and settle effects; applyNow writes the row.`);
 		}

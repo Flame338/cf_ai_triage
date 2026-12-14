@@ -14,8 +14,10 @@ describe("effects port", () => {
 	it("maps workflow params to the simulated target", () => {
 		const sandbox = "00000000-0000-4000-8000-000000000000";
 		if (!isSessionId(sandbox)) throw new Error("expected a session id");
-		expect(targetSpecOf({ scenario: "persists", sandbox })).toEqual({ kind: "simulated", scenario: "persists" });
-		expect(targetSpecOf({ scenario: "persists", sandbox }, "cloudflare")).toEqual({ kind: "cloudflare" });
+		expect(targetSpecOf({ scenario: "persists", sandbox, operator: false })).toEqual({ kind: "simulated", scenario: "persists" });
+		expect(targetSpecOf({ scenario: "persists", sandbox, operator: true })).toEqual({ kind: "simulated", scenario: "persists" });
+		expect(targetSpecOf({ scenario: "persists", sandbox, operator: false }, "cloudflare")).toEqual({ kind: "simulated", scenario: "persists" });
+		expect(targetSpecOf({ scenario: "persists", sandbox, operator: true }, "cloudflare")).toEqual({ kind: "cloudflare" });
 	});
 
 	it("keeps the simulator unless the toggle says exactly cloudflare", () => {

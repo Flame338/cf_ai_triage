@@ -3,9 +3,9 @@ import { ALLOWED_LATENESS_MS, CONTROL_WINDOW_MS, OBSERVE_WINDOW_MS, RequestBudge
 import type { ActionId } from "../../src/core/actions";
 import type { Effect, Since } from "../../src/core/effects";
 import { cloudflareTarget } from "../../src/remediation/cloudflare-target";
-import { remediationTarget } from "../../src/remediation/target";
+import { remediationTarget, targetSpecFor } from "../../src/remediation/target";
 import { ACCOUNT, ENV, FakeCloudflare, ok, SCRIPT, TOKEN } from "./fake-cloudflare";
-import { sandbox, visit } from "./session";
+import { SID, sandbox, visit } from "./session";
 
 const BASE = "https://triage.test";
 const CONFIG = { accountId: ACCOUNT, apiToken: TOKEN, scriptName: SCRIPT };
@@ -211,6 +211,13 @@ describe("verify-healing after a skipped effect", () => {
 });
 
 describe("cloudflare target: toggle", () => {
+	it("keeps visitor runs on the simulator even with the toggle on", () => {
+		const on = { REMEDIATION_TARGET: "cloudflare" };
+		expect(targetSpecFor({ scenario: "persists", sandbox: SID, operator: false }, on)).toEqual({ kind: "simulated", scenario: "persists" });
+		expect(targetSpecFor({ scenario: "persists", sandbox: SID, operator: true }, on)).toEqual({ kind: "cloudflare" });
+		expect(targetSpecFor({ scenario: "persists", sandbox: SID, operator: true }, {})).toEqual({ kind: "simulated", scenario: "persists" });
+	});
+
 	it("cannot be built without its settings, and none are bound in wrangler.jsonc", () => {
 		expect(() => remediationTarget(sandbox(), { kind: "cloudflare" }, {})).toThrow("the cloudflare target needs CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and REMEDIATION_TARGET_SCRIPT");
 		expect(() => remediationTarget(sandbox(), { kind: "cloudflare" }, ENV, new FakeCloudflare(T).deps())).not.toThrow();
