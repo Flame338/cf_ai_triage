@@ -188,12 +188,10 @@ export function decodeDailyNeurons(value: unknown): ParseResult<number> {
 export const DEFAULT_STABILIZATION_SECONDS = 30;
 const MAX_STABILIZATION_SECONDS = 3_600;
 
-export function decodeStabilizationSeconds(value: unknown): ParseResult<number> {
+export function stabilizationWindow(value: unknown): { seconds: number; invalid: string | null } {
 	const seconds = typeof value === "string" && value.trim() !== "" ? Number(value) : typeof value === "number" ? value : Number.NaN;
-	if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_STABILIZATION_SECONDS) {
-		return { ok: false, error: `VERIFY_STABILIZATION_SECONDS must be a whole number of seconds from 0 to ${MAX_STABILIZATION_SECONDS}, got ${JSON.stringify(value)}` };
-	}
-	return { ok: true, value: seconds };
+	if (Number.isInteger(seconds) && seconds >= 0 && seconds <= MAX_STABILIZATION_SECONDS) return { seconds, invalid: null };
+	return { seconds: DEFAULT_STABILIZATION_SECONDS, invalid: `VERIFY_STABILIZATION_SECONDS must be a whole number of seconds from 0 to ${MAX_STABILIZATION_SECONDS}, got ${JSON.stringify(value)}` };
 }
 
 const MAX_CHAT_MESSAGE_LENGTH = 500;

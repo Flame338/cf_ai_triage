@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { renewedLease } from "../../src/core/lease";
+import { Lease } from "../../src/core/lease";
 import type { RequestSource, TargetError, TargetRequest, TargetRollback, TargetStats } from "../../src/core/target-api";
 import { RELEASES } from "./pricing";
 
@@ -76,19 +76,19 @@ export interface ActiveConfig {
  * An object named `capability:<token>` holds only the sandbox its token opens.
  */
 export class TargetObject extends DurableObject<object> {
-	private leaseUntil: number | null = null;
+	private lease!: Lease;
 	private migrated = false;
 
 	constructor(ctx: DurableObjectState, env: object) {
 		super(ctx, env);
 		ctx.blockConcurrencyWhile(async () => {
-			this.leaseUntil = await ctx.storage.getAlarm();
+			this.lease = await Lease.open(ctx.storage);
 		});
 	}
 
 	async alarm(): Promise<void> {
 		await this.ctx.storage.deleteAll();
-		this.leaseUntil = null;
+		this.lease.clear();
 		this.migrated = false;
 	}
 
@@ -224,11 +224,7 @@ export class TargetObject extends DurableObject<object> {
 			for (const [name, type] of REQUEST_COLUMNS) if (!have.has(name)) sql.exec(`ALTER TABLE requests ADD COLUMN ${name} ${type}`);
 			this.migrated = true;
 		}
-		const next = renewedLease(this.leaseUntil, Date.now());
-		if (next !== null) {
-			this.leaseUntil = next;
-			void this.ctx.storage.setAlarm(next);
-		}
+		this.lease.renew();
 		return sql;
 	}
 }

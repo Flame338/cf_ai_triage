@@ -1,6 +1,8 @@
+import type { FailureType } from "../core/seed";
 import type { PostActionScenario } from "../core/chaos";
 import type { Telemetry } from "../core/diagnosis";
-import { effectKey, type Effect, type EffectReceipt, type Observation, type RemediationTarget, type Since, type TargetSpec } from "../core/effects";
+import { isSimulatedFailureType } from "../core/chaos";
+import { effectKey, type BreakResult, type Effect, type EffectReceipt, type Observation, type RemediationTarget, type Since, type TargetSpec } from "../core/effects";
 import type { TargetApi } from "../core/target-api";
 import { serviceTarget } from "./service-target";
 
@@ -11,13 +13,27 @@ export function remediationTarget(sandbox: SandboxStub, sandboxId: string, spec:
 		case "simulated":
 			return simulatedTarget(sandbox, spec.scenario);
 		case "service":
-			return serviceTarget(checkout, sandboxId, async () => (await sandbox.collectTelemetry()).health, (requests) => sandbox.recordTargetRequests(requests));
+			return serviceTarget(checkout, sandboxId, {
+				health: async () => (await sandbox.collectTelemetry()).health,
+				recordRequests: (requests) => sandbox.recordTargetRequests(requests),
+				open: () => sandbox.chaos("bad_config_deploy"),
+				reset: () => sandbox.reset(),
+				settle: (burst, errors) => sandbox.settleBreak(burst, errors),
+			});
 	}
+}
+
+export async function resetEverything(sandbox: SandboxStub, sandboxId: string, checkout: TargetApi): Promise<void> {
+	await remediationTarget(sandbox, sandboxId, { kind: "service" }, checkout).reset();
 }
 
 function simulatedTarget(sandbox: SandboxStub, scenario: PostActionScenario): RemediationTarget {
 	return {
 		kind: "simulated",
+		break: async (failureType: FailureType): Promise<BreakResult> => (isSimulatedFailureType(failureType) ? sandbox.chaos(failureType) : { ok: false, unavailable: `${failureType} is not a simulated failure` }),
+		reset: async (): Promise<void> => {
+			await sandbox.reset();
+		},
 		collectTelemetry: async (): Promise<Telemetry> => sandbox.collectTelemetry(),
 		perform: async (effect: Effect): Promise<EffectReceipt> => ({ key: effectKey(effect), status: "performed", observedLines: await sandbox.emitPostAction(effect.runId, effect.appliedAtMs, scenario) }),
 		observe: async ({ appliedAtMs }: Since): Promise<Observation> => ({ status: "observed", window: await sandbox.observePostAction(appliedAtMs), control: "closed_system" }),

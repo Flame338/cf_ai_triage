@@ -1,7 +1,7 @@
 export type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, PhaseView, ProposalView, RunPhase, RunStage, RunStatus, RunView, SearchHit, StageState } from "../../../src/core/console";
 export type { Health, HealthStatus, LogLine, PostActionScenario, Verdict } from "../../../src/core/chaos";
 export type { ChatEntry } from "../../../src/core/chat";
-export type { Grounding } from "../../../src/core/chat-stream";
+export type { Grounding } from "../../../src/core/chat";
 export type { PendingCommand } from "../../../src/core/command";
 export type { Evidence } from "../../../src/core/diagnosis";
 export type { Document, FailureType, Kind } from "../../../src/core/seed";

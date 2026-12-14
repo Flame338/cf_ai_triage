@@ -1,9 +1,8 @@
 import { createAI } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
-import { CHAT_MODEL, workersAiChatRunner } from "./core/chat";
-import { MODEL_UNAVAILABLE } from "./core/chat-stream";
+import { CHAT_MODEL, MODEL_UNAVAILABLE, workersAiChatRunner } from "./core/chat";
 import type { ModelRunner } from "./core/diagnosis";
-import { decodeChatRequest, decodeKillSwitch, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult, type SessionId } from "./core/boundaries";
+import { decodeChatRequest, decodeKillSwitch, decodeRemediationRequest, isFailureType, parseSearchQuery, type SessionId } from "./core/boundaries";
 import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 import { AiBudget } from "./triage/budget";
@@ -11,11 +10,10 @@ import { admit } from "./http/admission";
 import { readJson } from "./http/body";
 import { streamChat } from "./http/chat-stream";
 import { beginChatTurn } from "./http/chat-turn";
-import { sendApproval, triage, viewRun } from "./http/runs";
-import { breakRealApp, realAppCapability, realAppRequests, restoreRealApp } from "./http/real-app";
-import { isSimulatedFailureType } from "./core/chaos";
-import { targetFor } from "./core/effects";
-import { withDate } from "./http/date";
+import { listRuns, sendApproval, startRun, triage, viewRun } from "./http/runs";
+import { realAppCapability, realAppRequests } from "./http/real-app";
+import { specFor } from "./core/effects";
+import { remediationTarget, resetEverything } from "./remediation/target";
 import { resolveSession, withSession } from "./http/session";
 
 import { RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
@@ -27,7 +25,6 @@ const CHAOS_PREFIX = "/api/chaos/";
 const REMEDIATIONS = "/api/remediations";
 const POSTMORTEMS = "/api/postmortems/";
 const DOCUMENTS = "/api/documents/";
-const WORKFLOW_UNAVAILABLE = "remediation runs need a deployed Workflow, and this deployment has none; Worker previews cannot create one, so run them on production or under npm run dev";
 const APPROVAL_SUFFIX = "/approval";
 
 /** The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream. */
@@ -98,32 +95,19 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
 		if (!limited.admitted) return limited.response;
-		await restoreRealApp(env.TARGET, sid);
-		return json(await sandbox.reset());
+		await resetEverything(sandbox, sid, env.TARGET);
+		return json(await sandbox.state());
 	}
 	if (pathname === REMEDIATIONS) {
-		if (method === "GET") {
-			const { runIds } = await sandbox.state();
-			const runs = await Promise.all(runIds.map((id) => viewRun(env, sid, id)));
-			return json({ runs: runs.filter((run) => run !== null) });
-		}
+		if (method === "GET") return json({ runs: await listRuns(env, sid) });
 		if (method !== "POST") return methodNotAllowed("GET, POST");
 		const limited = await aiCalls();
 		if (!limited.admitted) return limited.response;
-		const body = await readOptionalJson(request, decodeRemediationRequest);
+		const body = await readJson(request, decodeRemediationRequest, { optional: true });
 		if (!body.ok) return json({ error: body.error }, 400);
-		const { health } = await sandbox.state();
-		const params = { ...body.value, sandbox: sid, target: targetFor(health.failureType) };
-		let instance: Awaited<ReturnType<Env["REMEDIATION_WORKFLOW"]["create"]>>;
-		try {
-			instance = await env.REMEDIATION_WORKFLOW.create({ params });
-		} catch (error) {
-			// Worker previews bind only to a Workflow that already exists and never create one, so there this always fails.
-			console.error(JSON.stringify({ event: "workflow_create_failed", error: error instanceof Error ? error.message : String(error) }));
-			return json({ error: WORKFLOW_UNAVAILABLE }, 503);
-		}
-		await sandbox.recordRun(instance.id);
-		return json({ id: instance.id, params: body.value, target: params.target, status: await instance.status() }, 202);
+		const started = await startRun(env, sid, body.value);
+		if (!started.ok) return json({ error: started.error }, started.status);
+		return json({ id: started.id, params: started.params, target: started.target, status: started.status }, 202);
 	}
 	if (pathname.startsWith(DOCUMENTS)) {
 		if (method !== "GET") return methodNotAllowed("GET");
@@ -182,7 +166,7 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
 		if (!limited.admitted) return limited.response;
-		const result = isSimulatedFailureType(failureType) ? await sandbox.chaos(failureType) : await breakRealApp(env.TARGET, sandbox, sid);
+		const result = await remediationTarget(sandbox, sid, specFor(failureType), env.TARGET).break(failureType);
 		if ("unavailable" in result) return json({ error: result.unavailable }, 503);
 		if (!result.ok) {
 			return json({ error: `system is ${result.health.status}; reset before injecting another failure`, health: result.health }, 409);
@@ -205,15 +189,11 @@ async function chat(env: Env, sid: SessionId, run: ModelRunner, message: string,
 	return json({ reply: grounding.reply, citedIds: grounding.citedIds, droppedIds: grounding.droppedIds, sources: grounding.sources, messages });
 }
 
-/** Like readJson, but an empty body (which Workers still hands over as a stream) decodes as undefined. */
-async function readOptionalJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>): Promise<ParseResult<T>> {
-	const text = await request.text();
-	if (text.trim() === "") return decode(undefined);
-	try {
-		return decode(JSON.parse(text));
-	} catch {
-		return { ok: false, error: "body must be JSON" };
-	}
+function withDate(response: Response): Response {
+	if (response.webSocket !== null || response.headers.has("Date")) return response;
+	const copy = new Response(response.body, response);
+	copy.headers.set("Date", new Date().toUTCString());
+	return copy;
 }
 
 function methodNotAllowed(allow: string): Response {

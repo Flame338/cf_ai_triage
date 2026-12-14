@@ -1,11 +1,11 @@
 import type { ParseResult } from "../core/boundaries";
 
-export async function readJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>): Promise<ParseResult<T>> {
-	let body: unknown;
+export async function readJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>, options: { optional?: boolean } = {}): Promise<ParseResult<T>> {
+	const text = await request.text();
+	if (options.optional && text.trim() === "") return decode(undefined);
 	try {
-		body = await request.json();
+		return decode(JSON.parse(text));
 	} catch {
 		return { ok: false, error: "body must be JSON" };
 	}
-	return decode(body);
 }

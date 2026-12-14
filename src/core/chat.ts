@@ -45,6 +45,15 @@ export interface ChatContext {
 	history: ChatEntry[];
 }
 
+export const MODEL_UNAVAILABLE = "the assistant is unavailable; try again shortly";
+
+export interface Grounding extends VerifiedReply {
+	sources: Evidence[];
+	held: PendingCommand | null;
+	sent: boolean;
+	entryId: number;
+}
+
 export interface VerifiedReply {
 	reply: string;
 	citedIds: string[];

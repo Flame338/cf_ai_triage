@@ -1,7 +1,7 @@
 import { createUIMessageStream, createUIMessageStreamResponse, streamText, type LanguageModel, type UIMessage } from "ai";
 import { CHAT_MAX_TOKENS, CHAT_TEMPERATURE } from "../core/chat";
 import type { ChatMessage } from "../core/diagnosis";
-import { MODEL_UNAVAILABLE, type Grounding } from "../core/chat-stream";
+import { MODEL_UNAVAILABLE, type Grounding } from "../core/chat";
 import { decodeChatStreamRequest, type SessionId } from "../core/boundaries";
 import { readJson } from "./body";
 import { beginChatTurn } from "./chat-turn";

@@ -1,6 +1,7 @@
 import type { ActionId } from "./actions";
 import type { RemediationParams } from "./boundaries";
 import type { PostActionScenario, Verdict } from "./chaos";
+import type { ChaosResult } from "./console";
 import type { Telemetry } from "./diagnosis";
 import type { FailureType } from "./seed";
 
@@ -29,11 +30,19 @@ export type Observation =
 	| { status: "not_yet"; readyAtMs: number }
 	| { status: "unavailable"; reason: string };
 
+export type BreakResult = ChaosResult | { ok: false; unavailable: string };
+
 export interface RemediationTarget {
 	readonly kind: TargetSpec["kind"];
+	break(failureType: FailureType): Promise<BreakResult>;
+	reset(): Promise<void>;
 	collectTelemetry(): Promise<Telemetry>;
 	perform(effect: Effect): Promise<EffectReceipt>;
 	observe(since: Since): Promise<Observation>;
+}
+
+export function specFor(failureType: FailureType): TargetSpec {
+	return failureType === "bad_config_deploy" ? { kind: "service" } : { kind: "simulated", scenario: "heals" };
 }
 
 export function targetSpecOf(params: RemediationParams): TargetSpec {

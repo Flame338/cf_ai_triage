@@ -1,10 +1,14 @@
 import type { ActionId } from "../../src/core/actions";
-import { remediationTarget } from "../../src/remediation/target";
+import { priceRequest } from "../../src/core/target-api";
+import { remediationTarget, resetEverything } from "../../src/remediation/target";
 import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
 import { SID, sandbox, visit } from "./session";
 import { describeRemediationTargetContract, type Arranged, type Outcome } from "./target-contract";
 
 const BASE = "https://triage.test";
+
+const health = async () => (await sandbox().state()).health;
 
 async function openIncidentAndApply(runId: string, actionId: ActionId) {
 	const post = (path: string) => visit(`${BASE}${path}`, { method: "POST" });
@@ -17,6 +21,10 @@ async function openIncidentAndApply(runId: string, actionId: ActionId) {
 
 describeRemediationTargetContract({
 	name: "simulated",
+	failureType: "upstream_502_cascade",
+	incident: () => remediationTarget(sandbox(), SID, { kind: "simulated", scenario: "heals" }, env.TARGET),
+	health,
+	failing: async () => (await health()).status !== "HEALTHY",
 	async arrange(outcome: Outcome, runId: string): Promise<Arranged> {
 		const { effect, since } = await openIncidentAndApply(runId, "cap_retries");
 		return { target: remediationTarget(sandbox(), SID, { kind: "simulated", scenario: outcome }, env.TARGET), effect, since };
@@ -26,6 +34,10 @@ describeRemediationTargetContract({
 
 describeRemediationTargetContract({
 	name: "service",
+	failureType: "bad_config_deploy",
+	incident: () => remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET),
+	health,
+	failing: async () => (await env.TARGET.handle(SID, priceRequest(0))).status >= 500,
 	outcomes: ["heals", "persists"],
 	async arrange(outcome: Outcome, runId: string): Promise<Arranged> {
 		const post = (path: string) => visit(`${BASE}${path}`, { method: "POST" });
@@ -39,4 +51,14 @@ describeRemediationTargetContract({
 		return { target: remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET), effect, since: { appliedAtMs: applied.appliedAtMs, incidentStartedAtMs } };
 	},
 	async settle() {},
+});
+
+describe("resetEverything", () => {
+	it("puts both the sandbox and the checkout API back to healthy", async () => {
+		await resetEverything(sandbox(), SID, env.TARGET);
+		expect(await remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET).break("bad_config_deploy")).toMatchObject({ ok: true });
+		await resetEverything(sandbox(), SID, env.TARGET);
+		expect((await health()).status).toBe("HEALTHY");
+		expect((await env.TARGET.handle(SID, priceRequest(0))).status).toBe(200);
+	});
 });

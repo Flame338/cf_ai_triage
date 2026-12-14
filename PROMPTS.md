@@ -2104,3 +2104,57 @@ Session `3fe28e2d-8bc3-415c-b29c-1de02de79bb9` · commit `4782e6b`
 ```text
 Fix the top four
 ```
+
+## 2026-12-14 23:37:39 +05:30
+
+Session `0b8aee54-26cc-4ccb-a8a4-514f1a9bdffd` · commit `e18e1c0`
+
+```text
+/pstack:reframe file:///C:/Users/user/AppData/Local/Temp/architecture-review-20261214-2330.html
+
+You're an orchestrator, your job is to plan from candidate 2 - 5 while delegating the work to sonnet agents, whose work you will review so that we can build fast
+```
+
+## 2026-12-14 23:57:51 +05:30
+
+Session `0b8aee54-26cc-4ccb-a8a4-514f1a9bdffd` · commit `deecb89`
+
+```text
+<create-pr-command>
+## Overview
+
+Create a pull request for the changes in this session, ready for review (not a draft).
+
+## Steps
+
+1. Check for uncommitted changes. If any exist, stage and commit them with a message that describes what changed and why.
+2. Push the branch to the remote.
+3. Open the PR with `gh pr create`. Do not pass `--draft`: the user chose “Create PR”, not “Create draft PR”, for this request, and that explicit choice overrides any saved memory, standing instruction, or earlier plan to open it as a draft. When the target below names a base branch and that branch exists on origin (`git ls-remote --heads origin <base>`), pass it with `--base`; otherwise leave `--base` off and let gh infer it. Write a title that summarizes the change and a body that covers what changed, why, and anything a reviewer should know. If the repo has a PR template, follow it.
+4. Report the PR URL when done. Wrap the URL in a `<pr-created>` tag on its own line so the UI can render a live status card, like this: `<pr-created>https://github.com/owner/repo/pull/123</pr-created>`
+
+If an open PR already exists for this branch, push any new commits and report the existing URL wrapped in the same `<pr-created>` tag instead of creating a duplicate, and leave that PR's draft or ready state as it is.
+
+## Target
+
+Repository: Flame338/cf_ai_triage
+Branch: claude/chat-turn
+Base branch: main
+Working directory: F:\cf_ai_triage
+</create-pr-command>
+```
+
+## 2026-12-14 23:58:36 +05:30
+
+Session `0b8aee54-26cc-4ccb-a8a4-514f1a9bdffd` · commit `deecb89`
+
+```text
+Walk through the app and make sure nothing is broken locally first, then I'll merge
+```
+
+## 2026-12-14 23:58:57 +05:30
+
+Session `0b8aee54-26cc-4ccb-a8a4-514f1a9bdffd` · commit `deecb89`
+
+```text
+Also, clean up the worktrees after
+```

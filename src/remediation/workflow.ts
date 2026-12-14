@@ -1,5 +1,5 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
-import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
+import { decodeApprovalAnswer, decodeRemediationParams, DEFAULT_STABILIZATION_SECONDS, stabilizationWindow, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
 import type { Health } from "../core/chaos";
 import { evidenceOf, type ProposalView } from "../core/console";
 import { effectKey, targetSpecOf, type EffectReceipt, type Observation, type RemediationTarget, type Since } from "../core/effects";
@@ -143,10 +143,9 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 	}
 
 	private stabilizationSeconds(): number {
-		const parsed = decodeStabilizationSeconds(this.env.VERIFY_STABILIZATION_SECONDS);
-		if (parsed.ok) return parsed.value;
-		console.error(JSON.stringify({ event: "invalid_stabilization_window", error: parsed.error, fallback: DEFAULT_STABILIZATION_SECONDS }));
-		return DEFAULT_STABILIZATION_SECONDS;
+		const window = stabilizationWindow(this.env.VERIFY_STABILIZATION_SECONDS);
+		if (window.invalid !== null) console.error(JSON.stringify({ event: "invalid_stabilization_window", error: window.invalid, fallback: DEFAULT_STABILIZATION_SECONDS }));
+		return window.seconds;
 	}
 
 	private async awaitApproval(step: WorkflowStep): Promise<ApprovalRecord> {

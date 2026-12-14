@@ -100,3 +100,12 @@ export function selectLatestRunOutcome(sql: SqlStorage): RunOutcome | null {
 	const [row] = rows;
 	return { runId: row.run_id, actionId: row.action_id, appliedAtMs: row.applied_at, verdict: isVerdict(row.verdict) ? row.verdict : null };
 }
+
+export function insertSandboxRun(sql: SqlStorage, runId: string, nowMs: number): void {
+	sql.exec("INSERT OR IGNORE INTO sandbox_runs (run_id, created_at) VALUES (?, ?)", runId, nowMs);
+}
+
+/** When this sandbox started the run, or null when it never started it. */
+export function selectSandboxRunStart(sql: SqlStorage, runId: string): number | null {
+	return sql.exec<{ created_at: number }>("SELECT created_at FROM sandbox_runs WHERE run_id = ?", runId).toArray()[0]?.created_at ?? null;
+}
