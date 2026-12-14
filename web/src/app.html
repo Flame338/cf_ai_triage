@@ -8,6 +8,30 @@
 		<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Geist:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet" />
 		<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet" />
 		<title>Triage</title>
+		<script>
+			// Right after a deploy the new page can arrive before its scripts do, which leaves it blank. Reload once;
+			// the guard stops a loop when a script is really missing.
+			(() => {
+				const KEY = "triage:stale-chunk-reload";
+				const STALE = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/;
+				const reload = () => {
+					try {
+						if (Date.now() - Number(sessionStorage.getItem(KEY) ?? 0) < 30_000) return;
+						sessionStorage.setItem(KEY, String(Date.now()));
+					} catch {
+						return;
+					}
+					location.reload();
+				};
+				addEventListener("vite:preloadError", (event) => {
+					event.preventDefault();
+					reload();
+				});
+				addEventListener("unhandledrejection", (event) => {
+					if (STALE.test(String(event.reason?.message ?? event.reason))) reload();
+				});
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
