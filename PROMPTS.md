@@ -932,3 +932,21 @@ Session `8b627b3a-52d0-4091-ae5a-b41eac51450f` · commit `b697c86`
 ```text
 Raise a PR, watch CI
 ```
+
+## 2026-12-14 12:01:51 +05:30
+
+Session `0428e2ca-8378-4a80-bee3-cad064c7a5d4` · commit `fe1a4e5`
+
+```text
+Run a hotspot analysis (git churn × complexity) across src/ and web/src/ as a preparatory refactoring before wiring our first real failure into Triage. First, audit our test suite for gaps and add characterization tests (checking weak assertions via mutation testing ideas on src/core/) so observable behavior is pinned. Next, find shallow modules and high-strength, low-locality connascence—especially around MyDurableObject (349/350 lines) and where simulated PostActionScenario logic leaks into RemediationWorkflow—and carve a clean seam (using Branch by Abstraction) for real, idempotent telemetry and remediation effects. Finally, encode any new structural invariants we discover as architectural fitness functions (using quality ratchets where needed) in scripts/check-architecture.mjs.
+
+Run /pstack:no-comments & /pstack:no-prose on the whole codebase as the final step
+```
+
+## 2026-12-14 12:22:10 +05:30
+
+Session `0428e2ca-8378-4a80-bee3-cad064c7a5d4` · commit `fe1a4e5`
+
+```text
+Move this to a cloud session. I lost power
+```

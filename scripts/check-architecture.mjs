@@ -4,12 +4,19 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { LAYERS } from "./layers.mjs";
+import { MODULE_LINE_BUDGETS, RATCHET_FLOOR, RATCHET_SLACK, RETIRED_WORKFLOW_STEPS, WORKFLOW_STEPS } from "./ratchets.mjs";
 import { parseTree, root } from "./ts-surface.mjs";
 
 const ALLOWED_ROOT_JSON = new Set(["package.json", "package-lock.json", "tsconfig.json", "tsconfig.test.json"]);
 const MAX_MODULE_LINES = 350;
 const SIZE_EXEMPT = new Set(["src/luxcore/index.ts"]);
 
+// The simulated system stays behind the RemediationTarget port: orchestration never learns that a run is simulated.
+const SIMULATION_NAMES = /\b(scenario|PostActionScenario|POST_ACTION_SCENARIOS|buildBurst|buildPostActionLines|injectBurst|writePostActionLines|emitPostAction)\b/;
+const SIMULATION_MODULES = new Set(["src/core/chaos.ts", "src/core/boundaries.ts", "src/core/effects.ts", "src/remediation/target.ts", "src/triage/simulator.ts", "src/triage/durable-object.ts"]);
+// Telemetry and effects reach the Durable Object only through a RemediationTarget, so a real target can replace the simulator in one place.
+const TARGET_RPC = /\)\.(collectTelemetry|emitPostAction)\(/;
+const TARGET_MODULE = "src/remediation/target.ts";
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
@@ -38,9 +45,24 @@ for (const mod of src) {
 	if (!SIZE_EXEMPT.has(mod.path) && lines.length > MAX_MODULE_LINES) {
 		fail("module-size", mod.path, lines.length, `Exceeds ${MAX_MODULE_LINES} lines (${lines.length}).`, `Split ${mod.path} along a seam inside its own folder.`);
 	}
+	const budget = MODULE_LINE_BUDGETS[mod.path];
+	if (budget !== undefined && lines.length > budget) {
+		fail("line-ratchet", mod.path, lines.length, `Grew past its ratcheted budget of ${budget} lines (${lines.length}).`, `Move code out of ${mod.path} along a seam; budgets in scripts/ratchets.mjs only go down.`);
+	} else if (budget !== undefined && budget - lines.length > RATCHET_SLACK) {
+		fail("line-ratchet", mod.path, lines.length, `Has ${budget - lines.length} lines to spare under its budget of ${budget}.`, `Lower MODULE_LINE_BUDGETS["${mod.path}"] in scripts/ratchets.mjs to ${lines.length}.`);
+	} else if (budget === undefined && lines.length > RATCHET_FLOOR && !SIZE_EXEMPT.has(mod.path)) {
+		fail("line-ratchet", mod.path, lines.length, `Passed ${RATCHET_FLOOR} lines with no budget.`, `Split it, or add "${mod.path}": ${lines.length} to MODULE_LINE_BUDGETS in scripts/ratchets.mjs.`);
+	}
 	const code = mod.text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\r\n]/g, " ")).split(/\r?\n/);
 	code.forEach((line, idx) => {
 		const n = idx + 1;
+		const bare = line.replace(/\/\/.*$/, "");
+		if (!SIMULATION_MODULES.has(mod.path) && SIMULATION_NAMES.test(bare)) {
+			fail("simulation-boundary", mod.path, n, `Names the simulator (${bare.match(SIMULATION_NAMES)[1]}).`, "Reach the system through RemediationTarget in src/core/effects.ts; only the simulator's own modules may name its scenarios.");
+		}
+		if (mod.path !== TARGET_MODULE && TARGET_RPC.test(bare)) {
+			fail("effects-port", mod.path, n, `Calls ${bare.match(TARGET_RPC)[1]} on the Durable Object directly.`, `Go through the RemediationTarget that ${TARGET_MODULE} builds.`);
+		}
 		if (/\bfrom\s+["']node:/.test(line) || /\brequire\s*\(/.test(line)) {
 			fail("workers-only-imports", mod.path, n, "Node.js import in Worker source.", "Use Web Standard APIs in src/ or move Node-only tooling to scripts/.");
 		}
@@ -113,11 +135,18 @@ for (const mod of src.filter((m) => /extends\s+WorkflowEntrypoint\b/.test(m.text
 				fail("workflow-step-name", mod.path, line, `step.${node.expression.name.text} takes a computed name.`, "Name each step with a string literal; a name built from data can change between replays and lose the cached result.");
 			} else if (seen.has(arg.text)) {
 				fail("workflow-step-name", mod.path, line, `Step name "${arg.text}" is also used at line ${seen.get(arg.text)}.`, "Give every step a unique name; duplicates return the first step's cached result.");
-			} else seen.set(arg.text, line);
+			} else {
+				seen.set(arg.text, line);
+				if (RETIRED_WORKFLOW_STEPS.includes(arg.text)) fail("workflow-step-registry", mod.path, line, `Step "${arg.text}" is retired.`, "Pick a new name; instances that ran the retired step would replay its stored result.");
+				else if (!WORKFLOW_STEPS.includes(arg.text)) fail("workflow-step-registry", mod.path, line, `Step "${arg.text}" is not registered.`, "Add it to WORKFLOW_STEPS in scripts/ratchets.mjs.");
+			}
 		}
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
+	for (const name of WORKFLOW_STEPS.filter((n) => !seen.has(n))) {
+		fail("workflow-step-registry", mod.path, null, `Registered step "${name}" no longer runs.`, "A rename re-runs the step in every in-flight instance. Restore the name, or move it to RETIRED_WORKFLOW_STEPS in scripts/ratchets.mjs if that is safe.");
+	}
 }
 
 // PR previews do not inherit top-level bindings, so previews must declare the same set.

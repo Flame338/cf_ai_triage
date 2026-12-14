@@ -91,7 +91,15 @@ export function buildBurst(failureType: FailureType, burst: number, nowMs: numbe
  * They are timed 1 ms apart just after `appliedAtMs`, never later: verify-healing counts every line
  * past a run's watermark, so a line dated seconds ahead would count as evidence for the next run's fix.
  */
-export function buildPostActionLines(failureType: FailureType, burst: number, runId: string, scenario: PostActionScenario, appliedAtMs: number): Document[] {
+export interface PostActionRequest {
+	failureType: FailureType;
+	burst: number;
+	runId: string;
+	scenario: PostActionScenario;
+	appliedAtMs: number;
+}
+
+export function buildPostActionLines({ failureType, burst, runId, scenario, appliedAtMs }: PostActionRequest): Document[] {
 	if (scenario === "silent") return [];
 	const rng = new Pcg32(BigInt(burst), POST_ACTION_SEQUENCE_BASE + BigInt(FAILURE_TYPES.indexOf(failureType)));
 	const f = FAILURES[failureType];

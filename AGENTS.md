@@ -21,11 +21,11 @@ Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run 
 
 | Layer | Role | May import |
 |-------|------|------------|
-| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types. Pure, runs on Node. | nothing outside itself |
+| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types, and the `RemediationTarget` port (`src/core/effects.ts`). Pure, runs on Node. | nothing outside itself |
 | `src/luxcore/` | Memory-safe wrapper over the LuxCore WASM build. | nothing outside itself |
 | `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, and chat history. | `src/core/` |
-| `src/remediation/` | `RemediationWorkflow` and its SQLite shells: the approval guard and the Known Error Database (KEDB). | `src/core/`, `src/store/` |
-| `src/triage/` | `MyDurableObject` (RPC surface, hibernatable WebSockets) and the LuxCore `SearchIndex` it rebuilds from SQLite. | everything above |
+| `src/remediation/` | `RemediationWorkflow`, its SQLite shells (the approval guard and the Known Error Database, KEDB), and `src/remediation/target.ts`, which builds the `RemediationTarget` a run collects telemetry from and applies effects to. | `src/core/`, `src/store/` |
+| `src/triage/` | `MyDurableObject` (RPC surface) and what it delegates to: the WebSocket `ConsoleHub`, the failure `simulator`, chat context assembly, and the LuxCore `SearchIndex` it rebuilds from SQLite. | everything above |
 | `src/http/` | Handlers the router shares: run lookups, approvals, chat commands and the `POST /api/chat/stream` AI SDK UI message stream. | `src/core/`, `src/triage/`, `src/remediation/` |
 | `src/index.ts` | HTTP router and the Worker's export surface. | `src/core/`, `src/http/`, `src/triage/`, `src/remediation/` |
 | `web/` | SvelteKit single-page console (Svelte 5, Tailwind v4, `@ai-sdk/svelte`), built to `web/build` and served by the Worker as static assets. Routes `/`, `/kedb`, `/search`, `/chat` share the shell in `web/src/routes/+layout.svelte` and the live store in `web/src/lib/live.svelte.ts`. Own `package.json`; imports use `#lib/…` with file extensions. | `src/core/` |
@@ -49,6 +49,8 @@ Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run 
 - `test/unit/` imports only `vitest` and `src/core/`.
 - `web/` imports nothing from `src/` outside `src/core/`.
 - No dead exports, and no table that nothing queries. Retire a table through `DROPPED_TABLES` in `src/store/schema.ts`.
-- Workflow step names are unique string literals.
+- Workflow step names are unique string literals, registered in `scripts/ratchets.mjs`; a registered step may not disappear, since a rename re-runs it in in-flight instances.
+- Only the simulator's modules name scenarios or the post-action builders, and only `src/remediation/target.ts` calls `collectTelemetry` or `emitPostAction` on the Durable Object. Everything else goes through `RemediationTarget`.
+- Modules over 250 lines carry a line budget in `scripts/ratchets.mjs` that only goes down.
 - `wrangler.jsonc` previews declare the same bindings and vars as the top level, under their own workflow name.
 - Every repo path named in these docs or in `src/` comments exists, and this index lists every layer.

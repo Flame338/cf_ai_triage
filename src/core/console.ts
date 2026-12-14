@@ -1,7 +1,7 @@
 import type { ActionId } from "./actions";
-import type { Health } from "./chaos";
+import type { Health, LogLine } from "./chaos";
 import type { ChatEntry } from "./chat";
-import type { LogLine } from "./chaos";
+import type { Evidence } from "./diagnosis";
 import type { FailureType, Kind } from "./seed";
 
 /** What the Durable Object hands to the router and the console: search hits, stats, state, runs and WebSocket events. */
@@ -14,6 +14,10 @@ export interface SearchHit {
 	title: string;
 	score: number;
 	snippet: string;
+}
+
+export function evidenceOf(hit: SearchHit): Evidence {
+	return { id: hit.id, kind: hit.kind, failureType: hit.failure_type, title: hit.title, snippet: hit.snippet };
 }
 
 export interface DebugStats {

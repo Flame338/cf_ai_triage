@@ -35,7 +35,8 @@ export interface ApplyCheck {
 	checks: PolicyCheck[];
 }
 
-export function decideNow(sql: SqlStorage, runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"], nowMs: number): RecordedDecision {
+/** Runs the pure policy against live health, the open incident's spent budget and the kill switch. */
+function decideLive(sql: SqlStorage, runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"]): { health: Health; incidentId: string | null; decision: ApprovalDecision } {
 	const health = readHealth(sql);
 	const incidentId = ensureOpenIncident(sql, health);
 	const decision = decideApproval(action, {
@@ -45,6 +46,11 @@ export function decideNow(sql: SqlStorage, runId: string, action: ActionId | nul
 		disruptionBudget: DISRUPTION_BUDGET,
 		killSwitch: readKillSwitch(sql),
 	});
+	return { health, incidentId, decision };
+}
+
+export function decideNow(sql: SqlStorage, runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"], nowMs: number): RecordedDecision {
+	const { incidentId, decision } = decideLive(sql, runId, action, outcome);
 	writeGuardChecks(sql, runId, "decide", incidentId, decision.checks.map(toRow), nowMs);
 	return { ...decision, incidentId };
 }
@@ -60,15 +66,7 @@ export function recordApproval(sql: SqlStorage, runId: string, record: ApprovalR
  * Changes nothing else; applyNow acts on the answer in the same transaction.
  */
 function checkApply(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyCheck {
-	const health = readHealth(sql);
-	const incidentId = ensureOpenIncident(sql, health);
-	const decision = decideApproval(action, {
-		outcome: "proposed",
-		health,
-		appliedInIncident: incidentId === null ? 0 : countRemediations(sql, incidentId, runId),
-		disruptionBudget: DISRUPTION_BUDGET,
-		killSwitch: readKillSwitch(sql),
-	});
+	const { health, incidentId, decision } = decideLive(sql, runId, action, "proposed");
 	const permitted = incidentId !== null && (decision.verdict === "auto" || (decision.verdict === "require_approval" && approval.kind === "human"));
 	const detail =
 		decision.verdict === "deny"

@@ -1,13 +1,15 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { decodeApprovalAnswer, decodeRemediationParams, decodeStabilizationSeconds, DEFAULT_STABILIZATION_SECONDS, type ApprovalAnswer, type RemediationParams } from "../core/boundaries";
 import type { Health } from "../core/chaos";
-import type { ProposalView } from "../core/console";
+import { evidenceOf, type ProposalView } from "../core/console";
+import { effectKey, targetSpecOf, type EffectReceipt } from "../core/effects";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
 import type { DiagnosisNotes } from "../core/learn";
+import { remediationTarget } from "./target";
 import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "../core/diagnosis";
 
-/** Workflow input; a missing scenario means the fix heals. Decoded again in run(), since a direct create can pass anything. */
+/** Workflow input, decoded again in run() since a direct create can pass anything; it picks the target the run acts on. */
 export type RemediationInput = Partial<RemediationParams>;
 
 /** Where the proposed action came from: a known error on the fast path, or search and diagnosis on the slow path. */
@@ -57,8 +59,9 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		const params = decodeRemediationParams(event.payload);
 		if (!params.ok) throw new Error(`invalid remediation params: ${params.error}`);
 		const runId = event.instanceId;
+		const target = remediationTarget(this.env, targetSpecOf(params.value));
 
-		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => this.triage().collectTelemetry());
+		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => target.collectTelemetry());
 		if (telemetry.health.status === "HEALTHY") {
 			return { status: "no_incident", health: telemetry.health };
 		}
@@ -91,7 +94,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		}
 
 		const { appliedAtMs } = applied;
-		await step.do("emit-post-action", DO_STEP, async (): Promise<number> => this.triage().emitPostAction(runId, appliedAtMs, params.value.scenario));
+		await step.do("emit-post-action", DO_STEP, async (): Promise<EffectReceipt> => target.perform({ key: effectKey(runId, action), runId, actionId: action, appliedAtMs }));
 		await step.sleep("stabilize", `${this.stabilizationSeconds()} seconds`);
 		const verification = await step.do("verify-healing", DO_STEP, async (): Promise<Verification> =>
 			this.triage().verifyHealing(runId, {
@@ -112,7 +115,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 			if (query === "") return [];
 			const stub = this.triage();
 			const [runbooks, postmortems] = await Promise.all([stub.search(query, RUNBOOK_HITS, "runbook"), stub.search(query, POSTMORTEM_HITS, "postmortem")]);
-			return [...runbooks, ...postmortems].map((hit) => ({ id: hit.id, kind: hit.kind, failureType: hit.failure_type, title: hit.title, snippet: hit.snippet }));
+			return [...runbooks, ...postmortems].map(evidenceOf);
 		});
 
 		let outcome: DiagnoseOutcome;
