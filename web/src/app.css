@@ -1,3 +1,4 @@
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 
 @theme {
@@ -139,8 +140,32 @@
 		direction: ltr;
 		vertical-align: middle;
 	}
-	[hidden] { display: none !important; }
+	[hidden]:not([hidden="until-found"]) { display: none !important; }
+	/* Target sizes from WCAG 2.5.8, and 2.5.5 on touch screens, where a fingertip is less precise than a pointer. */
+	:root { --target-size: 24px; }
+	@media (pointer: coarse) { :root { --target-size: 44px; } }
+	:where(button, select, summary, nav a, [role="button"], [role="tab"], [role="radio"]) {
+		min-block-size: var(--target-size);
+		min-inline-size: var(--target-size);
+	}
 	@media (prefers-reduced-motion: reduce) {
 		*, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 	}
+}
+
+/* The run waterfall's bars: UI SDK sets each row's span as --waterfall-start and --waterfall-size. */
+@layer components {
+	[data-slot="waterfall-bar"] { position: relative; }
+	[data-slot="waterfall-bar"]::before {
+		content: "";
+		position: absolute;
+		inset-block: 6px;
+		inset-inline-start: var(--waterfall-start);
+		width: max(2px, var(--waterfall-size));
+		border-radius: 3px;
+		background: var(--color-primary);
+	}
+	[data-phase-state="done"] [data-slot="waterfall-bar"]::before { background: var(--color-tertiary); }
+	[data-phase-state="failed"] [data-slot="waterfall-bar"]::before { background: var(--color-error); }
+	[data-phase-state="active"] [data-slot="waterfall-bar"]::before { background: var(--color-secondary); }
 }

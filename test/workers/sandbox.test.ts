@@ -81,9 +81,9 @@ describe("visitor sandboxes", () => {
 		expect((await visit(`${BASE}/api/remediations/${id}`, undefined, A)).status).toBe(404);
 		const answer = { method: "POST", body: JSON.stringify({ approved: true, by: "intruder" }) };
 		expect((await visit(`${BASE}/api/remediations/${id}/approval`, answer, A)).status).toBe(404);
-		expect(await sandbox(A).ownsRun(id)).toBe(false);
+		expect(await sandbox(A).runStartedAt(id)).toBeNull();
 
-		expect(await sandbox(C).ownsRun(id)).toBe(true);
+		expect(await sandbox(C).runStartedAt(id)).toBeTypeOf("number");
 		expect((await visit(`${BASE}/api/remediations/${id}`, undefined, C)).status).toBe(200);
 	});
 

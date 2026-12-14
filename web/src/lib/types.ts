@@ -1,4 +1,4 @@
-export type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, ProposalView, RunStage, RunStatus, RunView, SearchHit, StageState } from "../../../src/core/console";
+export type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, PhaseView, ProposalView, RunPhase, RunStage, RunStatus, RunView, SearchHit, StageState } from "../../../src/core/console";
 export type { Health, HealthStatus, LogLine, PostActionScenario, Verdict } from "../../../src/core/chaos";
 export type { ChatEntry } from "../../../src/core/chat";
 export type { PendingCommand } from "../../../src/core/command";

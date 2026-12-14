@@ -1,15 +1,14 @@
-import type { RunStage, RunView, StageState, Verdict } from "#lib/types.ts";
+import type { RunPhase, RunView, Verdict } from "#lib/types.ts";
 
-export const STAGE_LABELS: Record<RunStage, string> = {
-	telemetry: "Logs",
-	kedb: "Lookup",
-	diagnose: "Diagnose",
-	decide: "Policy",
-	approval: "Approval",
+export const PHASE_LABELS: Record<RunPhase, string> = {
+	logs: "Logs",
+	diagnosis: "Diagnose",
+	approval: "Approve",
 	apply: "Apply",
-	stabilize: "Wait",
 	verify: "Verify",
 };
+
+export const APPROVAL_GATE_ID = "approval-gate";
 
 export const HUMAN_GATES: ReadonlySet<string> = new Set(["reversible", "scope", "kill_switch"]);
 
@@ -42,6 +41,5 @@ export function diagnoseMs(run: RunView): number | null {
 
 export const runLabel = (run: RunView) => (run.awaitingApproval ? "needs approval" : run.status);
 
-export const stateOf = (run: RunView | null, stage: RunStage): StageState | null => run?.stages.find((s) => s.stage === stage)?.state ?? null;
 
 

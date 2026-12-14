@@ -5,15 +5,18 @@
 	import HealthBadge from "#lib/shell/HealthBadge.svelte";
 	import KillSwitch from "#lib/shell/KillSwitch.svelte";
 	import SegmentedNav from "#lib/shell/SegmentedNav.svelte";
-	import SimulationFooter from "#lib/shell/SimulationFooter.svelte";
+	import ShortcutsDialog from "#lib/shell/ShortcutsDialog.svelte";
+	import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/svelte/popover";
 	import { SHORTCUT_TYPES } from "#lib/types.ts";
 	import { onMount } from "svelte";
 
 	let { children } = $props();
+	let shortcutsOpen = $state(false);
 
 	onMount(() => live.start());
 
 	const totalDocs = $derived(live.byKind.runbook + live.byKind.postmortem + live.byKind.log);
+	const iconButton = "inline-flex items-center justify-center w-9 h-9 rounded bg-surface-container text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50";
 	const connectionText = $derived(live.connection === "open" ? "live" : live.connection === "connecting" ? "connecting" : "reconnecting");
 
 	function onkeydown(event: KeyboardEvent) {
@@ -24,6 +27,10 @@
 			void goto("/search");
 			return;
 		}
+		if (event.key === "?") {
+			shortcutsOpen = true;
+			return;
+		}
 		if (event.metaKey || event.ctrlKey || event.altKey || live.busy) return;
 		const failureType = SHORTCUT_TYPES[Number(event.key) - 1];
 		if (failureType !== undefined && live.health?.status === "HEALTHY") void live.inject(failureType);
@@ -32,6 +39,20 @@
 </script>
 
 <svelte:window {onkeydown} />
+
+{#snippet resetButton(compact: boolean)}
+	<button
+		type="button"
+		disabled={live.busy}
+		aria-label={compact ? "Reset Sandbox" : undefined}
+		title="Clears your sandbox's incident logs and chat and returns it to HEALTHY; keeps its KEDB and learned postmortems. Other visitors are not affected (key R)"
+		onclick={() => live.reset()}
+		class={compact ? iconButton : "inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border border-outline-variant bg-surface-container text-on-surface-variant font-label text-label-lg hover:border-primary hover:text-on-surface transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"}
+	>
+		<span class="material-symbols-outlined text-[18px]" aria-hidden="true">restart_alt</span>
+		{#if !compact}Reset Sandbox{/if}
+	</button>
+{/snippet}
 
 <div class="min-h-screen flex flex-col border-t-2 border-primary">
 	<header class="border-b border-outline-variant bg-surface-container-low">
@@ -53,32 +74,31 @@
 					</div>
 				</div>
 				<KillSwitch />
+				{@render resetButton(false)}
 			</div>
 		</div>
 
-		<div class="md:hidden">
-			<div class="px-gutter-lg pt-gutter-md pb-gutter-sm flex items-center justify-between gap-gutter-sm">
+		<div class="md:hidden px-gutter-lg py-gutter-sm flex flex-col gap-gutter-sm">
+			<div class="flex items-center justify-between gap-gutter-sm">
 				<div class="flex items-center gap-gutter-sm">
 					<a href="/" class="font-headline text-headline-md text-on-surface tracking-tight">TRIAGE</a>
 					<HealthBadge />
 				</div>
-				<button
-					type="button"
-					aria-label="Reset your sandbox"
-					disabled={live.busy}
-					onclick={() => live.reset()}
-					class="inline-flex items-center justify-center w-9 h-9 rounded bg-surface-container text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface transition-colors duration-state-change ease-out disabled:opacity-50"
-				>
-					<span class="material-symbols-outlined text-[18px]" aria-hidden="true">restart_alt</span>
-				</button>
+				<div class="flex items-center gap-gutter-xs">
+					{@render resetButton(true)}
+					<Popover>
+						<PopoverTrigger aria-label="Sandbox settings" class={iconButton}>
+							<span class="material-symbols-outlined text-[18px]" aria-hidden="true">more_vert</span>
+						</PopoverTrigger>
+						<PopoverContent class="m-0 p-gutter-md rounded-md bg-surface-container border border-outline-variant shadow-lg flex flex-col gap-gutter-sm">
+							<KillSwitch />
+							<span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">{live.docCount} docs · {connectionText}</span>
+							<span class="font-label text-label-sm text-on-surface-variant">KEDB {live.activeKnownErrors} active · {live.verifiedFixes} verified</span>
+						</PopoverContent>
+					</Popover>
+				</div>
 			</div>
-			<div class="px-gutter-lg pb-gutter-sm">
-				<SegmentedNav compact />
-			</div>
-			<div class="px-gutter-lg pb-gutter-md flex items-center justify-between gap-gutter-sm">
-				<span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">{live.docCount} docs · {connectionText}</span>
-				<KillSwitch />
-			</div>
+			<SegmentedNav compact />
 		</div>
 	</header>
 
@@ -104,5 +124,5 @@
 		{@render children()}
 	</main>
 
-	<SimulationFooter />
+	<ShortcutsDialog bind:open={shortcutsOpen} />
 </div>

@@ -3,7 +3,7 @@
 	import { proposedActionOf } from "../../../../src/core/console.ts";
 	import { live } from "#lib/live.svelte.ts";
 	import type { RunView } from "#lib/types.ts";
-	import { percent, score, shortId } from "./util.ts";
+	import { APPROVAL_GATE_ID, percent, score, shortId } from "./util.ts";
 
 	let { run }: { run: RunView } = $props();
 
@@ -34,12 +34,12 @@
 	}
 </script>
 
-<section aria-label="Approval gate" role="alert" class="rounded-md bg-surface-container border border-primary overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-outline-variant animate-smooth-reveal">
+<section id={APPROVAL_GATE_ID} tabindex="-1" aria-label="Approval gate" role="alert" class="focus:outline-none rounded-md bg-surface-container border border-primary overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-outline-variant animate-smooth-reveal">
 	<div class="md:col-span-7 p-gutter-md flex flex-col justify-between gap-gutter-sm">
 		<div class="flex flex-col gap-gutter-sm">
 			<div class="flex flex-wrap items-center justify-between gap-gutter-sm">
 				<div class="flex items-center gap-gutter-sm">
-					<span class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-mono text-mono-sm">STEP 05 · GATE</span>
+					<span class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-mono text-mono-sm">3 · APPROVE</span>
 					<h2 class="font-title text-title-sm text-on-surface">{proposal?.source === "kedb" ? "Known error & proposed fix" : "Diagnosis & proposed fix"}</h2>
 				</div>
 				{#if proposal?.source === "llama" && proposal.outcome.status === "proposed"}
