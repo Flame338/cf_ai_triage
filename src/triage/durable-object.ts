@@ -1,24 +1,24 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ActionId } from "../core/actions";
 import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, type ApprovalRecord, type RecordedDecision } from "../remediation/guard";
-import type { PostActionScenario } from "../core/chaos";
+import { buildBurst, isSimulatedFailureType, type PostActionScenario } from "../core/chaos";
 import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
-import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
-import { injectBurst, observePostActionLines, writePostActionLines } from "./simulator";
-import { recordRealBurst, recordVerifyRequests } from "./real-incident";
+import { countDocumentsByKind, deleteDocument, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
+import { observePostActionLines, writePostActionLines } from "./simulator";
+import { clearIncidents, openIncident, recordVerifyRequests, settleBreak, touchedByOpened, type Opened } from "./incident";
 import type { TargetError, TargetRequest } from "../core/target-api";
 import { SearchIndex } from "./search-index";
 import { runEvent, touchedByWrite, WritePath } from "./write-path";
 import { chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
-import { readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
+import { readBurstNumber, readHealth, readKillSwitch, writeKillSwitch } from "../store/state";
 import { insertSandboxRun, selectGuardChecks, selectRecentRunIds, selectSandboxRunStart, selectRunProposal, writeRunProposal } from "../store/audit";
-import { deleteChatMessages, insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
+import { insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
 import type { PendingCommand } from "../core/command";
 import { CHAT_HISTORY_ROWS, type ChatContext, type ChatEntry } from "../core/chat";
 import { proposedActionOf, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
-import { type Document, type Kind, type SimulatedFailureType } from "../core/seed";
+import { type Document, type FailureType, type Kind } from "../core/seed";
 
 const SNAPSHOT_LOG_LINES = 60;
 const RECENT_RUNS = 8;
@@ -113,26 +113,28 @@ export class MyDurableObject extends DurableObject<Env> {
 		}
 	}
 
-	/** Opens an incident from a simulated burst, or from the checkout API's real errors, and marks the system DEGRADED, unless it is already unhealthy. */
-	chaos(source: SimulatedFailureType | { errors: TargetError[]; startedAtMs: number }): ChaosResult {
-		const { result: outcome, state } = this.writes.commit(
-			() => (typeof source === "string" ? injectBurst(this.ctx.storage, source, Date.now()) : recordRealBurst(this.ctx.storage, source.errors, source.startedAtMs)),
-			(written) => (written.ok ? touchedByWrite(written) : {}),
-		);
-		if (!outcome.ok) return outcome;
-		return { ok: true, burst: outcome.burst, lines: outcome.docs.length, state: state ?? this.state() };
+	chaos(failureType: FailureType): ChaosResult {
+		const now = Date.now();
+		return this.opened(this.writes.commit(
+			(sql) => openIncident(sql, failureType, now, (burst) => (isSimulatedFailureType(failureType) ? buildBurst(failureType, burst, now) : [])),
+			touchedByOpened,
+		));
+	}
+
+	settleBreak(burst: number, errors: TargetError[] | null): ChaosResult {
+		return this.opened(this.writes.commit((sql) => settleBreak(sql, burst, errors, Date.now()), touchedByOpened));
 	}
 
 	/** Writes the lines the simulated system logs after a fix and returns how many; a retry rewrites the same rows. */
 	emitPostAction(runId: string, appliedAtMs: number, scenario: PostActionScenario): number {
 		return this.writes.mutate(
-			() => writePostActionLines(this.ctx.storage, runId, appliedAtMs, scenario),
+			(sql) => writePostActionLines(sql, runId, appliedAtMs, scenario),
 			(written) => (written.docs.length > 0 ? touchedByWrite(written) : {}),
 		).docs.length;
 	}
 
 	recordTargetRequests(requests: TargetRequest[]): void {
-		this.writes.mutate(() => recordVerifyRequests(this.ctx.storage, requests), touchedByWrite);
+		this.writes.mutate((sql) => recordVerifyRequests(sql, requests), touchedByWrite);
 	}
 
 	observePostAction(appliedAtMs: number) {
@@ -142,13 +144,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
 	reset(): ConsoleState {
 		const { state } = this.writes.commit(
-			(sql) => {
-				const now = Date.now();
-				deleteChaosLogs(sql);
-				deleteChatMessages(sql);
-				resolveOpenIncidents(sql, now);
-				writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: now });
-			},
+			(sql) => clearIncidents(sql, Date.now()),
 			() => ({
 				index: "rebuild",
 				announce: [],
@@ -307,5 +303,10 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	debugStats(): DebugStats {
 		return this.read((sql) => ({ docCount: this.index.size(), byKind: countDocumentsByKind(sql), heapBytes: this.index.heapBytes(), ...this.index.hydration }));
+	}
+
+	private opened({ result, state }: { result: Opened; state: ConsoleState | null }): ChaosResult {
+		if (!result.ok) return result;
+		return { ok: true, burst: result.burst, lines: result.docs.length, state: state ?? this.state() };
 	}
 }

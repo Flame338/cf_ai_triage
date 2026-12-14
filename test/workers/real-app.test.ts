@@ -2,7 +2,7 @@ import { env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionId } from "../../src/core/actions";
 import { priceRequest, TARGET_HEADERS, type TargetApi, type TargetRequest } from "../../src/core/target-api";
-import { breakRealApp } from "../../src/http/real-app";
+import { remediationTarget } from "../../src/remediation/target";
 import type { RemediationResult } from "../../src/index";
 import { createRun, sandbox, sessionId, SID, visit } from "./session";
 
@@ -191,8 +191,35 @@ describe("the real app", () => {
 			recentRequests: () => Promise.reject(new Error("unreachable")),
 			capabilityToken: () => Promise.reject(new Error("unreachable")),
 		};
-		expect(await breakRealApp(down, sandbox(), SID)).toEqual({ ok: false, unavailable: "the checkout API did not answer: unreachable" });
+		expect(await remediationTarget(sandbox(), SID, { kind: "service" }, down).break("bad_config_deploy")).toEqual({ ok: false, unavailable: "the checkout API did not answer: unreachable" });
 		expect((await sandbox().state()).health.status).toBe("HEALTHY");
+	});
+
+	it("deploys nothing when an incident is already open", async () => {
+		expect((await post("/api/chaos/upstream_502_cascade")).status).toBe(200);
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(409);
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+		expect((await sandbox().state()).health.failureType).toBe("upstream_502_cascade");
+	});
+
+	it("leaves the checkout API healthy when a reset lands while the break is deploying", async () => {
+		const racing: TargetApi = {
+			...env.TARGET,
+			handle: (sandboxId, request) => env.TARGET.handle(sandboxId, request),
+			deploy: async (sandboxId, version) => {
+				const deployed = await env.TARGET.deploy(sandboxId, version);
+				await sandbox().reset();
+				return deployed;
+			},
+			rollback: (sandboxId, key) => env.TARGET.rollback(sandboxId, key),
+			recentErrors: (sandboxId, sinceMs) => env.TARGET.recentErrors(sandboxId, sinceMs),
+			stats: (sandboxId, sinceMs) => env.TARGET.stats(sandboxId, sinceMs),
+			recentRequests: (sandboxId, sinceMs) => env.TARGET.recentRequests(sandboxId, sinceMs),
+			capabilityToken: (sandboxId) => env.TARGET.capabilityToken(sandboxId),
+		};
+		const result = await remediationTarget(sandbox(), SID, { kind: "service" }, racing).break("bad_config_deploy");
+		expect(result).toMatchObject({ ok: false, health: { status: "HEALTHY" } });
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
 	});
 
 	it("puts the checkout API back on the good config when the sandbox is reset", async () => {

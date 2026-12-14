@@ -12,8 +12,9 @@ import { readJson } from "./http/body";
 import { streamChat } from "./http/chat-stream";
 import { beginChatTurn } from "./http/chat-turn";
 import { listRuns, sendApproval, startRun, triage, viewRun } from "./http/runs";
-import { breakRealApp, realAppCapability, realAppRequests, restoreRealApp } from "./http/real-app";
-import { isSimulatedFailureType } from "./core/chaos";
+import { realAppCapability, realAppRequests } from "./http/real-app";
+import { specFor } from "./core/effects";
+import { remediationTarget, resetEverything } from "./remediation/target";
 import { withDate } from "./http/date";
 import { resolveSession, withSession } from "./http/session";
 
@@ -96,8 +97,8 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
 		if (!limited.admitted) return limited.response;
-		await restoreRealApp(env.TARGET, sid);
-		return json(await sandbox.reset());
+		await resetEverything(sandbox, sid, env.TARGET);
+		return json(await sandbox.state());
 	}
 	if (pathname === REMEDIATIONS) {
 		if (method === "GET") return json({ runs: await listRuns(env, sid) });
@@ -167,7 +168,7 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
 		if (!limited.admitted) return limited.response;
-		const result = isSimulatedFailureType(failureType) ? await sandbox.chaos(failureType) : await breakRealApp(env.TARGET, sandbox, sid);
+		const result = await remediationTarget(sandbox, sid, specFor(failureType), env.TARGET).break(failureType);
 		if ("unavailable" in result) return json({ error: result.unavailable }, 503);
 		if (!result.ok) {
 			return json({ error: `system is ${result.health.status}; reset before injecting another failure`, health: result.health }, 409);
