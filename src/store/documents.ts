@@ -46,19 +46,21 @@ export interface DocumentSummaryRow {
 	kind: Kind;
 	failureType: FailureType | null;
 	title: string;
+	body: string;
+	createdAtMs: number;
 	rank: number;
 }
 
-export function selectRankedDocuments(sql: SqlStorage, keys: string[], kind: Kind | null, limit: number): DocumentSummaryRow[] {
+export function selectRankedDocuments(sql: SqlStorage, keys: string[], kind: Kind | null, limit: number | null): DocumentSummaryRow[] {
 	const rawRows = sql
-		.exec<{ id: string; kind: string; failure_type: string | null; title: string; rank: number }>(
-			`SELECT d.id, d.kind, d.failure_type, d.title, CAST(h.key AS INTEGER) + 1 AS rank
+		.exec<{ id: string; kind: string; failure_type: string | null; title: string; body: string; created_at: number; rank: number }>(
+			`SELECT d.id, d.kind, d.failure_type, d.title, d.body, d.created_at, CAST(h.key AS INTEGER) + 1 AS rank
 			 FROM json_each(?1) AS h JOIN documents AS d ON d.id = h.value
 			 WHERE ?2 IS NULL OR d.kind = ?2
 			 ORDER BY CAST(h.key AS INTEGER) LIMIT ?3`,
 			JSON.stringify(keys),
 			kind,
-			limit,
+			limit ?? keys.length,
 		)
 		.toArray();
 
@@ -72,6 +74,8 @@ export function selectRankedDocuments(sql: SqlStorage, keys: string[], kind: Kin
 			kind: row.kind,
 			failureType: isFailureType(row.failure_type) ? row.failure_type : null,
 			title: row.title,
+			body: row.body,
+			createdAtMs: row.created_at,
 			rank: row.rank,
 		});
 	}

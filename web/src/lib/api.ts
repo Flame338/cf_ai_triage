@@ -20,7 +20,7 @@ function syncClock(sentMs: number, date: string | null) {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const init: RequestInit = { method };
+	const init: RequestInit = { method, cache: "no-store" };
 	if (body !== undefined) {
 		init.body = JSON.stringify(body);
 		init.headers = { "content-type": "application/json" };

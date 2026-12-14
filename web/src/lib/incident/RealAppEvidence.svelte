@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount, untrack } from "svelte";
 	import Icon from "#lib/components/Icon.svelte";
 	import { api } from "#lib/api.ts";
 	import { live } from "#lib/live.svelte.ts";
@@ -6,18 +7,26 @@
 	import { clockMs, shortId } from "./util.ts";
 
 	let requests = $state<TargetRequest[]>([]);
+	let phase = $state<"loading" | "ready" | "error">("loading");
 	let url = $state<string | null>(null);
 	let calling = $state(false);
 	let copied = $state(false);
 	let error = $state<string | null>(null);
 	let last = $state<{ status: number; ms: number; requestId: string | null; configVersion: string | null; workerVersion: string | null; body: string } | null>(null);
+	let seq = 0;
 
 	async function load() {
+		const mine = ++seq;
 		try {
-			requests = (await api.realAppRequests()).requests;
+			const next = (await api.realAppRequests()).requests;
+			if (mine !== seq) return;
+			requests = next;
 			error = null;
+			phase = "ready";
 		} catch (e) {
+			if (mine !== seq) return;
 			error = e instanceof Error ? e.message : String(e);
+			if (phase === "loading") phase = "error";
 		}
 	}
 
@@ -56,13 +65,16 @@
 		setTimeout(() => (copied = false), 1500);
 	}
 
-	// Refetch when health or a run changes: a break, a rollback and a verify burst each add requests.
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	onMount(() => {
+		void load();
+	});
+
+	let lastVersion = untrack(() => live.realAppVersion);
 	$effect(() => {
-		void live.health?.status;
-		void live.runs.map((r) => r.status).join();
-		clearTimeout(timer);
-		timer = setTimeout(load, 400);
+		const version = live.realAppVersion;
+		if (version === lastVersion) return;
+		lastVersion = version;
+		const timer = setTimeout(() => void load(), 250);
 		return () => clearTimeout(timer);
 	});
 
@@ -135,8 +147,10 @@
 				</li>
 			{/each}
 		</ul>
-		{#if requests.length > shown.length}<p class="font-label text-label-sm text-on-surface-variant">Showing the newest {shown.length} of {requests.length} from the last 15 minutes.</p>{/if}
-	{:else}
-		<p class="font-body text-body-md text-on-surface-variant">No requests in the last 15 minutes. Break the real app or call it yourself.</p>
+		{#if requests.length > shown.length}<p class="font-label text-label-sm text-on-surface-variant">Showing the newest {shown.length} of {requests.length} recorded in this sandbox.</p>{/if}
+	{:else if phase === "loading"}
+		<p class="font-body text-body-md text-on-surface-variant">Loading checkout API requests…</p>
+	{:else if phase === "ready"}
+		<p class="font-body text-body-md text-on-surface-variant">No requests recorded yet. Break the real app or call it yourself.</p>
 	{/if}
 </section>

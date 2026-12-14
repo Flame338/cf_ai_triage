@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdChatCommand, isChatCommand, isConfirm, parseChatCommand, sentReply, waitingRunOf, type ChatCommand, type HeldCommand, type WaitingRun } from "../../src/core/command";
+import { abbreviateRunId, holdChatCommand, isChatCommand, isConfirm, parseChatCommand, sentReply, waitingRunOf, type ChatCommand, type HeldCommand, type WaitingRun } from "../../src/core/command";
 import { projectRun, type GuardCheck, type ProposalView } from "../../src/core/console";
 
 const SCOPE: GuardCheck = { phase: "decide", name: "scope", passed: false, detail: "rollback_last_deploy affects the whole service.", createdAtMs: 1 };
@@ -90,6 +90,39 @@ describe("chat approval commands", () => {
 
 	it("says a sent approval is still re-checked before it applies", () => {
 		expect(sentReply({ runId: "a1b2c3d4-run", approved: true })).toContain("re-checks live health");
+	});
+
+	it("abbreviates 64-character run ids to a unique prefix in hold, mismatch, collision, and sent replies", () => {
+		const idA = "7f2c9a8b11111111222222223333333344444444555555556666666677777777";
+		const idB = "7f2c9a8b22222222333333334444444455555555666666667777777788888888";
+		expect(abbreviateRunId(idA)).toBe("7f2c9a8b");
+		expect(abbreviateRunId(idA, [idA, idB])).toBe("7f2c9a8b1");
+		expect(abbreviateRunId(idB, [idA, idB])).toBe("7f2c9a8b2");
+		expect(abbreviateRunId("run-1")).toBe("run-1");
+
+		const single: WaitingRun[] = [{ id: idA, actionId: "rollback_config", failedChecks: [SCOPE] }];
+		const held = holdChatCommand({ kind: "command", approved: true, prefix: "7f2c9a8b" }, single);
+		expect(held.pending).toEqual({ runId: idA, approved: true });
+		expect(held.reply).toContain("7f2c9a8b");
+		expect(held.reply).not.toContain(idA);
+
+		const missed = holdChatCommand({ kind: "command", approved: true, prefix: "it" }, single);
+		expect(missed.pending).toBeNull();
+		expect(missed.reply).toContain("approve 7f2c9a8b");
+		expect(missed.reply).not.toContain(idA);
+
+		const pair: WaitingRun[] = [
+			{ id: idA, actionId: "rollback_config", failedChecks: [] },
+			{ id: idB, actionId: "rollback_config", failedChecks: [] },
+		];
+		const ambiguous = holdChatCommand({ kind: "command", approved: true, prefix: "7f2c" }, pair);
+		expect(ambiguous.pending).toBeNull();
+		expect(ambiguous.reply).toContain("7f2c9a8b1, 7f2c9a8b2");
+		expect(ambiguous.reply).not.toContain(idA);
+
+		const sent = sentReply({ runId: idA, approved: false });
+		expect(sent).toContain("7f2c9a8b");
+		expect(sent).not.toContain(idA);
 	});
 });
 

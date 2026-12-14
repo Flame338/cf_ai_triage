@@ -19,6 +19,9 @@
 	<div class="flex flex-wrap items-center justify-between gap-gutter-sm">
 		<div class="flex flex-wrap items-center gap-gutter-xs min-w-0">
 			<span class="px-gutter-sm py-gutter-xs rounded-sm font-label text-label-sm {badge}">{hit.kind}</span>
+			{#if hit.collapsedCount && hit.collapsedCount > 1}
+				<span class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high font-mono text-mono-sm text-on-surface-variant tabular-nums" title="{hit.collapsedCount} matching log lines share this template">×{hit.collapsedCount} similar</span>
+			{/if}
 			{#if hit.failure_type}
 				<span class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-low border border-outline-variant font-mono text-mono-sm text-on-surface-variant">{hit.failure_type}</span>
 			{/if}
