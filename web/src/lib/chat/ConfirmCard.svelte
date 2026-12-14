@@ -49,7 +49,7 @@
 
 <div role="alertdialog" aria-label="{verb} run {card.runId}" class="p-gutter-lg rounded-md bg-surface-container-low border border-primary flex flex-col gap-gutter-md animate-snappy-in">
 	<h3 class="font-title text-title-sm text-on-surface">{verb} run?</h3>
-	<p class="font-body text-body-md text-on-surface">
+	<p class="font-body text-body-md text-on-surface wrap-anywhere">
 		Run <span class="font-mono text-mono-sm">{card.runId}</span>: {proposed?.detail ?? "a proposed action"}.
 	</p>
 	{#if holds.length}
@@ -82,5 +82,5 @@
 		<button type="button" onclick={oncancel} disabled={card.state === "sending"} class="px-gutter-lg py-gutter-xs rounded border border-outline-variant font-label text-label-lg text-on-surface hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-60 transition-colors duration-state-change ease-out">{card.state === "open" ? "Cancel" : "Dismiss"}</button>
 	</div>
 	{#if nameError}<p id="approver-error" class="font-label text-label-sm text-error">Enter your name to sign the decision.</p>{/if}
-	{#if status}<p role="status" class="font-label text-label-sm {card.state === 'failed' ? 'text-error' : 'text-on-surface-variant'}">{status}</p>{/if}
+	{#if status}<p role="status" class="font-label text-label-sm wrap-anywhere {card.state === 'failed' ? 'text-error' : 'text-on-surface-variant'}">{status}</p>{/if}
 </div>
