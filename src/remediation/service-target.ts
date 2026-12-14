@@ -11,7 +11,8 @@ export interface ServiceSandbox {
 	health(): Promise<Health>;
 	recordRequests(requests: TargetRequest[]): Promise<unknown>;
 	open(): Promise<ChaosResult>;
-	reset(): Promise<number>;
+	reserveReset(): Promise<number>;
+	reset(fence: number): Promise<unknown>;
 	settle(burst: number, errors: TargetError[] | null): Promise<ChaosResult>;
 }
 
@@ -53,7 +54,9 @@ export function serviceTarget(api: TargetApi, sandbox: string, ledger: ServiceSa
 			}
 		},
 		async reset(): Promise<void> {
-			await restore(await ledger.reset());
+			const fence = await ledger.reserveReset();
+			await restore(fence);
+			await ledger.reset(fence);
 		},
 		async collectTelemetry(): Promise<Telemetry> {
 			const now = await ledger.health();

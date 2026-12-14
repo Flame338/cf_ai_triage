@@ -7,13 +7,13 @@ import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLo
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
 import { countDocumentsByKind, deleteDocument, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
 import { observePostActionLines, writePostActionLines } from "./simulator";
-import { clearIncidents, openIncident, recordVerifyRequests, settleBreak, touchedByOpened, type Opened } from "./incident";
+import { clearIncidents, openIncident, recordVerifyRequests, settleBreak, touchedByOpened, touchedByReset, type Opened } from "./incident";
 import type { TargetError, TargetRequest } from "../core/target-api";
 import { SearchIndex } from "./search-index";
 import { runEvent, touchedByWrite, WritePath } from "./write-path";
 import { Lease } from "../core/lease";
 import { chatContextOf, closeQuietly, seedSandbox } from "./sandbox";
-import { readBurstNumber, readHealth, readKillSwitch, writeKillSwitch } from "../store/state";
+import { nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, writeKillSwitch } from "../store/state";
 import { insertSandboxRun, selectGuardChecks, selectRecentRunIds, selectSandboxRunStart, selectRunProposal, writeRunProposal } from "../store/audit";
 import { insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
 import type { PendingCommand } from "../core/command";
@@ -141,19 +141,13 @@ export class MyDurableObject extends DurableObject<Env> {
 		return this.read((sql) => observePostActionLines(sql, appliedAtMs));
 	}
 
-	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
-	reset(): number {
-		return this.writes.mutate(
-			(sql) => clearIncidents(sql, Date.now()),
-			() => ({
-				index: "rebuild",
-				announce: [],
-				events: (state) => [
-					{ type: "logs", replace: true, lines: state.logs },
-					{ type: "chat", replace: true, messages: [] },
-				],
-			}),
-		);
+	reserveReset(): number {
+		return this.writes.mutate(nextBurstNumber);
+	}
+
+	/** Unless a break opened after `reserveReset` gave this fence: deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
+	reset(fence: number): boolean {
+		return this.writes.mutate((sql) => clearIncidents(sql, fence, Date.now()), touchedByReset);
 	}
 
 	state(): ConsoleState {

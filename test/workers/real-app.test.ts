@@ -2,7 +2,7 @@ import { env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionId } from "../../src/core/actions";
 import { priceRequest, TARGET_HEADERS, type TargetApi, type TargetRequest } from "../../src/core/target-api";
-import { remediationTarget } from "../../src/remediation/target";
+import { remediationTarget, resetEverything } from "../../src/remediation/target";
 import type { RemediationResult } from "../../src/index";
 import { createRun, sandbox, sessionId, SID, visit } from "./session";
 
@@ -218,7 +218,7 @@ describe("the real app", () => {
 	it("leaves the checkout API healthy when a reset lands while the break is deploying", async () => {
 		const racing = deployingThrough(async (sandboxId, version, fence) => {
 			const deployed = await env.TARGET.deploy(sandboxId, version, fence);
-			await sandbox().reset();
+			await sandbox().reset(await sandbox().reserveReset());
 			return deployed;
 		});
 		const result = await remediationTarget(sandbox(), SID, { kind: "service" }, racing).break("bad_config_deploy");
@@ -233,6 +233,16 @@ describe("the real app", () => {
 			return env.TARGET.deploy(sandboxId, version, fence);
 		});
 		expect(await remediationTarget(sandbox(), SID, { kind: "service" }, overtaken).break("bad_config_deploy")).toMatchObject({ ok: false });
+		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+	});
+
+	it("leaves a break that opens inside a reset in place, incident and bad config together", async () => {
+		const midReset = deployingThrough(async (sandboxId, version, fence) => {
+			expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+			return env.TARGET.deploy(sandboxId, version, fence);
+		});
+		await resetEverything(sandbox(), SID, midReset);
 		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
 		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
 	});

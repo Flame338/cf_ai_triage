@@ -17,7 +17,8 @@ export function remediationTarget(sandbox: SandboxStub, sandboxId: string, spec:
 				health: async () => (await sandbox.collectTelemetry()).health,
 				recordRequests: (requests) => sandbox.recordTargetRequests(requests),
 				open: () => sandbox.chaos("bad_config_deploy"),
-				reset: () => sandbox.reset(),
+				reserveReset: () => sandbox.reserveReset(),
+				reset: (fence) => sandbox.reset(fence),
 				settle: (burst, errors) => sandbox.settleBreak(burst, errors),
 			});
 	}
@@ -32,7 +33,7 @@ function simulatedTarget(sandbox: SandboxStub, scenario: PostActionScenario): Re
 		kind: "simulated",
 		break: async (failureType: FailureType): Promise<BreakResult> => (isSimulatedFailureType(failureType) ? sandbox.chaos(failureType) : { ok: false, unavailable: `${failureType} is not a simulated failure` }),
 		reset: async (): Promise<void> => {
-			await sandbox.reset();
+			await sandbox.reset(await sandbox.reserveReset());
 		},
 		collectTelemetry: async (): Promise<Telemetry> => sandbox.collectTelemetry(),
 		perform: async (effect: Effect): Promise<EffectReceipt> => ({ key: effectKey(effect), status: "performed", observedLines: await sandbox.emitPostAction(effect.runId, effect.appliedAtMs, scenario) }),
