@@ -29,11 +29,12 @@
 			void goto("/search");
 			return;
 		}
-		if (event.key === "?") {
+		const key = actionKeyOf(event);
+		if (key === "/") {
+			event.preventDefault();
 			shortcutsOpen = true;
 			return;
 		}
-		const key = actionKeyOf(event);
 		if (key === null || live.busy) return;
 		const failureType = SHORTCUT_TYPES[Number(key) - 1];
 		if (failureType !== undefined && live.health?.status === "HEALTHY") {

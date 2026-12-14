@@ -10,7 +10,7 @@
 		...SHORTCUT_TYPES.map((failureType, i) => ({ key: actionKeyLabel(String(i + 1)), what: failureType === "bad_config_deploy" ? "Break the real app" : `Inject ${failureType}` })),
 		{ key: actionKeyLabel("R"), what: "Reset Sandbox" },
 		{ key: SEARCH_KEY, what: "Search" },
-		{ key: "?", what: "Show these shortcuts" },
+		{ key: actionKeyLabel("/"), what: "Show these shortcuts" },
 	];
 </script>
 

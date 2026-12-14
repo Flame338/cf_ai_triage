@@ -6,6 +6,8 @@ export const actionKeyLabel = (key: string) => (MAC ? `⌥${key}` : `Alt ${key}`
 
 export function actionKeyOf(event: KeyboardEvent): string | null {
 	if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+	if (event.code === "") return /^[0-9a-z/]$/i.test(event.key) ? event.key.toUpperCase() : null;
+	if (event.code === "Slash") return "/";
 	return /^(?:Digit|Key)(\w)$/.exec(event.code)?.[1] ?? null;
 }
 
