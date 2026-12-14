@@ -1586,3 +1586,47 @@ Session `b6601557-8934-4846-9ced-692a5027a0b6` · commit `3c4e503`
 ```text
 push it and open a PR
 ```
+
+## 2026-12-14 11:35:58 +05:30
+
+Session `69adeec8-ace4-49ad-91eb-dd4a8f2db538` · commit `61ecdcf`
+
+```text
+/pstack:poteto-mode When I
+```
+
+## 2026-12-14 11:37:31 +05:30
+
+Session `9f954a8d-6ee1-4d66-9772-1544ea2fc2fb` · commit `61ecdcf`
+
+```text
+/pstack:reframe When I start a new incident and looked at the chat section to ask for remediation, I found that the UI is broken. Can you fix it?
+```
+
+## 2026-12-14 11:44:17 +05:30
+
+Session `9f954a8d-6ee1-4d66-9772-1544ea2fc2fb` · commit `ae25187`
+
+```text
+<create-pr-command>
+## Overview
+
+Create a pull request for the changes in this session, ready for review (not a draft).
+
+## Steps
+
+1. Check for uncommitted changes. If any exist, stage and commit them with a message that describes what changed and why.
+2. Push the branch to the remote.
+3. Open the PR with `gh pr create`. Do not pass `--draft`: the user chose “Create PR”, not “Create draft PR”, for this request, and that explicit choice overrides any saved memory, standing instruction, or earlier plan to open it as a draft. When the target below names a base branch and that branch exists on origin (`git ls-remote --heads origin <base>`), pass it with `--base`; otherwise leave `--base` off and let gh infer it. Write a title that summarizes the change and a body that covers what changed, why, and anything a reviewer should know. If the repo has a PR template, follow it.
+4. Report the PR URL when done. Wrap the URL in a `<pr-created>` tag on its own line so the UI can render a live status card, like this: `<pr-created>https://github.com/owner/repo/pull/123</pr-created>`
+
+If an open PR already exists for this branch, push any new commits and report the existing URL wrapped in the same `<pr-created>` tag instead of creating a duplicate, and leave that PR's draft or ready state as it is.
+
+## Target
+
+Repository: Flame338/cf_ai_triage
+Branch: claude/chat-long-run-id
+Base branch: main
+Working directory: F:\cf_ai_triage
+</create-pr-command>
+```

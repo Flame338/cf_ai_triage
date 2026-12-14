@@ -94,7 +94,7 @@
 				live.message.error ? "bg-error-container text-on-error-container" : "bg-surface-container-low text-on-surface-variant",
 			]}
 		>
-			<div class="max-w-[1440px] mx-auto">{live.message.text}</div>
+			<div class="max-w-[1440px] mx-auto wrap-anywhere">{live.message.text}</div>
 		</div>
 	{/if}
 
