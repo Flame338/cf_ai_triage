@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+	import { shortId } from "#lib/incident/util.ts";
 	import type { RunView } from "#lib/types.ts";
 
 	let {
@@ -45,10 +46,10 @@
 	});
 </script>
 
-<div role="alertdialog" aria-label="{verb} run {card.runId}" class="p-gutter-lg rounded-md bg-surface-container-low border border-primary flex flex-col gap-gutter-md animate-snappy-in">
+<div role="alertdialog" aria-label="{verb} run {shortId(card.runId)}" class="p-gutter-lg rounded-md bg-surface-container-low border border-primary flex flex-col gap-gutter-md animate-snappy-in">
 	<h3 class="font-title text-title-sm text-on-surface">{verb} run?</h3>
 	<p class="font-body text-body-md text-on-surface wrap-anywhere">
-		Run <span class="font-mono text-mono-sm">{card.runId}</span>: {proposed?.detail ?? "a proposed action"}.
+		Run <span class="font-mono text-mono-sm" title={card.runId}>{shortId(card.runId)}</span>: {proposed?.detail ?? "a proposed action"}.
 	</p>
 	{#if holds.length}
 		<div class="flex flex-col gap-gutter-xs">

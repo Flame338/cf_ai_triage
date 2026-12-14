@@ -12,6 +12,8 @@ export interface SearchHit {
 	title: string;
 	score: number;
 	snippet: string;
+	/** How many matching log lines collapsed into this representative hit, when more than one matched. */
+	collapsedCount?: number;
 }
 
 export function evidenceOf(hit: SearchHit): Evidence {

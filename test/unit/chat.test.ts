@@ -70,6 +70,27 @@ describe("chat prompt", () => {
 		expect(last?.content).toContain("waiting for approval: run-2 proposes terminate_idle_transactions, held for a human by kill_switch\n</state>");
 	});
 
+	it("abbreviates 64-character run ids in <state> so refusals never print full hashes", () => {
+		const idA = "7f2c9a8b11111111222222223333333344444444555555556666666677777777";
+		const idB = "7f2c9a8b22222222333333334444444455555555666666667777777788888888";
+		const lastRunId = "deadbeef0000111122223333444455556666777788889999aaaabbbbccccdddd";
+		const prompt = buildChatPrompt(
+			{ ...CONTEXT, lastRun: { runId: lastRunId, actionId: "rollback_config", appliedAtMs: 5, verdict: "verified" } },
+			"please approve it",
+			[
+				{ id: idA, actionId: "rollback_config", failedChecks: [] },
+				{ id: idB, actionId: "rollback_config", failedChecks: [] },
+			],
+		);
+		const state = prompt.at(-1)?.content ?? "";
+		expect(state).toContain("latest remediation: deadbeef applied rollback_config, verdict verified");
+		expect(state).toContain("7f2c9a8b1 proposes rollback_config");
+		expect(state).toContain("7f2c9a8b2 proposes rollback_config");
+		expect(state).not.toContain(idA);
+		expect(state).not.toContain(lastRunId);
+		expect(prompt[0].content).toContain("Approval Gate in the console");
+	});
+
 	it("says so when nothing was retrieved", () => {
 		const empty = buildChatPrompt({ ...CONTEXT, runbooks: [], postmortems: [], lastRun: null, history: [] }, "hi");
 		expect(empty).toHaveLength(2);

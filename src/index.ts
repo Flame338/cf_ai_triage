@@ -83,8 +83,8 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 	}
 	if (pathname === "/api/real-app/requests") {
 		if (method !== "GET") return methodNotAllowed("GET");
-		const result = await realAppRequests(env.TARGET, sid, Date.now());
-		return "unavailable" in result ? json({ error: result.unavailable }, 503) : json(result);
+		const result = await realAppRequests(env.TARGET, sid);
+		return "unavailable" in result ? json({ error: result.unavailable }, 503) : json(result, 200, { "Cache-Control": "no-store" });
 	}
 	if (pathname === "/api/real-app/capability") {
 		if (method !== "GET") return methodNotAllowed("GET");

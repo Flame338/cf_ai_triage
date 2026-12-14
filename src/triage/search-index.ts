@@ -1,5 +1,6 @@
 import type { SearchHit } from "../core/console";
 import { highlightQuery } from "../core/highlight";
+import { rankSearchCandidates } from "../core/search";
 import type { Document, Kind } from "../core/seed";
 import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "../luxcore";
 import { selectRankedDocuments } from "../store/documents";
@@ -67,23 +68,36 @@ export class SearchIndex {
 	}
 
 	search(query: string, limit: number, kind: Kind | null, snippetLength: number = SNIPPET.length): SearchHit[] {
-		// The index cannot filter by kind, so a filtered search ranks every match and lets SQLite keep the top `limit` of that kind.
-		const hits = this.index.search(query, kind === null ? limit : this.index.size());
+		const hits = this.index.search(query, this.index.size());
 		if (hits.length === 0) return [];
 		const rows = selectRankedDocuments(
 			this.sql,
 			hits.map((h) => h.key),
 			kind,
+			null,
+		);
+		const ranked = rankSearchCandidates(
+			rows.map((row) => ({
+				id: row.id,
+				kind: row.kind,
+				failureType: row.failureType,
+				title: row.title,
+				body: row.body,
+				createdAtMs: row.createdAtMs,
+				score: hits[row.rank - 1].score,
+			})),
+			kind,
 			limit,
 		);
-		return rows.map((row, i) => ({
+		return ranked.map((hit, i) => ({
 			rank: i + 1,
-			id: row.id,
-			kind: row.kind,
-			failure_type: row.failureType,
-			title: row.title,
-			score: hits[row.rank - 1].score,
-			snippet: this.marked(row.id, query, snippetLength) ?? "",
+			id: hit.id,
+			kind: hit.kind,
+			failure_type: hit.failureType,
+			title: hit.title,
+			score: hit.score,
+			snippet: this.marked(hit.id, query, snippetLength) ?? "",
+			...(hit.collapsedCount === undefined ? {} : { collapsedCount: hit.collapsedCount }),
 		}));
 	}
 

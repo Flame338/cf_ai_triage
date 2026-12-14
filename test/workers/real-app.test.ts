@@ -85,6 +85,14 @@ describe("the real app", () => {
 
 		const started = await post("/api/remediations");
 		expect(await started.json()).toMatchObject({ target: "service" });
+
+		const searchRes = await visit(`${BASE}/api/search?q=discount.toFixed+is+not+a+function&limit=20`);
+		expect(searchRes.status).toBe(200);
+		const search = (await searchRes.json()) as { results: { id: string; kind: string; collapsedCount?: number }[] };
+		expect(search.results[0]).toMatchObject({ id: "rb-bad-config-deploy", kind: "runbook" });
+		const logHits = search.results.filter((r) => r.kind === "log");
+		expect(logHits).toHaveLength(1);
+		expect(logHits[0].collapsedCount).toBe(20);
 	});
 
 	it("goes break, diagnose, approve, rollback, verified, with a real 5xx rate of zero", async () => {
@@ -268,13 +276,37 @@ describe("the real app", () => {
 
 	it("shows each request the checkout API recorded, with its error and stack, only to the sandbox it belongs to", async () => {
 		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
-		const mine = (await evidence()).filter((r) => r.status === 500);
+		const res = await visit(`${BASE}/api/real-app/requests`);
+		expect(res.headers.get("Cache-Control")).toBe("no-store");
+		const mine = ((await res.json()) as { requests: TargetRequest[] }).requests.filter((r) => r.status === 500);
 		expect(mine.length).toBeGreaterThanOrEqual(20);
 		expect(mine[0]).toMatchObject({ route: "GET /price", configVersion: 2, source: "triage", error: "TypeError: config.discount.toFixed is not a function" });
 		expect(mine[0].requestId).toMatch(/^[0-9a-f-]{36}$/);
 		expect(mine[0].stack).toContain("TypeError");
 		const ids = new Set(mine.map((r) => r.requestId));
 		expect((await evidence(OTHER)).some((r) => ids.has(r.requestId))).toBe(false);
+	});
+
+	it("keeps showing requests logged more than 15 minutes ago instead of going blank on reload", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const target = env.TARGET;
+		const seen: number[] = [];
+		const spy: TargetApi = {
+			handle: (id, req) => target.handle(id, req),
+			deploy: (id, v, fence) => target.deploy(id, v, fence),
+			rollback: (id, k, fence) => target.rollback(id, k, fence),
+			recentErrors: (id, since) => target.recentErrors(id, since),
+			stats: (id, since) => target.stats(id, since),
+			recentRequests: (id, since) => {
+				seen.push(since);
+				return target.recentRequests(id, since);
+			},
+			capabilityToken: (id) => target.capabilityToken(id),
+		};
+		const { realAppRequests } = await import("../../src/http/real-app");
+		const result = await realAppRequests(spy, SID);
+		expect(seen).toEqual([0]);
+		expect("requests" in result && result.requests.length).toBeGreaterThanOrEqual(20);
 	});
 
 	it("gives each sandbox its own capability URL, which serves that sandbox's API and shows up in its evidence as the visitor's call", async () => {

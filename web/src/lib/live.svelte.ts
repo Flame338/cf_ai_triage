@@ -27,6 +27,7 @@ class LiveConsole {
 	busy = $state(false);
 	message = $state<{ text: string; error: boolean } | null>(null);
 	chatVersion = $state(0);
+	realAppVersion = $state(0);
 
 	liveRun = $derived(this.runs.find(isLive) ?? null);
 	waitingRun = $derived(this.runs.find((run) => run.awaitingApproval) ?? null);
@@ -195,6 +196,7 @@ class LiveConsole {
 		this.logs = state.logs.slice(-MAX_LINES);
 		this.chat = state.chat;
 		this.chatVersion++;
+		this.realAppVersion++;
 	}
 
 	#applyEvent(event: ConsoleEvent) {
@@ -206,17 +208,20 @@ class LiveConsole {
 				this.health = event.health;
 				this.docCount = event.docCount;
 				this.byKind = event.byKind;
+				this.realAppVersion++;
 				break;
 			case "logs": {
 				const known = event.replace ? new Set<string>() : new Set(this.logs.map((line) => line.id));
 				const fresh = event.lines.filter((line) => !known.has(line.id));
 				this.logs = (event.replace ? fresh : [...this.logs, ...fresh]).slice(-MAX_LINES);
+				this.realAppVersion++;
 				break;
 			}
 			case "killSwitch":
 				this.killSwitch = event.enabled;
 				break;
 			case "run":
+				this.realAppVersion++;
 				void this.refreshRun(event.runId);
 				break;
 			case "knownErrors":

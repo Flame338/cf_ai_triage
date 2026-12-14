@@ -7,12 +7,23 @@ const VARIABLE_PARTS: readonly RegExp[] = [
 	/\b\d+(?:\.\d+)?(?:[a-zA-Z]+\b|%)?/g,
 ];
 
+function normalizeMessage(text: string): string {
+	let message = text;
+	for (const rule of VARIABLE_PARTS) message = message.replace(rule, WILDCARD);
+	return message.replace(/\s+/g, " ").trim();
+}
+
 export function templateOf(body: string): string | null {
 	const match = /^\S+ (WARN|ERROR) (.*)$/.exec(body);
 	if (match === null) return null;
-	let message = match[2];
-	for (const rule of VARIABLE_PARTS) message = message.replace(rule, WILDCARD);
-	return `${match[1]} ${message.replace(/\s+/g, " ").trim()}`;
+	return `${match[1]} ${normalizeMessage(match[2])}`;
+}
+
+export function collapseKeyOf(title: string, body: string): string {
+	const templated = templateOf(body);
+	if (templated !== null) return `${title}\0${templated}`;
+	const stripped = body.replace(/^\S+\s+/, "");
+	return `${title}\0${normalizeMessage(stripped)}`;
 }
 
 export function templateSet(bodies: Iterable<string>): string[] {

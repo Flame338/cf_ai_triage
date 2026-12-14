@@ -31,7 +31,7 @@
 	let seq = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	const topScore = $derived(hits[0]?.score ?? 0);
+	const topScore = $derived(hits.reduce((max, h) => Math.max(max, h.score), 0));
 	const total = $derived(live.byKind.runbook + live.byKind.postmortem + live.byKind.log);
 	const knownMatches = $derived(urlKind === null ? matchKnownErrors(live.knownErrors, urlQuery) : []);
 
