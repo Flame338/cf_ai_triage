@@ -96,6 +96,7 @@ export function buildChatPrompt(context: ChatContext, message: string, waiting: 
 				"When <state> lists a run waiting for approval and the question is about the current incident or what to do, say that the run is waiting and which action it proposes [state]. " +
 				"Write plain sentences for a person, and quote error text only in full. " +
 				"Answer in at most 3 sentences and cite every document you rely on by its id in square brackets, like [rb-incident-triage]. " +
+				'Put each citation at the end of the sentence it supports and never use an id as a word in the sentence: write "Rolling back the config fixed it [rb-bad-config-deploy].", not "as seen in [rb-bad-config-deploy]". ' +
 				`Cite a fact from <state>, such as the current health or whether the latest remediation was verified, as [${STATE_ID}], never with a document id. ` +
 				"The documents describe past incidents: cite them for causes and fixes, not as evidence of what happened in the current incident. " +
 				"Cite a document only for a claim its text supports; never cite documents to say they do not apply. " +

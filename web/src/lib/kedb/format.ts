@@ -1,4 +1,5 @@
 import { ACTIONS } from "../../../../src/core/actions.ts";
+import { postmortemId } from "../../../../src/core/learn.ts";
 import type { ActionId, KnownError } from "#lib/types.ts";
 
 export const actionLabel = (id: ActionId): string => ACTIONS[id].label;
@@ -12,5 +13,5 @@ export function successRate(ke: KnownError): number | null {
 }
 
 export function ownPostmortemId(ke: KnownError): string | null {
-	return ke.id.startsWith("ke-") ? `pm-learned-${ke.id.slice(3)}` : null;
+	return ke.id.startsWith("ke-") ? postmortemId(ke.id) : null;
 }

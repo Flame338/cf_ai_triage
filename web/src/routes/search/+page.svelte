@@ -153,7 +153,7 @@
 				<button type="button" aria-pressed={active} onclick={() => go(text, chip.kind)} class="px-gutter-md py-gutter-xs rounded-full font-label text-label-sm md:text-label-lg tabular-nums shrink-0 focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-out {active ? 'bg-primary text-on-primary hover:bg-primary-container' : 'bg-surface-container text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface'}">{chip.label} ({count(chip.kind)})</button>
 			{/each}
 		</div>
-		<p aria-live="polite" class="font-mono text-mono-sm {error ? 'text-error' : 'text-on-surface-variant'}">{summary}</p>
+		<p aria-live="polite" class="min-w-0 wrap-anywhere font-mono text-mono-sm {error ? 'text-error' : 'text-on-surface-variant'}">{summary}</p>
 	</section>
 
 	<section aria-label="Search results" aria-busy={loading} class="flex flex-col gap-gutter-md {loading && searched ? 'opacity-60' : ''} transition-opacity duration-state-change ease-out">
@@ -163,7 +163,7 @@
 		{:else}
 			{#if !loading && !error && urlQuery && searched && knownMatches.length === 0}
 				<div class="p-gutter-xl rounded-md bg-surface-container border border-dashed border-outline-variant text-center flex flex-col gap-gutter-xs">
-					<p class="font-title text-title-sm text-on-surface">No matches for “{searched.query}”</p>
+					<p class="font-title text-title-sm text-on-surface wrap-anywhere">No matches for “{searched.query}”</p>
 					<p class="font-body text-body-md text-on-surface-variant">Try fewer or different words{urlKind ? ", or switch the filter back to all" : ""}.</p>
 				</div>
 			{:else if !urlQuery}

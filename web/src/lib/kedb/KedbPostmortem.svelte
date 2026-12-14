@@ -67,9 +67,9 @@
 		</p>
 	{:else}
 		<section class="flex flex-col gap-gutter-xs">
-			<h3 class="font-label text-label-sm text-on-surface-variant">{deleted ? "DELETED" : "LEARNED POSTMORTEM"} · <span class="font-mono">{loaded.doc.id}</span></h3>
+			<h3 class="font-label text-label-sm text-on-surface-variant wrap-anywhere">{deleted ? "DELETED" : "LEARNED POSTMORTEM"} · <span class="font-mono">{loaded.doc.id}</span></h3>
 			<p class="p-gutter-md rounded bg-surface-container-low border border-outline-variant font-body text-body-md text-on-surface text-pretty break-words whitespace-pre-wrap">{loaded.doc.body}</p>
-			<p class="font-body text-body-md text-on-surface-variant text-pretty">
+			<p class="font-body text-body-md text-on-surface-variant text-pretty wrap-anywhere">
 				Generated from run {loaded.doc.id.slice("pm-learned-".length)} when its fix was verified. The root cause comes from the model or an earlier run and has not been reviewed.
 			</p>
 		</section>

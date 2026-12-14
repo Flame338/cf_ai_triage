@@ -22,7 +22,7 @@ Imports point down this table; `scripts/layers.mjs` says which layer may import 
 
 | Layer | Role |
 |-------|------|
-| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types, and the `RemediationTarget` port (`src/core/effects.ts`). Pure, runs on Node. |
+| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, snippet highlight terms, log templates, postmortem builder, seed corpus, boundary parsers, console wire types, and the `RemediationTarget` port (`src/core/effects.ts`). Pure, runs on Node. |
 | `src/luxcore/` | Memory-safe wrapper over the LuxCore WASM build. |
 | `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, and chat history. |
 | `src/remediation/` | `RemediationWorkflow`, its SQLite shells (the approval guard and the Known Error Database, KEDB), and `src/remediation/target.ts`, which builds the `RemediationTarget` a run collects telemetry from, applies effects to and observes. |

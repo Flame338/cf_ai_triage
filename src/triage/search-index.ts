@@ -1,4 +1,5 @@
 import type { SearchHit } from "../core/console";
+import { highlightQuery } from "../core/highlight";
 import type { Document, Kind } from "../core/seed";
 import { instantiateLuxCore, LuxIndex, type LuxCoreModule } from "../luxcore";
 import { selectRankedDocuments } from "../store/documents";
@@ -61,7 +62,7 @@ export class SearchIndex {
 	}
 
 	snippet(doc: Document, query: string, length: number = SNIPPET.length): string {
-		const marked = query === "" ? null : this.index.snippet(doc.id, "body", query, { ...SNIPPET, length });
+		const marked = query === "" ? null : this.marked(doc.id, query, length);
 		return marked ?? (doc.body.length > length ? `${doc.body.slice(0, length)}…` : doc.body);
 	}
 
@@ -82,8 +83,14 @@ export class SearchIndex {
 			failure_type: row.failureType,
 			title: row.title,
 			score: hits[row.rank - 1].score,
-			snippet: this.index.snippet(row.id, "body", query, { ...SNIPPET, length: snippetLength }) ?? "",
+			snippet: this.marked(row.id, query, snippetLength) ?? "",
 		}));
+	}
+
+	private marked(id: string, query: string, length: number): string | null {
+		const options = { ...SNIPPET, length };
+		const terms = highlightQuery(query);
+		return this.index.snippet(id, "body", terms, options) ?? (terms === query ? null : this.index.snippet(id, "body", query, options));
 	}
 }
 

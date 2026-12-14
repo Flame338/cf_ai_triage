@@ -53,7 +53,8 @@ export function splitCitations(text: string, citedIds: readonly string[]): TextP
 	for (const match of text.matchAll(/\[([^\[\]\s]+)\]/g)) {
 		const id = match[1];
 		if (id === undefined || !(known.has(id) || id === STATE_ID)) continue;
-		if (match.index > last) pieces.push({ kind: "text", text: text.slice(last, match.index) });
+		const before = text.slice(last, match.index).trimEnd();
+		if (before !== "") pieces.push({ kind: "text", text: before });
 		pieces.push({ kind: "cite", id });
 		last = match.index + match[0].length;
 	}
