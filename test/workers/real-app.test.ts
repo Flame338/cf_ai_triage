@@ -92,6 +92,17 @@ describe("the real app", () => {
 		expect(checks.find((c) => c.name === "post_action_telemetry")?.detail).toMatch(/^20 lines logged after the fix at .*, 0 WARN or ERROR$/);
 	});
 
+	it("logs the verify burst's requests after the errors, so the incident log shows the errors stop", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const out = await run("real-log", { diagnosis: "rollback_config" });
+		expect(out.verification).toMatchObject({ verdict: "verified", lines: 20 });
+
+		const logs = (await sandbox().state()).logs;
+		expect(logs.filter((l) => l.title === "checkout-api ERROR")).toHaveLength(20);
+		const recovered = logs.slice(-20);
+		expect(recovered.every((l) => l.title === "checkout-api INFO" && / INFO GET \/price 200 \(config v1\)$/.test(l.body))).toBe(true);
+	});
+
 	it("leaves the errors in place when the human rejects the rollback", async () => {
 		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
 		expect((await post("/api/kill-switch", { enabled: true })).status).toBe(200);

@@ -1,5 +1,5 @@
 import { buildSeed, type Document, type FailureType, type SimulatedFailureType } from "./seed";
-import { TARGET_SERVICE, type TargetError } from "./target-api";
+import { TARGET_SERVICE, type TargetError, type TargetRequest } from "./target-api";
 
 export type RealFailureType = Exclude<FailureType, SimulatedFailureType>;
 
@@ -36,4 +36,19 @@ export function errorLines(errors: readonly TargetError[], idPrefix: string): Do
 		body: `${new Date(error.atMs).toISOString()} ERROR ${error.route} failed: ${error.message} (config v${error.configVersion})`,
 		createdAtMs: error.atMs,
 	}));
+}
+
+export function requestLines(requests: readonly TargetRequest[], idPrefix: string): Document[] {
+	return requests.map((request) => {
+		const level = request.status >= 500 ? "ERROR" : request.status >= 400 ? "WARN" : "INFO";
+		const config = request.configVersion === null ? "" : ` (config v${request.configVersion})`;
+		return {
+			id: `${idPrefix}${request.requestId}`,
+			kind: "log",
+			failureType: request.status >= 500 ? "bad_config_deploy" : null,
+			title: `${TARGET_SERVICE} ${level}`,
+			body: `${new Date(request.atMs).toISOString()} ${level} ${request.route} ${request.status}${config}`,
+			createdAtMs: request.atMs,
+		};
+	});
 }
