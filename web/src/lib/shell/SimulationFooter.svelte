@@ -13,7 +13,7 @@
 				<button
 					type="button"
 					disabled={!canInject}
-					title={canInject ? `Inject ${failureType} (key ${i + 1})` : "Reset the demo before injecting another failure"}
+					title={canInject ? `Inject ${failureType} (key ${i + 1})` : "Reset Sandbox before injecting another failure"}
 					onclick={() => live.inject(failureType)}
 					class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface hover:border-primary active:translate-y-px transition-colors duration-state-change ease-out disabled:opacity-50 disabled:hover:border-outline-variant disabled:active:translate-y-0"
 				>
