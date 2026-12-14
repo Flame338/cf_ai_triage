@@ -2,13 +2,15 @@ import { SELF, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { ConsoleState } from "../../src/index";
 import { SESSION_COOKIE } from "../../src/http/session";
-import { sandbox, signed, visit } from "./session";
+import type { SessionId } from "../../src/core/boundaries";
+import { sandbox, sessionId, signed, visit } from "./session";
 
 const BASE = "https://triage.test";
-const A = "00000000-0000-4000-8000-00000000000a";
-const B = "00000000-0000-4000-8000-00000000000b";
+const A = sessionId("00000000-0000-4000-8000-00000000000a");
+const B = sessionId("00000000-0000-4000-8000-00000000000b");
+const C = sessionId("00000000-0000-4000-8000-00000000000c");
 
-async function stateOf(sid: string): Promise<ConsoleState> {
+async function stateOf(sid: SessionId): Promise<ConsoleState> {
 	return (await visit(`${BASE}/api/state`, undefined, sid)).json();
 }
 
@@ -28,7 +30,6 @@ describe("visitor sandboxes", () => {
 		expect(b.health.status).toBe("HEALTHY");
 		expect(b.killSwitch).toBe(false);
 		expect(b.logs).toEqual([]);
-		// A new sandbox seeds itself as Reset Demo leaves it.
 		expect(b.byKind.runbook).toBe(a.byKind.runbook);
 		expect(b.byKind.runbook).toBeGreaterThan(0);
 
@@ -72,9 +73,8 @@ describe("visitor sandboxes", () => {
 		}
 	});
 
-	// B is HEALTHY after the first test, so these runs stop at collect-telemetry without calling Workers AI.
 	it("only lets the sandbox that started a run read or answer it, from the moment POST returns", async () => {
-		const res = await visit(`${BASE}/api/remediations`, { method: "POST" }, B);
+		const res = await visit(`${BASE}/api/remediations`, { method: "POST" }, C);
 		expect(res.status).toBe(202);
 		const { id } = (await res.json()) as { id: string };
 
@@ -83,12 +83,12 @@ describe("visitor sandboxes", () => {
 		expect((await visit(`${BASE}/api/remediations/${id}/approval`, answer, A)).status).toBe(404);
 		expect(await sandbox(A).ownsRun(id)).toBe(false);
 
-		expect(await sandbox(B).ownsRun(id)).toBe(true);
-		expect((await visit(`${BASE}/api/remediations/${id}`, undefined, B)).status).toBe(200);
+		expect(await sandbox(C).ownsRun(id)).toBe(true);
+		expect((await visit(`${BASE}/api/remediations/${id}`, undefined, C)).status).toBe(200);
 	});
 
 	it("answers 404 to a run id the Workflows binding knows but this sandbox never recorded", async () => {
-		await env.REMEDIATION_WORKFLOW.create({ id: "unrecorded-1", params: { sandbox: B } });
-		expect((await visit(`${BASE}/api/remediations/unrecorded-1`, undefined, B)).status).toBe(404);
+		await env.REMEDIATION_WORKFLOW.create({ id: "unrecorded-1", params: { sandbox: C } });
+		expect((await visit(`${BASE}/api/remediations/unrecorded-1`, undefined, C)).status).toBe(404);
 	});
 });

@@ -1,6 +1,6 @@
 # cf_ai_triage
 
-Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCore (WebAssembly full-text search), and Workers AI. Each visitor works in their own sandbox (`sandbox:<sid>`, named by a signed cookie); the threat model is under "Visitor sandboxes and abuse limits" in README.md.
+Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCore (WebAssembly full-text search), and Workers AI.
 
 ## Commands
 
@@ -21,12 +21,12 @@ Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run 
 
 | Layer | Role | May import |
 |-------|------|------------|
-| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types, AI budget arithmetic, sandbox lease timing. Pure, runs on Node. | nothing outside itself |
+| `src/core/` | Functional Core: actions catalog, approval policy, chaos generators, diagnosis prompt and retry, chat query rewriting, chat approval commands, RAG prompt and citation check, log templates, postmortem builder, seed corpus, boundary parsers, console wire types. Pure, runs on Node. | nothing outside itself |
 | `src/luxcore/` | Memory-safe wrapper over the LuxCore WASM build. | nothing outside itself |
-| `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, chat history, sandbox run ownership and the AI budget. | `src/core/` |
+| `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, and chat history. | `src/core/` |
 | `src/remediation/` | `RemediationWorkflow` and its SQLite shells: the approval guard and the Known Error Database (KEDB). | `src/core/`, `src/store/` |
-| `src/triage/` | `MyDurableObject`, one per visitor sandbox (RPC surface, hibernatable WebSockets, 24-hour lease alarm), the LuxCore `SearchIndex` it rebuilds from SQLite, and the global `AiBudget` counter. | everything above |
-| `src/http/` | Handlers the router shares: the signed `__Host-triage_sid` session, rate limits and the AI budget check (`admission.ts`), run lookups that check sandbox ownership, approvals, chat commands and the `POST /api/chat/stream` AI SDK UI message stream. | `src/core/`, `src/triage/`, `src/remediation/` |
+| `src/triage/` | `MyDurableObject` (RPC surface, hibernatable WebSockets) and the LuxCore `SearchIndex` it rebuilds from SQLite. | everything above |
+| `src/http/` | Handlers the router shares: run lookups, approvals, chat commands and the `POST /api/chat/stream` AI SDK UI message stream. | `src/core/`, `src/triage/`, `src/remediation/` |
 | `src/index.ts` | HTTP router and the Worker's export surface. | `src/core/`, `src/http/`, `src/triage/`, `src/remediation/` |
 | `web/` | SvelteKit single-page console (Svelte 5, Tailwind v4, `@ai-sdk/svelte`), built to `web/build` and served by the Worker as static assets. Routes `/`, `/kedb`, `/search`, `/chat` share the shell in `web/src/routes/+layout.svelte` and the live store in `web/src/lib/live.svelte.ts`. Own `package.json`; imports use `#lib/…` with file extensions. | `src/core/` |
 | `test/unit/` | Node tests of `src/core/` only. | |
@@ -37,6 +37,7 @@ Imports point down this table. `scripts/layers.mjs` holds the rule and `npm run 
 - KEDB fingerprints and the verify loop: `docs/kedb.md`
 - Workers Free plan CPU and memory measurements: `docs/free-plan-fit.md`
 - LuxCore WASM build flags and sizes: `src/luxcore/README.md`
+- Visitor sandboxes, rate limits and the AI budget (threat model): "Visitor sandboxes and abuse limits" in README.md
 - Prompt history and commit trailers: `CLAUDE.md`
 - Current Workers, Durable Objects and Workers AI APIs: https://developers.cloudflare.com/workers/ (read before changing bindings, migrations or AI calls)
 

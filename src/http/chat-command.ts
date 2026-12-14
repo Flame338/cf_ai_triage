@@ -1,3 +1,4 @@
+import type { SessionId } from "../core/boundaries";
 import { CHAT_APPROVER, holdChatCommand, isConfirm, NOTHING_TO_CONFIRM, parseChatCommand, sentReply, type PendingCommand } from "../core/command";
 import { sendApproval, triage, waitingRuns } from "./runs";
 
@@ -13,7 +14,7 @@ export interface CommandOutcome {
  * Takes the held command, which every message does so only the message right after it can send it, and
  * answers the message if it is `confirm` or an approve or reject command. Null means the model answers.
  */
-export async function answerChatCommand(env: Env, sid: string, message: string, approver: string | null): Promise<CommandOutcome | null> {
+export async function answerChatCommand(env: Env, sid: SessionId, message: string, approver: string | null): Promise<CommandOutcome | null> {
 	const stub = triage(env, sid);
 	const pending = await stub.takeChatCommand();
 	if (isConfirm(message)) {

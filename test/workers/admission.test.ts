@@ -5,7 +5,6 @@ import { signed, SID } from "./session";
 
 const BASE = "https://triage.test";
 
-/** A limiter that refuses everything and records the keys it was asked about. */
 function refusing() {
 	const keys: string[] = [];
 	return { keys, limit: async ({ key }: { key: string }) => (keys.push(key), { success: false }) };
@@ -60,7 +59,6 @@ describe("local rate limits", () => {
 		await expect429(res);
 		expect(limiter.keys).toEqual(["203.0.113.9"]);
 
-		// A visitor who already holds a signed cookie never reaches it.
 		const known = await handler.fetch(await signed(`${BASE}/api/state`), { ...env, SANDBOX_LIMITER: refusing() });
 		expect(known.status).toBe(200);
 	});

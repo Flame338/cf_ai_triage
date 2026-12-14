@@ -964,3 +964,11 @@ Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `fe1a4e5`
 ```text
 Continue
 ```
+
+## 2026-12-14 09:38:40 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `e0f1207`
+
+```text
+I want you to run /pstack:no-prose & /pstack:no-comments over these commits
+```

@@ -1,39 +1,34 @@
-import { isSessionId } from "../core/boundaries";
+import { isSessionId, type SessionId } from "../core/boundaries";
 import { tooManyRequests } from "./admission";
 
 /** `__Host-` makes browsers refuse the cookie unless it is Secure, host-only and Path=/, so no subdomain can plant one. */
 export const SESSION_COOKIE = "__Host-triage_sid";
 const SESSION_MAX_AGE_S = 7 * 86_400;
 
-export type Session = { sid: string; setCookie: string | null };
+export type Session = { sid: SessionId; setCookie: string | null };
+export type SessionResult = { ok: true; session: Session } | { ok: false; response: Response };
 
-/**
- * The visitor's sandbox id, read only from a cookie this Worker signed. Anything else (no cookie, a bare
- * UUID, a bad signature) gets a new id from crypto.randomUUID(), which SANDBOX_LIMITER caps per IP; no
- * header or query parameter can name a sandbox. Returns a Response when the request must stop here.
- */
-export async function resolveSession(request: Request, env: Env): Promise<Session | Response> {
+export async function resolveSession(request: Request, env: Env): Promise<SessionResult> {
 	if (!env.SESSION_SECRET) {
 		console.error(JSON.stringify({ event: "session_secret_missing" }));
-		return Response.json({ error: "this deployment has no SESSION_SECRET; set it with wrangler secret put SESSION_SECRET" }, { status: 500 });
+		return { ok: false, response: Response.json({ error: "this deployment has no SESSION_SECRET; set it with wrangler secret put SESSION_SECRET" }, { status: 500 }) };
 	}
 	const key = await hmacKey(env.SESSION_SECRET);
 	const sid = await verifiedSid(key, readCookie(request.headers.get("Cookie"), SESSION_COOKIE));
-	if (sid !== null) return { sid, setCookie: null };
+	if (sid !== null) return { ok: true, session: { sid, setCookie: null } };
 
 	const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
 	const { success } = await env.SANDBOX_LIMITER.limit({ key: ip });
-	if (!success) return tooManyRequests("too many new sandboxes from this address; keep your cookie or retry in a minute");
+	if (!success) return { ok: false, response: tooManyRequests("too many new sandboxes from this address; keep your cookie or retry in a minute") };
 	const fresh = crypto.randomUUID();
-	return { sid: fresh, setCookie: `${SESSION_COOKIE}=${await sign(key, fresh)}; Path=/; Max-Age=${SESSION_MAX_AGE_S}; HttpOnly; Secure; SameSite=Lax` };
+	if (!isSessionId(fresh)) throw new Error(`crypto.randomUUID() returned ${fresh}, not a lowercase v4 UUID`);
+	return { ok: true, session: { sid: fresh, setCookie: `${SESSION_COOKIE}=${await sign(key, fresh)}; Path=/; Max-Age=${SESSION_MAX_AGE_S}; HttpOnly; Secure; SameSite=Lax` } };
 }
 
-/** The cookie value for `sid`: `<sid>.<base64url HMAC-SHA256(sid)>`. */
-export async function sessionCookieValue(secret: string, sid: string): Promise<string> {
+export async function sessionCookieValue(secret: string, sid: SessionId): Promise<string> {
 	return sign(await hmacKey(secret), sid);
 }
 
-/** Adds the Set-Cookie of a newly minted session. A WebSocket upgrade is rebuilt, since its headers are immutable. */
 export function withSession(response: Response, session: Session): Response {
 	if (session.setCookie === null) return response;
 	if (response.webSocket !== null) {
@@ -55,8 +50,8 @@ async function sign(key: CryptoKey, sid: string): Promise<string> {
 	return `${sid}.${toBase64Url(new Uint8Array(mac))}`;
 }
 
-/** The sid in a signed cookie value, or null. crypto.subtle.verify compares in constant time. */
-async function verifiedSid(key: CryptoKey, value: string | null): Promise<string | null> {
+/** crypto.subtle.verify compares in constant time. */
+async function verifiedSid(key: CryptoKey, value: string | null): Promise<SessionId | null> {
 	if (value === null) return null;
 	const dot = value.indexOf(".");
 	const sid = value.slice(0, dot);

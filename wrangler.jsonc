@@ -31,7 +31,6 @@
 		"not_found_handling": "single-page-application",
 		"run_worker_first": ["/api/*"]
 	},
-	// MY_DURABLE_OBJECT holds one sandbox per visitor, named sandbox:<sid>; AI_BUDGET is the one global AI spend counter.
 	"durable_objects": {
 		"bindings": [
 			{
@@ -44,13 +43,12 @@
 			}
 		]
 	},
-	// Per-location, approximate limits (src/http/admission.ts). The AI_BUDGET Durable Object is the exact cap.
+	// Rate Limiting bindings count per Cloudflare location, so these limits are approximate.
 	"ratelimits": [
 		{ "name": "AI_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
 		{ "name": "WRITE_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
 		{ "name": "SANDBOX_LIMITER", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } }
 	],
-	// HMAC key for the triage_sid cookie: wrangler secret put SESSION_SECRET (and in .dev.vars for npm run dev).
 	"secrets": {
 		"required": ["SESSION_SECRET"]
 	},
@@ -69,7 +67,7 @@
 	"vars": {
 		// How long verify-healing waits after a fix before it reads the logs logged since.
 		"VERIFY_STABILIZATION_SECONDS": "30",
-		// Estimated Workers AI neurons per UTC day, under the Free plan's 10,000; see src/core/budget.ts.
+		// The Workers AI Free plan allows 10,000 neurons per day.
 		"AI_DAILY_NEURONS": "8000"
 	},
 	"observability": {

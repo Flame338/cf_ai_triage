@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { charge, secondsUntilNextUtcDay, utcDay } from "../../src/core/budget";
+import { charge, estimateNeurons, secondsUntilNextUtcDay, utcDay } from "../../src/core/budget";
 import { LEASE_MS, renewedLease } from "../../src/core/lease";
 import { decodeDailyNeurons, decodeRemediationParams, decodeRemediationRequest, isSessionId } from "../../src/core/boundaries";
 
@@ -19,6 +19,14 @@ describe("AI budget arithmetic", () => {
 		expect(utcDay(t + 60_000)).toBe("2026-12-15");
 		expect(secondsUntilNextUtcDay(t)).toBe(30);
 		expect(secondsUntilNextUtcDay(Date.UTC(2026, 11, 15))).toBe(86_400);
+	});
+
+	it("estimates a call from its prompt length and its full max_tokens", () => {
+		const outputOnly = estimateNeurons([], 512);
+		expect(outputOnly).toBe(Math.ceil(512 * 0.204805));
+		const prompt = [{ role: "user" as const, content: "x".repeat(9_000) }];
+		expect(estimateNeurons(prompt, 512)).toBe(Math.ceil(3_000 * 0.026668 + 512 * 0.204805));
+		expect(estimateNeurons(prompt, 512)).toBeGreaterThan(outputOnly);
 	});
 
 	it("reads AI_DAILY_NEURONS as a positive whole number", () => {

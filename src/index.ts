@@ -1,8 +1,9 @@
 import { createAI } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
-import { buildChatPrompt, CHAT_MODEL, citableIds, citedSources, verifyCitations, workersAiChatRunner } from "./core/chat";
+import { estimateNeurons } from "./core/budget";
+import { buildChatPrompt, CHAT_MAX_TOKENS, CHAT_MODEL, citableIds, citedSources, verifyCitations, workersAiChatRunner } from "./core/chat";
 import type { ModelRunner } from "./core/diagnosis";
-import { decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
+import { decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult, type SessionId } from "./core/boundaries";
 import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 import { AiBudget } from "./triage/budget";
@@ -29,17 +30,16 @@ const APPROVAL_SUFFIX = "/approval";
 export function createHandler(chatRunner: (env: Env) => ModelRunner, streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL)) {
 	return {
 		fetch: async (request: Request, env: Env): Promise<Response> => {
-			const session = await resolveSession(request, env);
-			if (session instanceof Response) return session;
-			return withSession(await route(request, env, session.sid, chatRunner(env), streamModel), session);
+			const resolved = await resolveSession(request, env);
+			if (!resolved.ok) return resolved.response;
+			return withSession(await route(request, env, resolved.session.sid, chatRunner(env), streamModel), resolved.session);
 		},
 	} satisfies ExportedHandler<Env>;
 }
 
 export default createHandler((env) => workersAiChatRunner(env.AI));
 
-/** Every route works inside the visitor's own sandbox, `sid`, which only a signed cookie can name. */
-async function route(request: Request, env: Env, sid: string, chatRunner: ModelRunner, streamModel: (env: Env) => LanguageModel): Promise<Response> {
+async function route(request: Request, env: Env, sid: SessionId, chatRunner: ModelRunner, streamModel: (env: Env) => LanguageModel): Promise<Response> {
 	const { pathname, searchParams } = new URL(request.url);
 	const method = request.method;
 	const sandbox = triage(env, sid);
@@ -69,13 +69,13 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
 	if (pathname === CHAT_STREAM) {
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await aiCalls();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		return streamChat(request, env, sid, streamModel(env));
 	}
 	if (pathname === "/api/chat") {
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await aiCalls();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		const body = await readJson(request, decodeChatRequest);
 		if (!body.ok) return json({ error: body.error }, 400);
 		return chat(env, sid, chatRunner, body.value.message, body.value.approver);
@@ -83,7 +83,7 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
 	if (pathname === "/api/reset") {
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		return json(await sandbox.reset());
 	}
 	if (pathname === REMEDIATIONS) {
@@ -94,7 +94,7 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
 		}
 		if (method !== "POST") return methodNotAllowed("GET, POST");
 		const limited = await aiCalls();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		const body = await readOptionalJson(request, decodeRemediationRequest);
 		if (!body.ok) return json({ error: body.error }, 400);
 		const params = { ...body.value, sandbox: sid };
@@ -106,7 +106,6 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
 			console.error(JSON.stringify({ event: "workflow_create_failed", error: error instanceof Error ? error.message : String(error) }));
 			return json({ error: WORKFLOW_UNAVAILABLE }, 503);
 		}
-		// Recorded before the 202, so the id it returns is readable by this sandbox and no other.
 		await sandbox.recordRun(instance.id);
 		return json({ id: instance.id, params: body.value, status: await instance.status() }, 202);
 	}
@@ -120,7 +119,7 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
 	if (pathname.startsWith(POSTMORTEMS)) {
 		if (method !== "DELETE") return methodNotAllowed("DELETE");
 		const limited = await writes();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		const id = decodeURIComponent(pathname.slice(POSTMORTEMS.length));
 		const outcome = await sandbox.forgetPostmortem(id);
 		if (outcome === "not_found") return json({ error: `unknown postmortem: ${id}` }, 404);
@@ -131,14 +130,14 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
 		if (method === "GET") return json({ knownErrors: await sandbox.knownErrors() });
 		if (method !== "DELETE") return methodNotAllowed("GET, DELETE");
 		const limited = await writes();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		return json({ deleted: await sandbox.forgetKnownErrors() });
 	}
 	if (pathname === "/api/kill-switch") {
 		if (method === "GET") return json({ enabled: await sandbox.killSwitch() });
 		if (method !== "POST") return methodNotAllowed("GET, POST");
 		const limited = await writes();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		const body = await readJson(request, decodeKillSwitch);
 		if (!body.ok) return json({ error: body.error }, 400);
 		return json({ enabled: await sandbox.setKillSwitch(body.value.enabled) });
@@ -146,7 +145,7 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
 	if (pathname.startsWith(`${REMEDIATIONS}/`) && pathname.endsWith(APPROVAL_SUFFIX)) {
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		const id = pathname.slice(REMEDIATIONS.length + 1, -APPROVAL_SUFFIX.length);
 		const body = await readJson(request, (value) => ({ ok: true, value }));
 		if (!body.ok) return json({ error: body.error }, 400);
@@ -166,7 +165,7 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
 		if (!isFailureType(failureType)) return json({ error: `unknown failure type: ${failureType}` }, 404);
 		if (method !== "POST") return methodNotAllowed("POST");
 		const limited = await writes();
-		if (limited !== null) return limited;
+		if (!limited.admitted) return limited.response;
 		const result: ChaosResult = await sandbox.chaos(failureType);
 		if (!result.ok) {
 			return json({ error: `system is ${result.health.status}; reset before injecting another failure`, health: result.health }, 409);
@@ -180,17 +179,18 @@ async function route(request: Request, env: Env, sid: string, chatRunner: ModelR
  * Reads the context from the Durable Object, asks the model outside it, and writes the turn back only once
  * the model has answered, so a failed call leaves no half turn behind.
  */
-async function chat(env: Env, sid: string, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
+async function chat(env: Env, sid: SessionId, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
 	const stub = triage(env, sid);
 	const command = await answerChatCommand(env, sid, message, approver);
 	if (command !== null) return commandReply(stub, message, command);
-	const shed = await admitAi(env);
-	if (shed !== null) return shed;
 
 	const context = await stub.chatContext(message);
+	const prompt = buildChatPrompt(context, message);
+	const admission = await admitAi(env, estimateNeurons(prompt, CHAT_MAX_TOKENS));
+	if (!admission.admitted) return admission.response;
 	let text: ReturnType<typeof decodeModelText>;
 	try {
-		text = decodeModelText(await run(buildChatPrompt(context, message)));
+		text = decodeModelText(await run(prompt));
 	} catch (error) {
 		text = { ok: false, error: error instanceof Error ? error.message : String(error) };
 	}

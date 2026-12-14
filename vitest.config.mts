@@ -16,8 +16,6 @@ export default defineConfig({
 					cloudflareTest({
 						remoteBindings: false,
 						wrangler: { configPath: "./wrangler.jsonc" },
-						// Tests share one sandbox per file, so the shared limits and budget would trip mid-file.
-						// The limiter and budget tests drive them on purpose; see test/workers/admission.test.ts.
 						miniflare: {
 							bindings: { SESSION_SECRET: "test-session-secret", AI_DAILY_NEURONS: "1000000" },
 							ratelimits: {

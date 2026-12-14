@@ -10,10 +10,6 @@ import { migrate } from "../store/schema";
 import { readHealth, readNewestIncidentFailureType } from "../store/state";
 import type { SearchIndex } from "./search-index";
 
-/**
- * A sandbox's 24-hour lease, held as its alarm. The alarm time is cached, so renewing on every call costs
- * a comparison, and a storage write only once less than 23 hours are left.
- */
 export class Lease {
 	private constructor(
 		private readonly storage: DurableObjectStorage,
@@ -32,13 +28,11 @@ export class Lease {
 		void this.storage.setAlarm(next);
 	}
 
-	/** Called once the sandbox is deleted, so the next use starts a new lease. */
 	clear(): void {
 		this.untilMs = null;
 	}
 }
 
-/** Creates the schema and, in an empty sandbox, the seed corpus, as Reset Demo leaves it. Returns how many documents it seeded. */
 export function seedSandbox(storage: DurableObjectStorage): number {
 	const sql = storage.sql;
 	return storage.transactionSync(() => {
@@ -50,7 +44,6 @@ export function seedSandbox(storage: DurableObjectStorage): number {
 	});
 }
 
-/** Everything one chat answer is grounded on. */
 export function chatContextOf(sql: SqlStorage, index: SearchIndex, message: string): ChatContext {
 	const health = readHealth(sql);
 	const query = chatSearchQuery(message, health);

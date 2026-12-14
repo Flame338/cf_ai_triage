@@ -40,7 +40,6 @@ export class MyDurableObject extends DurableObject<Env> {
 		});
 	}
 
-	/** The lease ran out: delete the sandbox and close its consoles. The next use seeds it again, as Reset Demo leaves it. */
 	async alarm(): Promise<void> {
 		await this.ctx.storage.deleteAll();
 		await this.ctx.storage.deleteAlarm();
@@ -50,8 +49,7 @@ export class MyDurableObject extends DurableObject<Env> {
 		console.log(JSON.stringify({ event: "sandbox_expired" }));
 	}
 
-	/** Every read and write goes through here: it renews the lease, and re-seeds a sandbox its alarm emptied. */
-	private db(): SqlStorage {
+	private touchSandbox(): SqlStorage {
 		if (this.expired) {
 			this.expired = false;
 			seedSandbox(this.ctx.storage);
@@ -61,13 +59,12 @@ export class MyDurableObject extends DurableObject<Env> {
 		return this.ctx.storage.sql;
 	}
 
-	/** Remembers a run started from this sandbox. Run routes answer 404 for any run this sandbox did not start. */
 	recordRun(runId: string): void {
-		insertSandboxRun(this.db(), runId, Date.now());
+		insertSandboxRun(this.touchSandbox(), runId, Date.now());
 	}
 
 	ownsRun(runId: string): boolean {
-		return hasSandboxRun(this.db(), runId);
+		return hasSandboxRun(this.touchSandbox(), runId);
 	}
 
 	/** Upgrades /api/ws to a hibernatable WebSocket and sends a snapshot straight away. */
@@ -95,7 +92,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	async upsertDocument(doc: Document): Promise<void> {
-		writeDocument(this.db(), doc);
+		writeDocument(this.touchSandbox(), doc);
 		// Writes with no await between them commit as one implicit transaction; flush so abort() below cannot share it.
 		await this.ctx.storage.sync();
 		try {
@@ -108,7 +105,7 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	/** Writes one burst of failure logs and marks the system DEGRADED, unless it is already unhealthy. */
 	chaos(failureType: FailureType): ChaosResult {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		const now = Date.now();
 		const outcome = this.ctx.storage.transactionSync(() => {
 			const health = readHealth(sql);
@@ -135,7 +132,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	 * The lines are deterministic per run, so a retry rewrites the same rows.
 	 */
 	emitPostAction(runId: string, appliedAtMs: number, scenario: PostActionScenario): number {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		const outcome = this.ctx.storage.transactionSync(() => {
 			const { failureType } = readHealth(sql);
 			if (failureType === null) return { docs: [], trimmed: [] };
@@ -152,7 +149,7 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
 	reset(): ConsoleState {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		this.ctx.storage.transactionSync(() => {
 			const now = Date.now();
 			deleteChaosLogs(sql);
@@ -169,7 +166,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	state(): ConsoleState {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		return {
 			health: readHealth(sql),
 			docCount: this.index.size(),
@@ -183,13 +180,13 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	/** Health plus a summary of every log line of the open incident, for the remediation workflow. */
 	collectTelemetry(): Telemetry {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		return summarizeTelemetry(readHealth(sql), selectBurstLogs(sql, readBurstNumber(sql)));
 	}
 
 	/** Looks the incident's templates up in the KEDB and records the result under the run's "kedb" phase. */
 	lookupKnownError(runId: string, templates: string[]): KedbLookup {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		const lookup = this.ctx.storage.transactionSync(() => lookupNow(sql, runId, templates, Date.now()));
 		this.broadcast({ type: "run", runId });
 		return lookup;
@@ -197,7 +194,7 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	/** Judges the fix from the lines logged after it, once per run, and updates health, the incident and the KEDB. */
 	verifyHealing(runId: string, request: VerifyRequest): Verification {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
 		if (postmortem !== null) this.index.apply([postmortem], []);
 		if (!verification.replayed) this.announce([]);
@@ -207,18 +204,17 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	knownErrors(): KnownErrorRow[] {
-		return selectKnownErrors(this.db(), false);
+		return selectKnownErrors(this.touchSandbox(), false);
 	}
 
 	/** A runbook, postmortem or log line with its full body, for the console's document view. */
 	document(id: string): Document | null {
-		return selectDocument(this.db(), id);
+		return selectDocument(this.touchSandbox(), id);
 	}
 
-	/** Deletes one generated postmortem (pm-learned-*) from SQLite and the index; Reset Demo keeps them. */
 	forgetPostmortem(id: string): "deleted" | "not_found" | "not_generated" {
 		if (!id.startsWith(LEARNED_POSTMORTEM_PREFIX)) return "not_generated";
-		if (!deleteDocument(this.db(), id)) return "not_found";
+		if (!deleteDocument(this.touchSandbox(), id)) return "not_found";
 		this.index.apply([], [id]);
 		this.announce([]);
 		return "deleted";
@@ -226,7 +222,7 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	/** Empties the KEDB. Reset Demo keeps it, so a second press of the same failure takes the fast path. */
 	forgetKnownErrors(): number {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		const deleted = this.ctx.storage.transactionSync(() => deleteKnownErrors(sql));
 		this.broadcast({ type: "knownErrors" });
 		return deleted;
@@ -237,7 +233,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	 * The proposal is stored in the same transaction, so a run waiting for approval can show why it proposed its action.
 	 */
 	decideApproval(runId: string, proposal: ProposalView): RecordedDecision {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		const action = proposedActionOf(proposal);
 		const outcome = action === null ? "needs_human" : "proposed";
 		const decision = this.ctx.storage.transactionSync(() => {
@@ -250,14 +246,14 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	recordApproval(runId: string, record: ApprovalRecord): void {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		this.ctx.storage.transactionSync(() => recordApproval(sql, runId, record, Date.now()));
 		this.broadcast({ type: "run", runId });
 	}
 
 	/** Re-checks the policy against live health and applies the action at most once per run. */
 	applyRemediation(runId: string, action: ActionId, approval: Approval): ApplyResult {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		const result = this.ctx.storage.transactionSync(() => applyNow(sql, runId, action, approval, Date.now()));
 		if (result.status === "applied" && !result.replayed) {
 			const state = this.state();
@@ -268,32 +264,31 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	guardChecks(runId: string): GuardCheck[] {
-		return selectGuardChecks(this.db(), runId);
+		return selectGuardChecks(this.touchSandbox(), runId);
 	}
 
 	runProposal(runId: string): ProposalView | null {
-		return selectRunProposal(this.db(), runId);
+		return selectRunProposal(this.touchSandbox(), runId);
 	}
 
 	killSwitch(): boolean {
-		return readKillSwitch(this.db());
+		return readKillSwitch(this.touchSandbox());
 	}
 
 	/** While on, every action needs a human, whatever its risk attributes. */
 	setKillSwitch(on: boolean): boolean {
-		writeKillSwitch(this.db(), on);
+		writeKillSwitch(this.touchSandbox(), on);
 		this.broadcast({ type: "killSwitch", enabled: on });
 		return on;
 	}
 
-	/** Everything one chat answer is grounded on. The router calls the model between this and recordChat, so no storage work waits on inference. */
 	chatContext(message: string): ChatContext {
-		return chatContextOf(this.db(), this.index, message);
+		return chatContextOf(this.touchSandbox(), this.index, message);
 	}
 
 	/** Stores a question and its answer as one pair, keeps the newest rows, and pushes the pair to every console. */
 	recordChat(message: string, reply: AssistantTurn): ChatEntry[] {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		const messages = this.ctx.storage.transactionSync(() => insertChatTurn(sql, message, reply, Date.now(), CHAT_HISTORY_ROWS));
 		this.broadcast({ type: "chat", replace: false, messages });
 		return messages;
@@ -301,12 +296,12 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	/** Holds a chat approve or reject until the next message. */
 	holdChatCommand(pending: PendingCommand): void {
-		writePendingCommand(this.db(), pending, Date.now());
+		writePendingCommand(this.touchSandbox(), pending, Date.now());
 	}
 
 	/** Every chat message takes the held command, so only the message right after it can send it. */
 	takeChatCommand(): PendingCommand | null {
-		const sql = this.db();
+		const sql = this.touchSandbox();
 		return this.ctx.storage.transactionSync(() => takePendingCommand(sql));
 	}
 
@@ -317,7 +312,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	debugStats(): DebugStats {
 		return {
 			docCount: this.index.size(),
-			byKind: countDocumentsByKind(this.db()),
+			byKind: countDocumentsByKind(this.touchSandbox()),
 			heapBytes: this.index.heapBytes(),
 			...this.index.hydration,
 		};
