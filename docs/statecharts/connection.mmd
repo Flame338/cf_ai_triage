@@ -1,0 +1,14 @@
+---
+title: "The console's live connection"
+---
+stateDiagram-v2
+  s0: Loading the sandbox state
+  s1: Connecting
+  s2: Live
+  s3: Offline, retry scheduled
+  [*] --> s0
+  s0 --> s1: the first state load settles
+  s1 --> s2: the socket opens
+  s1 --> s3: the socket closes
+  s2 --> s3: the socket closes
+  s3 --> s1: the browser comes online or the tab becomes visible or the backoff timer fires

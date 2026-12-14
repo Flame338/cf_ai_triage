@@ -17,7 +17,7 @@ const CHAOS_READS = /\b(CHAOS_GLOB|countChaosLogsAfter|selectBurstLogs|selectRec
 const CHAOS_READERS = ["src/store/", "src/triage/"];
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
-const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
+const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`)];
 const BUILD_OUTPUTS = ["web/build"];
 const ICON_COMPONENT = "web/src/lib/components/Icon.svelte";
 const REPO_PATH = /^(src|scripts|test|docs|web|\.github|\.githooks|\.claude)\/[\w./-]*$/;
