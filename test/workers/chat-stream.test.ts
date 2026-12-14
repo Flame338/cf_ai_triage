@@ -5,7 +5,7 @@ import { visit, sandbox, createRun, signed } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHandler } from "../../src/index";
 import type { ChatEntry } from "../../src/core/chat";
-import type { Grounding } from "../../src/core/chat-stream";
+import type { Grounding } from "../../src/core/chat";
 import type { DiagnoseOutcome } from "../../src/core/diagnosis";
 
 const BASE = "https://triage.test";

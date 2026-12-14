@@ -1,9 +1,8 @@
 import { createAI } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
-import { CHAT_MODEL, workersAiChatRunner } from "./core/chat";
-import { MODEL_UNAVAILABLE } from "./core/chat-stream";
+import { CHAT_MODEL, MODEL_UNAVAILABLE, workersAiChatRunner } from "./core/chat";
 import type { ModelRunner } from "./core/diagnosis";
-import { decodeChatRequest, decodeKillSwitch, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult, type SessionId } from "./core/boundaries";
+import { decodeChatRequest, decodeKillSwitch, decodeRemediationRequest, isFailureType, parseSearchQuery, type SessionId } from "./core/boundaries";
 import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 import { AiBudget } from "./triage/budget";
@@ -15,7 +14,6 @@ import { listRuns, sendApproval, startRun, triage, viewRun } from "./http/runs";
 import { realAppCapability, realAppRequests } from "./http/real-app";
 import { specFor } from "./core/effects";
 import { remediationTarget, resetEverything } from "./remediation/target";
-import { withDate } from "./http/date";
 import { resolveSession, withSession } from "./http/session";
 
 import { RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
@@ -105,7 +103,7 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		if (method !== "POST") return methodNotAllowed("GET, POST");
 		const limited = await aiCalls();
 		if (!limited.admitted) return limited.response;
-		const body = await readOptionalJson(request, decodeRemediationRequest);
+		const body = await readJson(request, decodeRemediationRequest, { optional: true });
 		if (!body.ok) return json({ error: body.error }, 400);
 		const started = await startRun(env, sid, body.value);
 		if (!started.ok) return json({ error: started.error }, started.status);
@@ -191,15 +189,11 @@ async function chat(env: Env, sid: SessionId, run: ModelRunner, message: string,
 	return json({ reply: grounding.reply, citedIds: grounding.citedIds, droppedIds: grounding.droppedIds, sources: grounding.sources, messages });
 }
 
-/** Like readJson, but an empty body (which Workers still hands over as a stream) decodes as undefined. */
-async function readOptionalJson<T>(request: Request, decode: (value: unknown) => ParseResult<T>): Promise<ParseResult<T>> {
-	const text = await request.text();
-	if (text.trim() === "") return decode(undefined);
-	try {
-		return decode(JSON.parse(text));
-	} catch {
-		return { ok: false, error: "body must be JSON" };
-	}
+function withDate(response: Response): Response {
+	if (response.webSocket !== null || response.headers.has("Date")) return response;
+	const copy = new Response(response.body, response);
+	copy.headers.set("Date", new Date().toUTCString());
+	return copy;
 }
 
 function methodNotAllowed(allow: string): Response {

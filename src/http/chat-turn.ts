@@ -1,6 +1,5 @@
 import { estimateNeurons } from "../core/budget";
-import { buildChatPrompt, CHAT_MAX_TOKENS, citableIds, citedSources, verifyCitations, type ChatContext, type ChatEntry, type VerifiedReply } from "../core/chat";
-import type { Grounding } from "../core/chat-stream";
+import { buildChatPrompt, CHAT_MAX_TOKENS, citableIds, citedSources, verifyCitations, type ChatContext, type ChatEntry, type Grounding, type VerifiedReply } from "../core/chat";
 import type { PendingCommand } from "../core/command";
 import type { ChatMessage, Evidence, ModelRunner } from "../core/diagnosis";
 import { decodeModelText, type SessionId } from "../core/boundaries";

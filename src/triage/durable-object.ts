@@ -11,7 +11,8 @@ import { clearIncidents, openIncident, recordVerifyRequests, settleBreak, touche
 import type { TargetError, TargetRequest } from "../core/target-api";
 import { SearchIndex } from "./search-index";
 import { runEvent, touchedByWrite, WritePath } from "./write-path";
-import { chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
+import { Lease } from "../core/lease";
+import { chatContextOf, closeQuietly, seedSandbox } from "./sandbox";
 import { readBurstNumber, readHealth, readKillSwitch, writeKillSwitch } from "../store/state";
 import { insertSandboxRun, selectGuardChecks, selectRecentRunIds, selectSandboxRunStart, selectRunProposal, writeRunProposal } from "../store/audit";
 import { insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
@@ -19,7 +20,6 @@ import type { PendingCommand } from "../core/command";
 import { CHAT_HISTORY_ROWS, type ChatContext, type ChatEntry } from "../core/chat";
 import { proposedActionOf, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
 import { type Document, type FailureType, type Kind } from "../core/seed";
-
 const SNAPSHOT_LOG_LINES = 60;
 const RECENT_RUNS = 8;
 

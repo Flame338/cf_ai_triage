@@ -1,7 +1,6 @@
 import { CHAT_EXCERPT_CHARS, CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, withNewestLearned, type ChatContext } from "../core/chat";
 import type { ConsoleEvent } from "../core/console";
 import type { Evidence } from "../core/diagnosis";
-import { renewedLease } from "../core/lease";
 import type { Kind } from "../core/seed";
 import { buildCorpus } from "../core/real-target";
 import { selectLatestRunOutcome } from "../store/audit";
@@ -10,29 +9,6 @@ import { selectNewestLearnedPostmortem, writeDocument } from "../store/documents
 import { migrate } from "../store/schema";
 import { readHealth, readNewestIncidentFailureType } from "../store/state";
 import type { SearchIndex } from "./search-index";
-
-export class Lease {
-	private constructor(
-		private readonly storage: DurableObjectStorage,
-		private untilMs: number | null,
-	) {}
-
-	static async open(storage: DurableObjectStorage): Promise<Lease> {
-		return new Lease(storage, await storage.getAlarm());
-	}
-
-	renew(): void {
-		const next = renewedLease(this.untilMs, Date.now());
-		if (next === null) return;
-		this.untilMs = next;
-		// Not awaited: the output gate holds the reply until the alarm write is durable.
-		void this.storage.setAlarm(next);
-	}
-
-	clear(): void {
-		this.untilMs = null;
-	}
-}
 
 export function seedSandbox(storage: DurableObjectStorage): number {
 	const sql = storage.sql;
