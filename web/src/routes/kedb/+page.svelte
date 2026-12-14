@@ -104,7 +104,7 @@
 					onclick={() => (confirmingClear = true)}
 					class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-surface-container text-error border border-error hover:bg-error-container active:translate-y-px disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-state-change ease-out shrink-0"
 				>
-					<Icon name="block" class="text-[16px]" />
+					<Icon name="block" size={16} />
 					<span class="font-label text-label-lg">Clear KEDB</span>
 				</button>
 			{/if}
@@ -153,7 +153,7 @@
 									onclick={() => (postmortemFor = ke)}
 									class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-on-surface underline underline-offset-4 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
 								>
-									<Icon name="description" class="text-[15px]" />
+									<Icon name="description" size={15} />
 									<span>postmortem</span>
 								</button>
 							</div>

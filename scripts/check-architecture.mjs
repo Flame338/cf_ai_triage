@@ -240,6 +240,7 @@ for (const file of walk(join(root, "web", "src")).filter((f) => /\.(ts|svelte)$/
 	readFileSync(file, "utf8").split(/\r?\n/).forEach((line, idx) => {
 		const m = line.match(/^\s*(?:import|export)\b[^"']*from\s+["']((?:\.\.\/)+src\/[^"']+)["']/);
 		if (m && !/^(?:\.\.\/)+src\/core\//.test(m[1])) fail("web-boundary", rel, idx + 1, `Console imports ${m[1]}.`, "Import only from src/core/, which is pure; read anything else over /api.");
+		if (/<Icon\b[^>]*\btext-\[\d+px\]/.test(line)) fail("icon-font", rel, idx + 1, "Sizes an icon with a text-[Npx] class, which the icon font's own unlayered font-size always overrides.", "Pass size={N} to <Icon> instead.");
 		if (line.includes("material-symbols-outlined") && rel !== ICON_COMPONENT) fail("icon-font", rel, idx + 1, "Renders an icon outside Icon.svelte, where no IconName type checks it against the font subset.", "Use <Icon name=\"...\" /> from #lib/components/Icon.svelte.");
 	});
 }
