@@ -46,6 +46,12 @@ describe("console state projection", () => {
 		expect((await post("/api/reset")).status).toBe(200);
 	});
 
+	it("dates every API response, so the console can read the server's clock", async () => {
+		const res = await visit(`${BASE}/api/state`);
+		const date = Date.parse(res.headers.get("Date") ?? "");
+		expect(Math.abs(date - Date.now())).toBeLessThan(2000);
+	});
+
 	it("carries the kill switch in /api/state and announces changes to it", async () => {
 		const { ws, events, waitFor } = await listen();
 		expect((await get<ConsoleState>("/api/state")).killSwitch).toBe(false);

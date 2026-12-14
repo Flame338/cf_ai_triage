@@ -61,6 +61,8 @@
 			: "bg-surface-container text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface";
 </script>
 
+<svelte:head><title>KEDB · Triage</title></svelte:head>
+
 <div class="flex flex-col gap-gutter-lg">
 	<section aria-label="About the Known Error Database" class="flex flex-col gap-gutter-xs">
 		<h1 class="font-headline text-headline-md text-on-surface">Known Error Database</h1>
