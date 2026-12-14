@@ -29,6 +29,7 @@ const labels = {
   PerformRollback: "emit-post-action runs",
   ObserveHealing: "observe-healing runs",
   VerifyHealing: "verify-healing runs",
+  ResetThenNewerBreak: "a reset and a newer break replace the incident",
 };
 
 export const step = (action, from, to) => {
