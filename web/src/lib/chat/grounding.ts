@@ -1,15 +1,5 @@
 import type { UIMessage } from "ai";
-import type { ChatEntry, Evidence, PendingCommand } from "#lib/types.ts";
-
-export interface Grounding {
-	reply: string;
-	citedIds: string[];
-	droppedIds: string[];
-	sources: Evidence[];
-	held: PendingCommand | null;
-	sent: boolean;
-	entryId: number;
-}
+import type { ChatEntry, Grounding } from "#lib/types.ts";
 
 export type ChatMessage = UIMessage<never, { grounding: Grounding }>;
 
