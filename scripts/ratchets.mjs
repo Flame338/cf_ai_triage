@@ -7,9 +7,6 @@ export const MODULE_LINE_BUDGETS = {
 	"src/triage/durable-object.ts": 315,
 };
 
-export const CREDENTIAL_MODULES = ["src/core/cloudflare-config.ts"];
-export const REAL_TARGET_BUILDERS = ["src/remediation/target.ts"];
-
 // Step names are persisted per Workflow instance: a renamed step re-runs in every instance already past it.
 export const WORKFLOW_STEPS = [
 	"collect-telemetry",
@@ -26,5 +23,7 @@ export const WORKFLOW_STEPS = [
 	"luxcore-search",
 	"llama-diagnose",
 	"await-approval",
+	"read-health",
+	"decide-unreachable",
 ];
 export const RETIRED_WORKFLOW_STEPS = [];

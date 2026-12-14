@@ -3,7 +3,7 @@ import { visit, sandbox, createRun } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { RemediationResult } from "../../src/index";
 import type { Telemetry } from "../../src/core/diagnosis";
-import { FAILURE_TYPES } from "../../src/core/seed";
+import { SIMULATED_FAILURE_TYPES } from "../../src/core/seed";
 
 const BASE = "https://triage.test";
 
@@ -36,7 +36,7 @@ describe("RemediationWorkflow steps 1 to 3", () => {
 		expect(output).toMatchObject({ status: "no_incident", health: { status: "HEALTHY" } });
 	});
 
-	it.each(FAILURE_TYPES)("collects the %s burst, finds matching runbooks first, and asks a human when the model is down", async (failureType) => {
+	it.each(SIMULATED_FAILURE_TYPES)("collects the %s burst, finds matching runbooks first, and asks a human when the model is down", async (failureType) => {
 		expect((await post(`/api/chaos/${failureType}`)).status).toBe(200);
 		const { output, telemetry } = await runWithoutModel(`degraded-${failureType}`);
 

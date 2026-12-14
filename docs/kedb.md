@@ -47,7 +47,7 @@ The simulator writes 6 lines just after `appliedAtMs` and counts the lines with 
 | failed | any WARN or ERROR line | HEALING to DEGRADED | open | not retained. A fast-path entry gets `failed_count + 1` and becomes `demoted`, so later runs take the slow path. |
 | inconclusive | no lines, logs still arriving, or nothing to observe | unchanged | open | unchanged. `escalated_to_human` is written as a failed check. |
 
-A real system always logs some WARN lines, so the Cloudflare adapter judges against a control period before the incident instead of against zero (`failingAllowance`).
+A target whose healthy state logs some WARN lines reports a control period from before the incident, and the fix is judged against that rate instead of against zero (`failingAllowance`).
 
 The `verifications` row, keyed by run id, is written in the same transaction as these changes. A retried step finds the row and returns the stored verdict, so `verified_count` and `failed_count` count each run once.
 

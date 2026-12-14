@@ -1,0 +1,29 @@
+/**
+ * The checkout API Triage remediates: a real Worker whose bug is real code throwing real errors.
+ * It has no public URL; only Triage reaches it, through its TARGET service binding. Deploy it before Triage.
+ */
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "cf-ai-triage-target",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-08",
+	"workers_dev": false,
+	"preview_urls": false,
+	"migrations": [
+		{
+			"new_sqlite_classes": ["TargetObject"],
+			"tag": "v1"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"class_name": "TargetObject",
+				"name": "TARGET_OBJECTS"
+			}
+		]
+	},
+	"observability": {
+		"enabled": true
+	}
+}

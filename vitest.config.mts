@@ -23,12 +23,29 @@ export default defineConfig({
 								WRITE_LIMITER: { namespace_id: "1002", simple: { limit: 10_000, period: 60 } },
 								SANDBOX_LIMITER: { namespace_id: "1003", simple: { limit: 10_000, period: 60 } },
 							},
+							workers: [
+								{
+									name: "cf-ai-triage-target",
+									modules: true,
+									scriptPath: "./target/dist/index.js",
+									compatibilityDate: "2026-12-08",
+									durableObjects: { TARGET_OBJECTS: { className: "TargetObject", useSQLite: true } },
+								},
+							],
 						},
 					}),
 				],
 				test: {
 					name: "workers",
 					include: ["test/workers/**/*.test.ts"],
+					globalSetup: ["./test/build-target.mjs"],
+				},
+			},
+			{
+				plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./target/wrangler.jsonc" } })],
+				test: {
+					name: "target",
+					include: ["target/test/**/*.test.ts"],
 				},
 			},
 		],

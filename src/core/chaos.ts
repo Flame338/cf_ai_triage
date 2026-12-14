@@ -1,4 +1,4 @@
-import { FAILURE_TYPES, FAILURES, HEALTHY_LINES, Pcg32, type Document, type FailureType } from "./seed";
+import { FAILURES, HEALTHY_LINES, Pcg32, SIMULATED_FAILURE_TYPES, type Document, type FailureType, type SimulatedFailureType } from "./seed";
 
 export const HEALTH_STATUSES = ["HEALTHY", "DEGRADED", "HEALING"] as const;
 export type HealthStatus = (typeof HEALTH_STATUSES)[number];
@@ -38,8 +38,12 @@ export function burstIdPrefix(burst: number): string {
 	return `${CHAOS_ID_PREFIX}${String(burst).padStart(6, "0")}-`;
 }
 
-export function buildBurst(failureType: FailureType, burst: number, nowMs: number): Document[] {
-	const rng = new Pcg32(BigInt(burst), BURST_SEQUENCE_BASE + BigInt(FAILURE_TYPES.indexOf(failureType)));
+export function isSimulatedFailureType(value: FailureType | null): value is SimulatedFailureType {
+	return SIMULATED_FAILURE_TYPES.some((f) => f === value);
+}
+
+export function buildBurst(failureType: SimulatedFailureType, burst: number, nowMs: number): Document[] {
+	const rng = new Pcg32(BigInt(burst), BURST_SEQUENCE_BASE + BigInt(SIMULATED_FAILURE_TYPES.indexOf(failureType)));
 	const f = FAILURES[failureType];
 	const startMs = nowMs - BURST_SIZE * LINE_SPACING_MS;
 	const docs: Document[] = [];
@@ -71,7 +75,7 @@ export function buildBurst(failureType: FailureType, burst: number, nowMs: numbe
 }
 
 export interface PostActionRequest {
-	failureType: FailureType;
+	failureType: SimulatedFailureType;
 	burst: number;
 	runId: string;
 	scenario: PostActionScenario;
@@ -80,7 +84,7 @@ export interface PostActionRequest {
 
 export function buildPostActionLines({ failureType, burst, runId, scenario, appliedAtMs }: PostActionRequest): Document[] {
 	if (scenario === "silent") return [];
-	const rng = new Pcg32(BigInt(burst), POST_ACTION_SEQUENCE_BASE + BigInt(FAILURE_TYPES.indexOf(failureType)));
+	const rng = new Pcg32(BigInt(burst), POST_ACTION_SEQUENCE_BASE + BigInt(SIMULATED_FAILURE_TYPES.indexOf(failureType)));
 	const f = FAILURES[failureType];
 	const docs: Document[] = [];
 	for (let i = 0; i < POST_ACTION_LINES; i++) {

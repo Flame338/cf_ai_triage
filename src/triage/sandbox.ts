@@ -2,7 +2,8 @@ import { CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, wi
 import type { ConsoleEvent } from "../core/console";
 import type { Evidence } from "../core/diagnosis";
 import { renewedLease } from "../core/lease";
-import { buildSeed, type Kind } from "../core/seed";
+import type { Kind } from "../core/seed";
+import { buildCorpus } from "../core/real-target";
 import { selectLatestRunOutcome } from "../store/audit";
 import { selectChatHistory } from "../store/chat";
 import { selectNewestLearnedPostmortem, writeDocument } from "../store/documents";
@@ -38,7 +39,7 @@ export function seedSandbox(storage: DurableObjectStorage): number {
 	return storage.transactionSync(() => {
 		migrate(sql, Date.now());
 		if (sql.exec("SELECT 1 FROM documents LIMIT 1").toArray().length > 0) return 0;
-		const docs = buildSeed();
+		const docs = buildCorpus();
 		for (const doc of docs) writeDocument(sql, doc);
 		return docs.length;
 	});

@@ -4,7 +4,6 @@ import type { DiagnoseOutcome } from "../core/diagnosis";
 import type { Health } from "../core/chaos";
 import { countRemediations, insertRemediation, selectRemediation, writeGuardChecks } from "../store/audit";
 import { ensureOpenIncident, readHealth, readKillSwitch, writeHealth } from "../store/state";
-import { insertOutbox } from "../store/outbox";
 
 export type Approval = { kind: "policy" } | { kind: "human"; by: string };
 
@@ -81,7 +80,6 @@ export function applyNow(sql: SqlStorage, runId: string, action: ActionId, appro
 	}
 	const approvedBy = approval.kind === "human" ? approval.by : "policy";
 	insertRemediation(sql, { runId, incidentId: check.incidentId, actionId: action, approvedBy, appliedAtMs: nowMs });
-	insertOutbox(sql, { runId, actionId: action, appliedAtMs: nowMs }, nowMs);
 	writeHealth(sql, { status: "HEALING", failureType: check.health.failureType, startedAtMs: nowMs });
 	return { status: "applied", actionId: action, incidentId: check.incidentId, approvedBy, appliedAtMs: nowMs, replayed: false };
 }

@@ -8,11 +8,21 @@ Prompt history: [PROMPTS.md](PROMPTS.md)
 
 PLACEHOLDER: a demo GIF of one full run, from injection through approval to a verified fix, goes here. None is recorded yet.
 
-## The failures are simulated
+## Three failures are simulated, one is real
 
-No real service is being repaired. The chaos buttons write bursts of log lines into Durable Object SQLite. "Applying" a fix writes a row and changes the stored health state. What the system logs after the fix is chosen by the `scenario` parameter, which is `heals`, `persists` or `silent`, and that choice is what the verification step then judges. So this demonstrates the control loop, the policy gates and the audit trail. It does not demonstrate self-healing of a real production system.
+The three simulated chaos buttons repair no real service. They write bursts of log lines into Durable Object SQLite. "Applying" a fix writes a row and changes the stored health state. What the system logs after the fix is chosen by the `scenario` parameter, which is `heals`, `persists` or `silent`, and that choice is what the verification step then judges. So this demonstrates the control loop, the policy gates and the audit trail. It does not demonstrate self-healing of a real production system.
 
 Everything outside the simulated failure is real: the Workflow, the Durable Object, its SQLite, the WebAssembly search index, and the Workers AI call.
+
+**Break the real app** answers "is any of this real?" with a second Worker, `cf-ai-triage-target` in `target/`: a tiny checkout API whose `GET /price` computes a total from a config row in its own SQLite Durable Object. The button deploys config v2, which stores the discount as the string `"15%"`, the kind of mistake a config push makes. The pricing code's `discount.toFixed(2)` then throws a real `TypeError` on every request. There is no artificial throw. The target catches the error at its edge, answers 500, and records a row with the time, route, message and config version.
+
+- **Reaching it.** The target has no public URL (`workers_dev` and preview URLs are off, and it has no routes). Triage reaches it only through the `TARGET` service binding and keys its state by the same `sandbox:<sid>` name, so each visitor breaks and heals their own checkout API.
+- **The loop.** The button deploys v2 and sends 20 real requests through the binding. Triage then opens a `bad_config_deploy` incident from the errors the target logged. A run for that incident reads those errors over the binding as its telemetry, and search, diagnosis, policy and approval work as they do for the simulated failures. Applying `rollback_config` rolls the config back, keyed by the run, so a retried step does not roll back twice. Verification sends a fresh burst and passes only when the target reports no 5xx since the fix. A verified fix enters the Known Error Database like any other, so a second break takes the fast path.
+- **Approval.** `rollback_config` is reversible and touches one component, so the policy applies it without a human. Turn the kill switch on to see the approval step.
+- **Budget.** On the Free plan a request may make at most 32 service-binding calls. A burst is 20 requests plus one deploy or stats call.
+- **Pull, not push.** Triage pulls the target's errors, so the binding points one way. On the Workers Paid plan a Tail Worker could push them instead.
+- **When the target is down.** The button answers 503 and opens no incident. A run whose telemetry call fails ends `needs_human` with the reason, and a rollback or burst that fails leaves the verification inconclusive and escalated. The simulated buttons keep working.
+- **Reset.** Reset Sandbox also puts the visitor's checkout API back on config v1. A target sandbox deletes itself after 24 hours without calls, like Triage's.
 
 ## How it maps to the assignment
 
@@ -111,8 +121,11 @@ npm install
 cp .dev.vars.example .dev.vars   # then set SESSION_SECRET to a long random string
 npm run dev      # wrangler dev, console at the printed address
 npm run check    # the gate: typecheck, architecture rules, unit tests, workers tests
+npm run deploy:target   # the checkout API in target/; deploy it first
 npm run deploy   # wrangler deploy
 ```
+
+Wrangler refuses to deploy a Worker whose service binding names a Worker that does not exist, so `cf-ai-triage-target` must be deployed before Triage. With Workers Builds, that is a second project on this repository with root directory `target/` and deploy command `npx wrangler deploy`. A Triage preview's `TARGET` binding calls the deployed target, never a preview of it.
 
 Other scripts: `npm run test` runs both vitest projects, `npm run test:unit` runs the Node tests alone, `npm run cf-typegen` regenerates `worker-configuration.d.ts` after a binding change, and `npm run repomap` prints every module and its exports.
 
@@ -153,12 +166,13 @@ Imports point down this table, and `npm run check` fails the build when one poin
 | `src/triage/` | `MyDurableObject`, one per visitor sandbox, the `SearchIndex` it rebuilds from SQLite, and the global `AiBudget` |
 | `src/http/` | Session cookies, rate limits and the AI budget check, run lookups, chat commands and the chat stream |
 | `src/index.ts` | HTTP router and the Worker's export surface |
+| `target/` | The checkout API Worker Triage really fixes. It may import only `src/core/` |
 
 `scripts/check-architecture.mjs` enforces more than the layer direction. It rejects `node:` imports and `as` casts in `src/`, dead exports, tables nothing queries, computed or duplicated Workflow step names, preview bindings that drift from the top-level ones, and repo paths named in the docs that no longer exist.
 
 ## Tests and CI
 
-`npm run check` is the only gate. It typechecks the Worker and the tests, runs the architecture rules, then runs two vitest projects: `test/unit/` on Node, which may import only vitest and `src/core/`, and `test/workers/` on `workerd` through `@cloudflare/vitest-plugin`, which drives the real Durable Object, HTTP routes and Workflow instances. The workers tests use `introspectWorkflowInstance` to skip sleeps and to script or fail the `llama-diagnose` step, so the whole loop is covered without calling Workers AI. `.github/workflows/ci.yml` runs the same command on every pull request and every push to `main`.
+`npm run check` is the only gate. It typechecks the Worker and the tests, runs the architecture rules, then runs three vitest projects: `test/unit/` on Node, which may import only vitest and `src/core/`; `test/workers/` on `workerd` through `@cloudflare/vitest-plugin`, which drives the real Durable Object, HTTP routes and Workflow instances, with the checkout API built from `target/` running beside Triage behind its service binding; and `target/test/` for the checkout API alone. The workers tests use `introspectWorkflowInstance` to skip sleeps and to script or fail the `llama-diagnose` step, so the whole loop is covered without calling Workers AI. `.github/workflows/ci.yml` runs the same command on every pull request and every push to `main`.
 
 ## Prompt history
 

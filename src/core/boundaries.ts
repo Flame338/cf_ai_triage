@@ -127,12 +127,8 @@ export interface ApprovalAnswer {
 }
 
 export function decodeApprovalAnswer(value: unknown): ParseResult<ApprovalAnswer> {
-	if (!isRecord(value)) {
-		return { ok: false, error: "expected a JSON object" };
-	}
-	if (typeof value.approved !== "boolean") {
-		return { ok: false, error: "approved must be true or false" };
-	}
+	if (!isRecord(value)) return { ok: false, error: "expected a JSON object" };
+	if (typeof value.approved !== "boolean") return { ok: false, error: "approved must be true or false" };
 	const by = typeof value.by === "string" ? value.by.trim() : "";
 	if (by === "" || by.length > MAX_APPROVER_LENGTH) {
 		return { ok: false, error: `by must name the approver in 1 to ${MAX_APPROVER_LENGTH} characters` };
@@ -154,6 +150,7 @@ export interface RemediationRequest {
 
 export interface RemediationParams extends RemediationRequest {
 	sandbox: SessionId;
+	target: "simulated" | "service";
 }
 
 declare const sessionIdBrand: unique symbol;
@@ -179,7 +176,7 @@ export function decodeRemediationParams(value: unknown): ParseResult<Remediation
 	if (!isRecord(value) || !isSessionId(value.sandbox)) return { ok: false, error: "sandbox must be a session id" };
 	const request = decodeRemediationRequest({ scenario: value.scenario });
 	if (!request.ok) return request;
-	return { ok: true, value: { ...request.value, sandbox: value.sandbox } };
+	return { ok: true, value: { ...request.value, sandbox: value.sandbox, target: value.target === "service" ? "service" : "simulated" } };
 }
 
 export function decodeDailyNeurons(value: unknown): ParseResult<number> {

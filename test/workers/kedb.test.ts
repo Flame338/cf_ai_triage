@@ -1,5 +1,5 @@
 import { env, introspectWorkflowInstance, runInDurableObject } from "cloudflare:test";
-import { visit, sandbox, createRun } from "./session";
+import { visit, sandbox, createRun, SID } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionId } from "../../src/core/actions";
 import type { PostActionScenario } from "../../src/core/chaos";
@@ -222,7 +222,7 @@ describe("KEDB fast path and post-action verification", () => {
 		const stub = triage();
 		const applied = await stub.applyRemediation("watermark-1", "reduce_worker_concurrency", { kind: "policy" });
 		if (applied.status !== "applied") throw new Error("expected the fix to apply");
-		const observation = await remediationTarget(stub, { kind: "simulated", scenario: "heals" }).observe({ appliedAtMs: applied.appliedAtMs, incidentStartedAtMs: 0 });
+		const observation = await remediationTarget(stub, SID, { kind: "simulated", scenario: "heals" }, env.TARGET).observe({ appliedAtMs: applied.appliedAtMs, incidentStartedAtMs: 0 });
 		expect(observation).toEqual({ status: "observed", window: { lines: 0, failing: 0 }, control: "closed_system" });
 		const verification = await stub.verifyHealing("watermark-1", { appliedAtMs: applied.appliedAtMs, actionId: "reduce_worker_concurrency", templates: [], knownErrorId: null, notes: NOTES, observation });
 		expect(verification).toMatchObject({ verdict: "inconclusive", lines: 0 });
@@ -247,7 +247,7 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(await stub.emitPostAction("retry-1", applied.appliedAtMs, "heals")).toBe(6);
 		expect((await stub.state()).logs.length).toBe(logsAfterFirst);
 
-		const observation = await remediationTarget(stub, { kind: "simulated", scenario: "heals" }).observe({ appliedAtMs: applied.appliedAtMs, incidentStartedAtMs: 0 });
+		const observation = await remediationTarget(stub, SID, { kind: "simulated", scenario: "heals" }, env.TARGET).observe({ appliedAtMs: applied.appliedAtMs, incidentStartedAtMs: 0 });
 		const request = { appliedAtMs: applied.appliedAtMs, actionId: "cap_retries" as const, templates, knownErrorId: id, notes: NOTES, observation };
 		const first = await stub.verifyHealing("retry-1", request);
 		const corpus = (await stub.state()).byKind;

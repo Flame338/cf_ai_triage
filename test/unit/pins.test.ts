@@ -4,7 +4,7 @@ import type { Health } from "../../src/core/chaos";
 import { summarizeTelemetry } from "../../src/core/diagnosis";
 import { buildPostmortem } from "../../src/core/learn";
 import { decideApproval } from "../../src/core/policy";
-import { buildSeed, FAILURE_TYPES } from "../../src/core/seed";
+import { buildSeed, SIMULATED_FAILURE_TYPES } from "../../src/core/seed";
 import { matchTemplates, overlap } from "../../src/core/templates";
 
 function fingerprint(value: unknown): string {
@@ -25,7 +25,7 @@ describe("seed corpus", () => {
 		const pms = docs.filter((d) => d.kind === "postmortem");
 		expect(pms[0].id).toBe("pm-001");
 		expect(pms.at(-1)?.id).toBe("pm-020");
-		expect(pms.slice(0, 3).map((d) => d.failureType)).toEqual([...FAILURE_TYPES]);
+		expect(pms.slice(0, 3).map((d) => d.failureType)).toEqual([...SIMULATED_FAILURE_TYPES]);
 		for (const d of pms) expect(d.title).toMatch(/^\d{4}-\d{2}-\d{2} /);
 	});
 

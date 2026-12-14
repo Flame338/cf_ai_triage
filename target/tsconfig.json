@@ -1,0 +1,7 @@
+{
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"types": ["./worker-configuration.d.ts", "../node_modules/@cloudflare/vitest-plugin/types/cloudflare-test.d.ts"]
+	},
+	"include": ["src/**/*.ts", "test/**/*.ts", "worker-configuration.d.ts"]
+}
