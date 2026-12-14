@@ -11,7 +11,7 @@ import { recordRealBurst } from "./real-incident";
 import type { TargetError } from "../core/target-api";
 import { SearchIndex } from "./search-index";
 import { broadcast, chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
-import { hasSandboxRun, insertSandboxRun } from "../store/runs";
+import { insertSandboxRun, selectSandboxRunStart } from "../store/runs";
 import { readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
 import { selectGuardChecks, selectRecentRunIds, selectRunProposal, writeRunProposal } from "../store/audit";
 import { deleteChatMessages, insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
@@ -66,8 +66,9 @@ export class MyDurableObject extends DurableObject<Env> {
 		insertSandboxRun(this.touchSandbox(), runId, Date.now());
 	}
 
-	ownsRun(runId: string): boolean {
-		return hasSandboxRun(this.touchSandbox(), runId);
+	/** When this sandbox started the run, or null when the run is not this sandbox's. */
+	runStartedAt(runId: string): number | null {
+		return selectSandboxRunStart(this.touchSandbox(), runId);
 	}
 
 	/** Upgrades /api/ws to a hibernatable WebSocket and sends a snapshot straight away. */

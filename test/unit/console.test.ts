@@ -68,6 +68,49 @@ describe("projectRun", () => {
 	});
 });
 
+describe("projectRun phases", () => {
+	const phasesOf = (view: RunView) => Object.fromEntries(view.phases.map((p) => [p.phase, [p.state, p.startMs, p.endMs]]));
+	const at = (ms: number) => (c: GuardCheck) => ({ ...c, createdAtMs: ms });
+
+	it("chains each phase from the run's start to the last check of its phases", () => {
+		const checks = [...slowLookup.map(at(1_000)), ...decided.map(at(4_000)), check("approval", "human_approval", true, "", 9_000), check("apply", "permission", true, "", 9_500), check("verify", "healing_verified", true, "", 40_000)];
+		expect(phasesOf(projectRun("r", "complete", checks, null, 30, null, null, 0))).toEqual({
+			logs: ["done", 0, 1_000],
+			diagnosis: ["done", 1_000, 4_000],
+			approval: ["done", 4_000, 9_000],
+			apply: ["done", 9_000, 9_500],
+			verify: ["done", 9_500, 40_000],
+		});
+	});
+
+	it("gives a fast-path run no diagnosis or approval span, so apply follows the lookup", () => {
+		const checks = [...fastLookup.map(at(200)), ...decided.map(at(250)), check("apply", "permission", true, "", 300)];
+		expect(phasesOf(projectRun("r", "waiting", checks, null, 30, null, null, 0))).toEqual({
+			logs: ["done", 0, 200],
+			diagnosis: ["done", 200, 250],
+			approval: ["skipped", null, null],
+			apply: ["done", 250, 300],
+			verify: ["active", 300, null],
+		});
+	});
+
+	it("leaves the phase a run waits in open, and the ones after it pending", () => {
+		const view = projectRun("r", "running", [...slowLookup.map(at(1_000)), ...held.map(at(3_000))], null, 30, null, null, 0);
+		expect(phasesOf(view)).toMatchObject({ approval: ["active", 3_000, null], apply: ["pending", null, null], verify: ["pending", null, null] });
+	});
+
+	it("fails the phase a failed stage is in", () => {
+		const checks = [...fastLookup, ...decided, check("apply", "permission", true), check("verify", "healing_verified", false)];
+		expect(projectRun("r", "complete", checks, null, 30).phases.find((p) => p.phase === "verify")?.state).toBe("failed");
+	});
+
+	it("has no start for the first phase when the run's start time is unknown", () => {
+		const view = projectRun("r", "running", slowLookup.map(at(1_000)), null, 30);
+		expect(view.startedAtMs).toBeNull();
+		expect(phasesOf(view)).toMatchObject({ logs: ["done", null, 1_000], diagnosis: ["active", 1_000, null] });
+	});
+});
+
 describe("proposedActionOf", () => {
 	it("names the action of a KEDB match or a model diagnosis, and none for a failed diagnosis", () => {
 		expect(proposedActionOf(kedbProposal)).toBe("cap_retries");

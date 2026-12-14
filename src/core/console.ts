@@ -61,6 +61,24 @@ const RUN_STAGES = ["telemetry", "kedb", "diagnose", "decide", "approval", "appl
 export type RunStage = (typeof RUN_STAGES)[number];
 export type StageState = "done" | "failed" | "active" | "pending" | "skipped";
 
+/** The five steps the console shows: each groups the stages it covers and ends at the last guard check of its phases. */
+export type RunPhase = "logs" | "diagnosis" | "approval" | "apply" | "verify";
+const RUN_PHASES: readonly { phase: RunPhase; stages: readonly RunStage[]; checks: readonly string[] }[] = [
+	{ phase: "logs", stages: ["telemetry", "kedb"], checks: ["kedb"] },
+	{ phase: "diagnosis", stages: ["diagnose", "decide"], checks: ["decide"] },
+	{ phase: "approval", stages: ["approval"], checks: ["approval"] },
+	{ phase: "apply", stages: ["apply"], checks: ["apply"] },
+	{ phase: "verify", stages: ["stabilize", "verify"], checks: ["verify"] },
+];
+
+/** A phase's span, in epoch ms. `endMs` is null while the phase runs; both are null when it never ran. */
+export interface PhaseView {
+	phase: RunPhase;
+	state: StageState;
+	startMs: number | null;
+	endMs: number | null;
+}
+
 export type ProposalView =
 	| { source: "kedb"; knownErrorId: string; actionId: ActionId; overlap: { jaccard: number; containment: number } }
 	| {
@@ -82,6 +100,9 @@ export interface RunView {
 	status: RunStatus;
 	path: "kedb" | "llama" | null;
 	stages: { stage: RunStage; state: StageState }[];
+	phases: PhaseView[];
+	/** When this sandbox started the run; null for a run recorded before start times were kept. */
+	startedAtMs: number | null;
 	awaitingApproval: boolean;
 	proposal: ProposalView | null;
 	stabilizeEndsAtMs: number | null;
@@ -92,7 +113,28 @@ export interface RunView {
 
 const LIVE: ReadonlySet<RunStatus> = new Set(["queued", "running", "waiting", "paused", "waitingForPause", "rollingBack"]);
 
-export function projectRun(id: string, status: RunStatus, guardChecks: GuardCheck[], proposal: ProposalView | null, stabilizationSeconds: number, output: unknown = null, error: string | null = null): RunView {
+function foldStates(states: StageState[]): StageState {
+	if (states.includes("failed")) return "failed";
+	if (states.includes("active")) return "active";
+	if (states.every((s) => s === "skipped")) return "skipped";
+	if (states.every((s) => s === "done" || s === "skipped")) return "done";
+	return states.some((s) => s === "done") ? "active" : "pending";
+}
+
+function projectPhases(stages: RunView["stages"], guardChecks: GuardCheck[], startedAtMs: number | null): PhaseView[] {
+	let cursor = startedAtMs;
+	return RUN_PHASES.map(({ phase, stages: covered, checks }) => {
+		const state = foldStates(stages.filter((s) => covered.includes(s.stage)).map((s) => s.state));
+		const times = guardChecks.filter((c) => checks.includes(c.phase)).map((c) => c.createdAtMs);
+		const end = times.length > 0 ? Math.max(...times) : null;
+		if (state === "skipped" || state === "pending") return { phase, state, startMs: null, endMs: null };
+		const view = { phase, state, startMs: cursor, endMs: state === "active" ? null : end };
+		if (end !== null) cursor = end;
+		return view;
+	});
+}
+
+export function projectRun(id: string, status: RunStatus, guardChecks: GuardCheck[], proposal: ProposalView | null, stabilizationSeconds: number, output: unknown = null, error: string | null = null, startedAtMs: number | null = null): RunView {
 	const phase = (name: string) => guardChecks.filter((c) => c.phase === name);
 	const kedb = phase("kedb");
 	const decide = phase("decide");
@@ -127,6 +169,8 @@ export function projectRun(id: string, status: RunStatus, guardChecks: GuardChec
 		status,
 		path,
 		stages,
+		phases: projectPhases(stages, guardChecks, startedAtMs),
+		startedAtMs,
 		// Not status === "waiting": the local engine reports "running" while a run waits for an event.
 		awaitingApproval: current === "approval" && decide.some((c) => !c.passed),
 		proposal,
