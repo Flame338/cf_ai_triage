@@ -78,9 +78,17 @@
 
 	function closeCard() {
 		if (!card || card.state === "sending") return;
+		dropCard();
+	}
+
+	/** Removes the card; focus inside it moves to the message box instead of being lost with it. */
+	function dropCard() {
+		if (!card) return;
+		const hadFocus = document.activeElement?.closest("[role=alertdialog]") != null;
 		dismissedEntry = card.entryId;
 		card = null;
 		nameError = false;
+		if (hadFocus) messageInput?.focus();
 	}
 
 	let knownEntries = 0;
@@ -106,10 +114,7 @@
 			if (last?.role === "assistant" && lastGrounding && lastGrounding.entryId === card.entryId) return;
 			if (lastGrounding?.sent) {
 				// The transcript's reply already records what was sent, so the card has nothing left to say.
-				dismissedEntry = card.entryId;
-				card = null;
-				nameError = false;
-				messageInput?.focus();
+				dropCard();
 			} else {
 				card.state = "failed";
 				card.note = lastGrounding?.reply ?? (chat.error ? chatErrorText(chat.error) : "It was not sent.");
@@ -117,13 +122,8 @@
 			return;
 		}
 		if (card?.state === "open") {
-			if (idle && lastGrounding?.entryId !== card.entryId) {
-				card.state = "stale";
-				card.note = "A later message cancelled it; nothing was sent.";
-			} else if (!run?.awaitingApproval) {
-				card.state = "stale";
-				card.note = "";
-			}
+			// A later message cancelled it, or the run was answered elsewhere: either way nothing is left to confirm.
+			if ((idle && lastGrounding?.entryId !== card.entryId) || !run?.awaitingApproval) dropCard();
 			return;
 		}
 		const held = lastGrounding?.held;
