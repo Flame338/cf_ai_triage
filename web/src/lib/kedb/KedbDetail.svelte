@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import type { KnownError } from "#lib/types.ts";
 	import { actionLabel, stamp, successRate } from "#lib/kedb/format.ts";
 	import TemplateText from "#lib/kedb/TemplateText.svelte";
@@ -60,7 +61,7 @@
 			onclick={onpostmortem}
 			class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-surface-container text-on-surface border border-outline-variant hover:border-primary active:translate-y-px focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-state-change ease-out"
 		>
-			<span class="material-symbols-outlined text-[16px]" aria-hidden="true">description</span>
+			<Icon name="description" class="text-[16px]" />
 			<span class="font-label text-label-lg">Postmortem</span>
 		</button>
 	</div>

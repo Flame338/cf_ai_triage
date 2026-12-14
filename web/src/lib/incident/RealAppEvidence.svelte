@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import { api } from "#lib/api.ts";
 	import { live } from "#lib/live.svelte.ts";
 	import { TARGET_HEADERS, type TargetRequest } from "#lib/types.ts";
@@ -84,7 +85,7 @@
 			onclick={callIt}
 			class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-primary text-on-primary font-label text-label-lg hover:bg-primary-container transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60"
 		>
-			<span class="material-symbols-outlined text-[18px]" aria-hidden="true">{calling ? "progress_activity" : "send"}</span>
+			<Icon name={calling ? "progress_activity" : "send"} class="text-[18px]" />
 			Call it yourself
 		</button>
 		<button
@@ -92,7 +93,7 @@
 			onclick={copyCurl}
 			class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border border-outline-variant bg-surface-container text-on-surface-variant font-label text-label-lg hover:border-primary hover:text-on-surface transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
 		>
-			<span class="material-symbols-outlined text-[18px]" aria-hidden="true">{copied ? "check" : "content_copy"}</span>
+			<Icon name={copied ? "check" : "content_copy"} class="text-[18px]" />
 			{copied ? "Copied" : "Copy curl"}
 		</button>
 		{#if url}<a href={url} target="_blank" rel="noopener" class="font-mono text-mono-sm text-on-surface-variant underline decoration-outline-variant underline-offset-4 hover:text-on-surface break-all">{url.replace(/^https?:\/\//, "").replace(/\/p\/([0-9a-f]{6})[0-9a-f]+/, "/p/$1…")}</a>{/if}
@@ -116,7 +117,7 @@
 				<li>
 					<details class={["group", mine && "bg-tertiary-container/40"]}>
 						<summary class="cursor-pointer list-none py-gutter-xs px-gutter-xs grid grid-cols-[auto_auto_1fr_auto_auto] md:grid-cols-[auto_auto_auto_1fr_auto_auto_auto] items-center gap-x-gutter-sm font-mono text-mono-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">
-							<span class="material-symbols-outlined text-[16px] text-on-surface-variant transition-transform duration-state-change group-open:rotate-90" aria-hidden="true">chevron_right</span>
+							<Icon name="chevron_right" class="text-[16px] text-on-surface-variant transition-transform duration-state-change group-open:rotate-90" />
 							<span class="text-on-surface-variant tabular-nums">{clockMs(r.atMs)}</span>
 							<span class="max-md:hidden text-on-surface-variant" title={r.requestId}>{shortId(r.requestId)}</span>
 							<span class="text-on-surface truncate">{r.route}{r.configVersion !== null ? ` · v${r.configVersion}` : ""}</span>

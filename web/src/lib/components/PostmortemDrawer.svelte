@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import type { Snippet } from "svelte";
 	import { tick } from "svelte";
 
@@ -82,7 +83,7 @@
 					onclick={onclose}
 					class="inline-flex items-center justify-center w-9 h-9 rounded bg-surface-container text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface active:translate-y-px focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-state-change ease-out shrink-0"
 				>
-					<span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+					<Icon name="close" class="text-[18px]" />
 				</button>
 			</header>
 			<div class="p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-lg flex-1">

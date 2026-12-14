@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import { Chat } from "@ai-sdk/svelte";
 	import { DefaultChatTransport } from "ai";
 	import { onMount, tick } from "svelte";
@@ -176,7 +177,7 @@
 			onclick={() => (contextOpen = !contextOpen)}
 		>
 			<span>Grounded context</span>
-			<span class="material-symbols-outlined" aria-hidden="true">{contextOpen ? "expand_less" : "expand_more"}</span>
+			<Icon name={contextOpen ? "expand_less" : "expand_more"} />
 		</button>
 		<div id="chat-context" class={[contextOpen ? "block" : "hidden", "md:block"]}>
 			<ContextPanel />

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from "#lib/components/Icon.svelte";
 	import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog";
 	import { SHORTCUT_TYPES } from "#lib/types.ts";
 	import { SEARCH_KEY } from "./nav.ts";
@@ -22,7 +23,7 @@
 				<DialogDescription class="font-body text-body-md text-on-surface-variant">Failures inject only while the sandbox is HEALTHY.</DialogDescription>
 			</div>
 			<DialogClose aria-label="Close" class="shrink-0 inline-flex items-center justify-center rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-				<span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+				<Icon name="close" class="text-[18px]" />
 			</DialogClose>
 		</div>
 		<dl class="grid grid-cols-[auto_1fr] gap-x-gutter-md gap-y-gutter-sm items-center">

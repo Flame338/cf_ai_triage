@@ -19,6 +19,7 @@ const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|Wo
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
 const BUILD_OUTPUTS = ["web/build"];
+const ICON_COMPONENT = "web/src/lib/components/Icon.svelte";
 const REPO_PATH = /^(src|scripts|test|docs|web|\.github|\.githooks|\.claude)\/[\w./-]*$/;
 
 const violations = [];
@@ -239,8 +240,12 @@ for (const file of walk(join(root, "web", "src")).filter((f) => /\.(ts|svelte)$/
 	readFileSync(file, "utf8").split(/\r?\n/).forEach((line, idx) => {
 		const m = line.match(/^\s*(?:import|export)\b[^"']*from\s+["']((?:\.\.\/)+src\/[^"']+)["']/);
 		if (m && !/^(?:\.\.\/)+src\/core\//.test(m[1])) fail("web-boundary", rel, idx + 1, `Console imports ${m[1]}.`, "Import only from src/core/, which is pure; read anything else over /api.");
+		if (line.includes("material-symbols-outlined") && rel !== ICON_COMPONENT) fail("icon-font", rel, idx + 1, "Renders an icon outside Icon.svelte, where no IconName type checks it against the font subset.", "Use <Icon name=\"...\" /> from #lib/components/Icon.svelte.");
 	});
 }
+const iconNames = [...readFileSync(join(root, "web/src/lib/icons.ts"), "utf8").matchAll(/^\t"([a-z_]+)",\r?$/gm)].map((m) => m[1]).sort();
+const requestedIcons = readFileSync(join(root, "web/src/app.html"), "utf8").match(/icon_names=([a-z_,]+)/)?.[1] ?? "";
+if (requestedIcons !== iconNames.join(",")) fail("icon-font", "web/src/app.html", null, "The Material Symbols link requests a different set of icons than ICON_NAMES in web/src/lib/icons.ts, so some icons would render as their names.", `Set icon_names=${iconNames.join(",")} in the link.`);
 
 const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
 for (const layer of LAYERS) {
