@@ -1,17 +1,17 @@
 import { createAI } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
-import { estimateNeurons } from "./core/budget";
-import { buildChatPrompt, CHAT_MAX_TOKENS, CHAT_MODEL, citableIds, citedSources, verifyCitations, workersAiChatRunner } from "./core/chat";
+import { CHAT_MODEL, workersAiChatRunner } from "./core/chat";
+import { MODEL_UNAVAILABLE } from "./core/chat-stream";
 import type { ModelRunner } from "./core/diagnosis";
-import { decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult, type SessionId } from "./core/boundaries";
+import { decodeChatRequest, decodeKillSwitch, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult, type SessionId } from "./core/boundaries";
 import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 import { AiBudget } from "./triage/budget";
-import { admit, admitAi } from "./http/admission";
+import { admit } from "./http/admission";
 import { readJson } from "./http/body";
-import { answerChatCommand, type CommandOutcome } from "./http/chat-command";
 import { streamChat } from "./http/chat-stream";
-import { sendApproval, triage, viewRun, waitingRuns } from "./http/runs";
+import { beginChatTurn } from "./http/chat-turn";
+import { sendApproval, triage, viewRun } from "./http/runs";
 import { breakRealApp, realAppCapability, realAppRequests, restoreRealApp } from "./http/real-app";
 import { isSimulatedFailureType } from "./core/chaos";
 import { targetFor } from "./core/effects";
@@ -192,40 +192,17 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 	return json({ error: "not found" }, 404);
 }
 
-/**
- * Reads the context from the Durable Object, asks the model outside it, and writes the turn back only once
- * the model has answered, so a failed call leaves no half turn behind.
- */
 async function chat(env: Env, sid: SessionId, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
-	const stub = triage(env, sid);
-	const command = await answerChatCommand(env, sid, message, approver);
-	if (command !== null) return commandReply(stub, message, command);
-
-	const [context, waiting] = await Promise.all([stub.chatContext(message), waitingRuns(env, sid)]);
-	const prompt = buildChatPrompt(context, message, waiting);
-	const admission = await admitAi(env, estimateNeurons(prompt, CHAT_MAX_TOKENS));
-	if (!admission.admitted) return admission.response;
-	let text: ReturnType<typeof decodeModelText>;
-	try {
-		text = decodeModelText(await run(prompt));
-	} catch (error) {
-		text = { ok: false, error: error instanceof Error ? error.message : String(error) };
+	const turn = await beginChatTurn(env, sid, message, approver);
+	if (turn.kind === "refused") return turn.response;
+	if (turn.kind === "command") {
+		const { grounding, messages } = await turn.record();
+		return json({ reply: grounding.reply, citedIds: grounding.citedIds, droppedIds: grounding.droppedIds, sources: [], messages, sent: grounding.sent });
 	}
-	if (!text.ok) {
-		console.error(JSON.stringify({ event: "chat_model_failed", error: text.error }));
-		return json({ error: "the assistant is unavailable; try again shortly" }, 503);
-	}
-	const answer = verifyCitations(text.value, citableIds(context));
-	const sources = citedSources(context, answer.citedIds);
-	const messages = await stub.recordChat(message, { answer, sources, held: null });
-	return json({ ...answer, sources, messages });
-}
-
-/** A chat turn the model took no part in: stored and pushed like any other, with nothing to cite. `sent` says whether this message delivered an approval answer to a run. */
-async function commandReply(stub: ReturnType<typeof triage>, message: string, { reply, held, sent }: CommandOutcome): Promise<Response> {
-	const answer = { reply, citedIds: [], droppedIds: [] };
-	const messages = await stub.recordChat(message, { answer, sources: [], held });
-	return json({ ...answer, sources: [], messages, sent });
+	const draft = await turn.ask(run);
+	if (!draft.ok) return json({ error: MODEL_UNAVAILABLE }, 503);
+	const { grounding, messages } = await draft.record();
+	return json({ reply: grounding.reply, citedIds: grounding.citedIds, droppedIds: grounding.droppedIds, sources: grounding.sources, messages });
 }
 
 /** Like readJson, but an empty body (which Workers still hands over as a stream) decodes as undefined. */

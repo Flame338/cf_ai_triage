@@ -27,7 +27,7 @@ Imports point down this table; `scripts/layers.mjs` says which layer may import 
 | `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail, and chat history. |
 | `src/remediation/` | `RemediationWorkflow`, its SQLite shells (the approval guard and the Known Error Database, KEDB), and `src/remediation/target.ts`, which builds the `RemediationTarget` a run collects telemetry from, applies effects to and observes. |
 | `src/triage/` | `MyDurableObject`, one per visitor sandbox (RPC surface), and what it delegates to: sandbox lifecycle, broadcast and chat context (`src/triage/sandbox.ts`), the failure simulator (`src/triage/simulator.ts`), and the LuxCore `SearchIndex` it rebuilds from SQLite. |
-| `src/http/` | Handlers the router shares: run lookups, approvals, chat commands and the `POST /api/chat/stream` AI SDK UI message stream. |
+| `src/http/` | Handlers the router shares: run lookups, approvals, chat commands, the chat turn both chat routes run (`chat-turn.ts`) and the `POST /api/chat/stream` AI SDK UI message stream. |
 | `src/index.ts` | HTTP router and the Worker's export surface. |
 | `web/` | SvelteKit single-page console (Svelte 5, Tailwind v4, `@ai-sdk/svelte`, and UI SDK `@ui-sdk/svelte` (beta) for headless controls), built to `web/build` and served by the Worker as static assets. Routes `/`, `/kedb`, `/search`, `/chat` share the shell in `web/src/routes/+layout.svelte` and the live store in `web/src/lib/live.svelte.ts`. Own `package.json`; imports use `#lib/…` with file extensions. |
 | `test/unit/` | Node tests of `src/core/` only. |

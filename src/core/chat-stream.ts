@@ -10,7 +10,3 @@ export interface Grounding extends VerifiedReply {
 	sent: boolean;
 	entryId: number;
 }
-
-export function buildGrounding(answer: VerifiedReply, sources: Evidence[], held: PendingCommand | null, sent: boolean, entryId: number): Grounding {
-	return { reply: answer.reply, citedIds: answer.citedIds, droppedIds: answer.droppedIds, sources, held, sent, entryId };
-}
