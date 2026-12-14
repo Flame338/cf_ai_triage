@@ -1008,3 +1008,573 @@ Base branch: main
 Working directory: F:\cf_ai_triage
 </create-pr-command>
 ```
+
+## 2026-12-14 09:49:11 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+where do I get the SESSION_SECRET from?
+```
+
+## 2026-12-14 09:50:44 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+shouldn't I save the secret in a vault or something?
+```
+
+## 2026-12-14 09:51:15 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+turn on auto-fix for the PR
+```
+
+## 2026-12-14 09:51:54 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+I set the secret, check the preview again
+```
+
+## 2026-12-14 09:52:38 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+done, check the preview again
+```
+
+## 2026-12-14 10:51:05 +05:30
+
+Session `b6601557-8934-4846-9ced-692a5027a0b6` · commit `ed53457`
+
+````text
+Hi, I've made a mock of how the Incident Approval screen must look like. I have pasted the code below. Fold it into our application
+
+
+```
+
+<pasted_content id="b242">
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Triage — Incident Approval Option 2: Split Gate</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="efdb42899b8fb3de===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#141413',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#292524',
+        'on-primary-container': '#F5F4EF',
+        'secondary': '#D97706',
+        'on-secondary': '#2A2A2A',
+        'secondary-container': '#FEF3C7',
+        'on-secondary-container': '#78350F',
+        'tertiary': '#15803D',
+        'on-tertiary': '#FFFFFF',
+        'tertiary-container': '#DCFCE7',
+        'on-tertiary-container': '#14532D',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'background': '#F5F4EF',
+        'on-background': '#141413',
+        'surface': '#F5F4EF',
+        'surface-dim': '#ECEAE3',
+        'surface-bright': '#FFFFFF',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F9F8F4',
+        'surface-container': '#FFFFFF',
+        'surface-container-high': '#F0EEE8',
+        'surface-container-highest': '#E6E3DC',
+        'on-surface': '#141413',
+        'surface-variant': '#E2DFD7',
+        'on-surface-variant': '#57534E',
+        'outline': '#78716C',
+        'outline-variant': '#E2DFD7',
+        'inverse-surface': '#141413',
+        'inverse-on-surface': '#F5F4EF',
+        'inverse-primary': '#D6D3CD',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Outfit"', 'sans-serif'],
+        'headline': ['"Outfit"', 'sans-serif'],
+        'title': ['"Outfit"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Geist:wght@400;500;600&amp;family=Outfit:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    @keyframes smooth-reveal {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-smooth-reveal {
+      animation: smooth-reveal 160ms cubic-bezier(0.2, 0, 0, 1) both;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] flex flex-col border-t-2 border-primary" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Top App Shell -->
+    <header class="border-b border-outline-variant bg-surface-container-low">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+        <div class="flex flex-col">
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">TRIAGE</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">SYSTEM INCIDENT RESOLUTION · ISOLATED VISITOR SANDBOX</span>
+        </div>
+
+        <nav aria-label="Console views" class="inline-flex items-stretch rounded-sm border border-outline-variant bg-surface-container divide-x divide-outline-variant overflow-hidden">
+          <a href="../incident-desktop/IncidentDesktop.html" aria-current="page" class="px-gutter-lg py-gutter-sm bg-primary text-on-primary transition-colors duration-state-change ease-out flex items-center gap-gutter-sm shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-tertiary shrink-0" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm opacity-80 tabular-nums">01</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tracking-wider">INCIDENT</span>
+          </a>
+          <a href="../kedb-desktop/KEDBDesktop.html" class="px-gutter-lg py-gutter-sm bg-surface-container text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change ease-out flex items-center gap-gutter-sm shrink-0">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">02</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tracking-wider">KEDB</span>
+          </a>
+          <a href="../search-desktop/SearchDesktop.html" class="px-gutter-lg py-gutter-sm bg-surface-container text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change ease-out flex items-center gap-gutter-sm shrink-0">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">03</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tracking-wider">SEARCH</span>
+            <kbd class="px-gutter-xs py-0.5 rounded-sm bg-surface-container-low border border-outline-variant font-mono text-mono-sm text-on-surface-variant">⌘K</kbd>
+          </a>
+          <a href="../chat-desktop/ChatDesktop.html" class="px-gutter-lg py-gutter-sm bg-surface-container text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change ease-out flex items-center gap-gutter-sm shrink-0">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">04</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tracking-wider">CHAT</span>
+          </a>
+        </nav>
+
+        <div class="flex flex-wrap items-center gap-gutter-lg">
+          <div class="hidden xl:flex items-center gap-gutter-md text-on-surface-variant">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tabular-nums">KEDB 0 active · 0 verified</span>
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">308 docs</span>
+              <div class="w-16 h-1 rounded-full bg-surface-container-highest overflow-hidden">
+                <div class="w-3/4 h-full bg-tertiary rounded-full"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="inline-flex items-center gap-gutter-xs p-gutter-xs rounded bg-surface-container border border-outline-variant shrink-0">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant px-gutter-xs">Kill switch:</span>
+            <button id="kill-off-btn" type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-primary text-on-primary font-mono text-mono-sm transition-colors duration-state-change ease-out shrink-0">OFF</button>
+            <button id="kill-on-btn" type="button" class="px-gutter-sm py-gutter-xs rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-mono-sm transition-colors duration-state-change ease-out shrink-0">ON</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-page-margin py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+      <!-- Left Control Rail (4 cols) -->
+      <aside class="lg:col-span-4 flex flex-col gap-gutter-md">
+        <section aria-label="Inject a failure" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h1 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">1 · Inject a failure</h1>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">Simulator</span>
+          </div>
+          <div class="flex flex-col gap-gutter-sm">
+            <button type="button" data-inject="db_pool_exhaustion" class="inject-btn w-full p-gutter-md rounded bg-surface-container-low border border-primary text-left flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-out">
+              <div class="flex flex-col">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">DB pool exhaustion</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">db_pool_exhaustion</span>
+              </div>
+              <span class="px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-label text-label-sm shrink-0">Active</span>
+            </button>
+            <button type="button" data-inject="upstream_502_cascade" class="inject-btn w-full p-gutter-md rounded bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-low text-left flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-out">
+              <div class="flex flex-col">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Upstream 502 cascade</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">upstream_502_cascade</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">play_circle</span>
+            </button>
+            <button type="button" data-inject="oom_memory_leak" class="inject-btn w-full p-gutter-md rounded bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-low text-left flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-out">
+              <div class="flex flex-col">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">OOM memory leak</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">oom_memory_leak</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">play_circle</span>
+            </button>
+          </div>
+        </section>
+
+        <section aria-label="Remediate incident" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+          <h2 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">2 · Remediate</h2>
+          <button id="remediate-btn" type="button" disabled class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded bg-surface-container-highest text-on-surface-variant cursor-not-allowed">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">bolt</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Remediate incident</span>
+          </button>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant text-pretty">
+            Run <span class="font-mono text-mono-sm text-on-surface">cf_dc16e3...</span> is paused awaiting operator approval.
+          </p>
+        </section>
+
+        <section aria-label="Recent workflow runs" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h2 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Workflow runs</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">1 run</span>
+          </div>
+          <div class="divide-y divide-outline-variant">
+            <div class="py-gutter-sm flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-mono text-mono-sm text-on-surface">cf_dc16e3...</span>
+                <span class="font-label text-label-sm text-on-surface-variant">LuxCore + Llama</span>
+              </div>
+              <span id="sidebar-run-badge" class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm shrink-0">needs approval</span>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Main Area (8 cols) — All 4 main elements visible above the fold -->
+      <div class="lg:col-span-8 flex flex-col gap-gutter-md">
+
+        <!-- 1. 4-Card Telemetry Strip -->
+        <section aria-label="Incident telemetry" class="grid grid-cols-2 md:grid-cols-4 gap-gutter-md items-stretch">
+          <article class="h-full p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col justify-between gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Health</span>
+            <div class="flex items-center gap-gutter-xs">
+              <span id="health-status" class="px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-mono text-mono-sm">DEGRADED</span>
+            </div>
+          </article>
+          <article class="h-full p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col justify-between gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Active run</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums">cf_dc16e3...</span>
+          </article>
+          <article class="h-full p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col justify-between gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">KEDB match</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant">—</span>
+          </article>
+          <article class="h-full p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col justify-between gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Resolution path</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">LuxCore + Llama</span>
+          </article>
+        </section>
+
+        <!-- 2. Compact Workflow Run Stepper -->
+        <section aria-label="Workflow run progress" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Workflow run</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">cf_dc16e3... · 4.9s</span>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <span data-design-text-token="label-sm" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-low border border-outline-variant font-label text-label-sm text-on-surface-variant">LuxCore + Llama slow path</span>
+              <span id="workflow-badge" class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm">needs approval</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-gutter-sm">
+            <div class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-tertiary">01 · Telemetry</span>
+              <span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>
+            </div>
+            <div class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-tertiary">02 · KEDB</span>
+              <span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>
+            </div>
+            <div class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-tertiary">03 · Diagnose</span>
+              <span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>
+            </div>
+            <div class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-tertiary">04 · Decide</span>
+              <span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>
+            </div>
+            <div id="step-approval" class="px-gutter-sm py-gutter-sm rounded bg-surface-container border border-primary flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-on-surface">05 · Approval</span>
+              <span class="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">pending</span>
+            </div>
+            <div id="step-apply" class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-on-surface-variant">06 · Apply</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">radio_button_unchecked</span>
+            </div>
+            <div id="step-stabilize" class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-on-surface-variant">07 · Stabilize</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">radio_button_unchecked</span>
+            </div>
+            <div id="step-verify" class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-on-surface-variant">08 · Verify</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">radio_button_unchecked</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Split Inspector Gate -->
+        <section id="approval-card" aria-label="Approval gate" class="rounded-md bg-surface-container border border-primary overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-outline-variant animate-smooth-reveal">
+          <!-- Left 7 Cols: Structured AI Diagnosis & Proposed Playbook -->
+          <div class="md:col-span-7 p-gutter-md flex flex-col justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-mono text-mono-sm">STEP 05 · GATE</span>
+                  <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Diagnosis &amp; proposed fix</h2>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">80% confidence</span>
+              </div>
+
+              <dl class="grid grid-cols-1 gap-gutter-xs">
+                <div class="flex flex-col">
+                  <dt data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Summary</dt>
+                  <dd data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Users see errors due to database connection pool exhaustion</dd>
+                </div>
+                <div class="flex flex-col">
+                  <dt data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Root cause</dt>
+                  <dd data-design-text-token="body-md" class="font-body text-body-md text-on-surface">idle-in-transaction sessions holding database connections</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Playbook:</span>
+                <code data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">terminate_idle_transactions</code>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">pg_terminate_backend()</span>
+            </div>
+          </div>
+
+          <!-- Right 5 Cols: Human Sign-off Rail -->
+          <form id="approval-form" class="md:col-span-5 p-gutter-md bg-surface-container-low flex flex-col justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Operator sign-off</span>
+                <span data-design-text-token="label-sm" class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm">Non-reversible</span>
+              </div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant text-pretty">
+                Drops idle Postgres sessions. Cannot be undone once executed.
+              </p>
+            </div>
+
+            <div class="flex flex-col gap-gutter-sm">
+              <label for="operator-note" class="sr-only">Operator note or ticket ID</label>
+              <input id="operator-note" type="text" placeholder="Note or ticket ID (e.g. INC-402)" class="w-full px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant focus:border-primary focus:ring-0 font-body text-body-md text-on-surface placeholder:text-on-surface-variant">
+              <div class="grid grid-cols-2 gap-gutter-sm">
+                <button id="approve-btn" type="submit" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-container active:translate-y-px transition-colors duration-state-change ease-out font-label text-label-lg">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+                  <span>Approve</span>
+                </button>
+                <button id="reject-btn" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-error hover:bg-error-container hover:text-on-error-container active:translate-y-px transition-colors duration-state-change ease-out font-label text-label-lg text-error">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">cancel</span>
+                  <span>Reject</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- 4. Live Logs Stream (Compact, Visible Above the Fold) -->
+        <section aria-label="Live logs" class="rounded-md bg-surface-container border border-outline-variant overflow-hidden flex flex-col">
+          <header class="px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Live logs</span>
+              <span id="log-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">4 lines</span>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">WebSocket · stream active</span>
+          </header>
+
+          <div id="live-log-body" class="p-gutter-md flex flex-col gap-gutter-xs font-mono text-mono-sm">
+            <div class="flex items-baseline gap-gutter-md">
+              <span class="text-on-surface-variant tabular-nums shrink-0">17:05:44.102</span>
+              <span class="text-error font-medium shrink-0">ERROR</span>
+              <span class="text-on-surface">orders-api: timeout acquiring connection from pool after 3000ms (active=64, idle=0)</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-md">
+              <span class="text-on-surface-variant tabular-nums shrink-0">17:05:44.905</span>
+              <span class="text-on-secondary-container font-medium shrink-0">WARN</span>
+              <span class="text-on-surface">pgbouncer: pool 64/64 active=64 idle=0 waiting=24</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-md">
+              <span class="text-on-surface-variant tabular-nums shrink-0">17:05:46.012</span>
+              <span class="text-on-surface-variant font-medium shrink-0">INFO</span>
+              <span class="text-on-surface">LuxCore + Llama diagnosed db_pool_exhaustion in 4.9s (80% confidence)</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-md">
+              <span class="text-on-surface-variant tabular-nums shrink-0">17:05:46.185</span>
+              <span class="text-on-secondary-container font-medium shrink-0">HOLD</span>
+              <span class="text-on-surface">Step 05 awaiting operator approval for terminate_idle_transactions</span>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- Bottom Fault Simulation Footer -->
+    <footer class="border-t border-outline-variant bg-surface-container-low">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant mr-gutter-xs">DEMO / FAULT SIMULATION</span>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-out">[1] db_pool_exhaustion</button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-out">[2] upstream_502_cascade</button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-out">[3] oom_memory_leak</button>
+        </div>
+        <button id="reset-demo-btn" type="button" class="font-mono text-mono-sm text-on-surface-variant hover:text-on-surface transition-colors duration-state-change ease-out">[R] Reset Demo</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const approvalCard = document.getElementById("approval-card");
+    const healthStatus = document.getElementById("health-status");
+    const workflowBadge = document.getElementById("workflow-badge");
+    const sidebarBadge = document.getElementById("sidebar-run-badge");
+    const stepApproval = document.getElementById("step-approval");
+    const logBody = document.getElementById("live-log-body");
+    const logCount = document.getElementById("log-count");
+    const initialLogHTML = logBody.innerHTML;
+
+    function setStepDone(el, label) {
+      el.className = "px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs";
+      el.innerHTML = `<span class="font-mono text-mono-sm text-tertiary">${label}</span><span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>`;
+    }
+
+    function setStepPending(el, label) {
+      el.className = "px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs";
+      el.innerHTML = `<span class="font-mono text-mono-sm text-on-surface-variant">${label}</span><span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">radio_button_unchecked</span>`;
+    }
+
+    function appendLog(ts, lvl, cls, msg) {
+      const row = document.createElement("div");
+      row.className = "flex items-baseline gap-gutter-md animate-smooth-reveal";
+      row.innerHTML = `<span class="text-on-surface-variant tabular-nums shrink-0">${ts}</span><span class="${cls} font-medium shrink-0">${lvl}</span><span class="text-on-surface">${msg}</span>`;
+      logBody.appendChild(row);
+      logCount.textContent = `${logBody.children.length} lines`;
+    }
+
+    document.getElementById("approval-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      healthStatus.textContent = "HEALTHY";
+      healthStatus.className = "px-gutter-sm py-gutter-xs rounded-sm bg-tertiary-container text-on-tertiary-container font-mono text-mono-sm";
+      workflowBadge.textContent = "Healed";
+      workflowBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-tertiary-container text-on-tertiary-container font-label text-label-sm";
+      sidebarBadge.textContent = "healed";
+      sidebarBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-tertiary-container text-on-tertiary-container font-label text-label-sm shrink-0";
+      setStepDone(stepApproval, "05 · Approval");
+      setStepDone(document.getElementById("step-apply"), "06 · Apply");
+      setStepDone(document.getElementById("step-stabilize"), "07 · Stabilize");
+      setStepDone(document.getElementById("step-verify"), "08 · Verify");
+      appendLog("17:05:51.420", "HEALED", "text-tertiary", "Operator approved terminate_idle_transactions -> GET /healthz 200 OK");
+      approvalCard.hidden = true;
+    });
+
+    document.getElementById("reject-btn").addEventListener("click", () => {
+      workflowBadge.textContent = "Rejected";
+      workflowBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-label text-label-sm";
+      sidebarBadge.textContent = "rejected";
+      sidebarBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-label text-label-sm shrink-0";
+      stepApproval.className = "px-gutter-sm py-gutter-sm rounded bg-surface-container border border-error flex items-center justify-between gap-gutter-xs";
+      stepApproval.innerHTML = `<span class="font-mono text-mono-sm text-error">05 · Approval</span><span class="material-symbols-outlined text-[16px] text-error" aria-hidden="true">cancel</span>`;
+      appendLog("17:05:51.420", "WARN", "text-error", "Operator rejected terminate_idle_transactions — run cf_dc16e3... halted");
+      approvalCard.hidden = true;
+    });
+
+    document.getElementById("reset-demo-btn").addEventListener("click", () => {
+      healthStatus.textContent = "DEGRADED";
+      healthStatus.className = "px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-mono text-mono-sm";
+      workflowBadge.textContent = "needs approval";
+      workflowBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm";
+      sidebarBadge.textContent = "needs approval";
+      sidebarBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm shrink-0";
+      stepApproval.className = "px-gutter-sm py-gutter-sm rounded bg-surface-container border border-primary flex items-center justify-between gap-gutter-xs";
+      stepApproval.innerHTML = `<span class="font-mono text-mono-sm text-on-surface">05 · Approval</span><span class="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">pending</span>`;
+      setStepPending(document.getElementById("step-apply"), "06 · Apply");
+      setStepPending(document.getElementById("step-stabilize"), "07 · Stabilize");
+      setStepPending(document.getElementById("step-verify"), "08 · Verify");
+      logBody.innerHTML = initialLogHTML;
+      logCount.textContent = "4 lines";
+      approvalCard.hidden = false;
+    });
+  </script>
+
+
+</body></html>
+</pasted_content id="b242">
+
+```
+````
+
+## 2026-12-14 10:54:37 +05:30
+
+Session `b6601557-8934-4846-9ced-692a5027a0b6` · commit `ed53457`
+
+```text
+Commit as M8
+```
