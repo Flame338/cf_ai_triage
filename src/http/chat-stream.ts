@@ -3,6 +3,7 @@ import { buildChatPrompt, CHAT_MAX_TOKENS, CHAT_TEMPERATURE, citableIds, citedSo
 import { buildGrounding, MODEL_UNAVAILABLE, type Grounding } from "../core/chat-stream";
 import { decodeChatStreamRequest, decodeModelText } from "../core/boundaries";
 import { readJson } from "./body";
+import { admitAi } from "./admission";
 import { answerChatCommand } from "./chat-command";
 import { triage } from "./runs";
 
@@ -13,13 +14,19 @@ const TEXT_ID = "answer";
 /**
  * POST /api/chat/stream. One assistant message per request: a text part (the model's draft token by token, or
  * a command's reply in one piece) and, once the answer is final, a `data-grounding` part. The turn is stored
- * only after that, so a failed model call leaves no half turn.
+ * only after that, so a failed model call leaves no half turn. Commands are answered before the stream opens,
+ * so a message that needs the model can still be refused with a plain 503 once the AI budget is spent.
  */
-export async function streamChat(request: Request, env: Env, model: LanguageModel): Promise<Response> {
+export async function streamChat(request: Request, env: Env, sid: string, model: LanguageModel): Promise<Response> {
 	const body = await readJson(request, decodeChatStreamRequest);
 	if (!body.ok) return Response.json({ error: body.error }, { status: 400 });
 	const { message, approver } = body.value;
-	const stub = triage(env);
+	const stub = triage(env, sid);
+	const command = await answerChatCommand(env, sid, message, approver);
+	if (command === null) {
+		const shed = await admitAi(env);
+		if (shed !== null) return shed;
+	}
 
 	const stream = createUIMessageStream<ChatUIMessage>({
 		onError: (error) => {
@@ -28,7 +35,6 @@ export async function streamChat(request: Request, env: Env, model: LanguageMode
 		},
 		execute: async ({ writer }) => {
 			writer.write({ type: "start" });
-			const command = await answerChatCommand(env, message, approver);
 			if (command !== null) {
 				writer.write({ type: "text-start", id: TEXT_ID });
 				writer.write({ type: "text-delta", id: TEXT_ID, delta: command.reply });

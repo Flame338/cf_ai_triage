@@ -5,7 +5,8 @@ import type { ProposalView } from "../core/console";
 import type { Approval, ApplyResult, ApprovalRecord, RecordedDecision } from "./guard";
 import type { KedbLookup, Verification } from "./kedb";
 import type { DiagnosisNotes } from "../core/learn";
-import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type Telemetry } from "../core/diagnosis";
+import { buildDiagnosisPrompt, diagnose, needsHuman, searchQueryFor, workersAiRunner, type DiagnoseOutcome, type Evidence, type ModelRunner, type Telemetry } from "../core/diagnosis";
+import { AI_BUDGET_EXHAUSTED, AI_BUDGET_NAME } from "../core/budget";
 
 /** Workflow input; a missing scenario means the fix heals. Decoded again in run(), since a direct create can pass anything. */
 export type RemediationInput = Partial<RemediationParams>;
@@ -57,6 +58,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		const params = decodeRemediationParams(event.payload);
 		if (!params.ok) throw new Error(`invalid remediation params: ${params.error}`);
 		const runId = event.instanceId;
+		this.sandbox = params.value.sandbox;
 
 		const telemetry = await step.do("collect-telemetry", DO_STEP, async (): Promise<Telemetry> => this.triage().collectTelemetry());
 		if (telemetry.health.status === "HEALTHY") {
@@ -117,7 +119,7 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 
 		let outcome: DiagnoseOutcome;
 		try {
-			outcome = await step.do("llama-diagnose", AI_STEP, async () => diagnose(workersAiRunner(this.env.AI), buildDiagnosisPrompt(telemetry, evidence)));
+			outcome = await step.do("llama-diagnose", AI_STEP, async () => diagnose(this.budgetedRunner(), buildDiagnosisPrompt(telemetry, evidence)));
 		} catch (error) {
 			// Retries are spent (Workers AI down or over quota); fall back rather than fail the instance.
 			outcome = needsHuman("Workers AI did not answer", 0, [error instanceof Error ? error.message : String(error)]);
@@ -147,8 +149,20 @@ export class RemediationWorkflow extends WorkflowEntrypoint<Env, RemediationInpu
 		return answer.value.approved ? { status: "approved", by: answer.value.by } : { status: "rejected", by: answer.value.by };
 	}
 
+	/** The sandbox that started this run, from its params; every read and write goes back to it. */
+	private sandbox = "";
+
 	private triage() {
-		return this.env.MY_DURABLE_OBJECT.getByName("triage");
+		return this.env.MY_DURABLE_OBJECT.getByName(`sandbox:${this.sandbox}`);
+	}
+
+	/** Workers AI, charged to the global daily budget before every call, including diagnose's own retry. */
+	private budgetedRunner(): ModelRunner {
+		const run = workersAiRunner(this.env.AI);
+		return async (messages) => {
+			if (!(await this.env.AI_BUDGET.getByName(AI_BUDGET_NAME).take()).ok) throw new Error(AI_BUDGET_EXHAUSTED);
+			return run(messages);
+		};
 	}
 }
 

@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 	held_approved INTEGER CHECK (held_approved IN (0, 1)),
 	created_at    INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sandbox_runs (
+	run_id     TEXT PRIMARY KEY,
+	created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chat_pending (
 	id         INTEGER PRIMARY KEY CHECK (id = 1),
 	run_id     TEXT NOT NULL,

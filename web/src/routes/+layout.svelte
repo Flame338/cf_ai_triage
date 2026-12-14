@@ -40,7 +40,7 @@
 		<div class="hidden md:flex max-w-[1440px] mx-auto px-page-margin py-gutter-md flex-wrap items-center justify-between gap-gutter-lg">
 			<a href="/" class="flex flex-col">
 				<span class="font-headline text-headline-md text-on-surface tracking-tight">TRIAGE</span>
-				<span class="font-label text-label-sm text-on-surface-variant">SYSTEM INCIDENT RESOLUTION</span>
+				<span class="font-label text-label-sm text-on-surface-variant" title="Everything you see is your own isolated sandbox: no other visitor can see or change it, and it is deleted after a day unused">SYSTEM INCIDENT RESOLUTION · ISOLATED VISITOR SANDBOX</span>
 			</a>
 			<SegmentedNav />
 			<div class="flex flex-wrap items-center gap-gutter-lg">
@@ -67,7 +67,7 @@
 				</div>
 				<button
 					type="button"
-					aria-label="Reset demo"
+					aria-label="Reset your sandbox"
 					disabled={live.busy}
 					onclick={() => live.reset()}
 					class="inline-flex items-center justify-center w-9 h-9 rounded bg-surface-container text-on-surface-variant border border-outline-variant hover:border-primary hover:text-on-surface transition-colors duration-state-change ease-out disabled:opacity-50"

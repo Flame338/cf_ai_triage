@@ -155,19 +155,47 @@ export function decodeKillSwitch(value: unknown): ParseResult<{ enabled: boolean
 	return { ok: true, value: { enabled: value.enabled } };
 }
 
-export interface RemediationParams {
+/** What a visitor may choose when starting a run. The sandbox never comes from the request body. */
+export interface RemediationRequest {
 	/** What the simulated system does after the fix; see buildPostActionLines. */
 	scenario: PostActionScenario;
 }
 
-/** Workflow params, from POST /api/remediations or a direct create. A missing scenario means the fix heals. */
-export function decodeRemediationParams(value: unknown): ParseResult<RemediationParams> {
+/** Workflow params: the visitor's choice plus the sandbox the run reads from and writes back to. */
+export interface RemediationParams extends RemediationRequest {
+	sandbox: string;
+}
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** A sandbox id is a lowercase v4 UUID, as crypto.randomUUID() mints it. */
+export function isSessionId(value: unknown): value is string {
+	return typeof value === "string" && SESSION_ID.test(value);
+}
+
+/** The body of POST /api/remediations. A missing scenario means the fix heals. */
+export function decodeRemediationRequest(value: unknown): ParseResult<RemediationRequest> {
 	if (value === undefined || value === null) return { ok: true, value: { scenario: "heals" } };
 	if (!isRecord(value)) return { ok: false, error: "expected a JSON object" };
 	if (value.scenario === undefined) return { ok: true, value: { scenario: "heals" } };
 	const scenario = POST_ACTION_SCENARIOS.find((s) => s === value.scenario);
 	if (scenario === undefined) return { ok: false, error: `scenario must be one of ${POST_ACTION_SCENARIOS.join(", ")}` };
 	return { ok: true, value: { scenario } };
+}
+
+/** Workflow params, decoded again in run() since a direct create can pass anything. A run without a sandbox has nowhere to write. */
+export function decodeRemediationParams(value: unknown): ParseResult<RemediationParams> {
+	if (!isRecord(value) || !isSessionId(value.sandbox)) return { ok: false, error: "sandbox must be a session id" };
+	const request = decodeRemediationRequest({ scenario: value.scenario });
+	if (!request.ok) return request;
+	return { ok: true, value: { ...request.value, sandbox: value.sandbox } };
+}
+
+/** The AI_DAILY_NEURONS var: a positive whole number of estimated neurons per UTC day. */
+export function decodeDailyNeurons(value: unknown): ParseResult<number> {
+	const neurons = typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+	if (!Number.isInteger(neurons) || neurons < 1) return { ok: false, error: `AI_DAILY_NEURONS must be a positive whole number, got ${JSON.stringify(value)}` };
+	return { ok: true, value: neurons };
 }
 
 export const DEFAULT_STABILIZATION_SECONDS = 30;

@@ -1,5 +1,6 @@
-import { SELF, env, evictDurableObject } from "cloudflare:test";
+import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { visit, sandbox } from "./session";
 import type { DebugStats, SearchHit } from "../../src/index";
 
 interface SearchResponse {
@@ -11,7 +12,7 @@ interface SearchResponse {
 
 describe("triage worker HTTP and Durable Object contract", () => {
 	it("seeds 278 documents into SQLite and hydrates LuxCore", async () => {
-		const res = await SELF.fetch("https://triage.test/api/debug/stats");
+		const res = await visit("https://triage.test/api/debug/stats");
 		expect(res.status).toBe(200);
 		const stats = (await res.json()) as DebugStats;
 		expect(stats.docCount).toBe(278);
@@ -22,7 +23,7 @@ describe("triage worker HTTP and Durable Object contract", () => {
 	});
 
 	it("ranks relevant runbooks and supports kind and limit filters", async () => {
-		const res = await SELF.fetch("https://triage.test/api/search?q=pgbouncer+cl_waiting&kind=runbook&limit=2");
+		const res = await visit("https://triage.test/api/search?q=pgbouncer+cl_waiting&kind=runbook&limit=2");
 		expect(res.status).toBe(200);
 		const data = (await res.json()) as SearchResponse;
 		expect(data.query).toBe("pgbouncer cl_waiting");
@@ -38,7 +39,7 @@ describe("triage worker HTTP and Durable Object contract", () => {
 	});
 
 	it("filters log documents by kind", async () => {
-		const res = await SELF.fetch("https://triage.test/api/search?q=OOMKilled&kind=log&limit=3");
+		const res = await visit("https://triage.test/api/search?q=OOMKilled&kind=log&limit=3");
 		expect(res.status).toBe(200);
 		const data = (await res.json()) as SearchResponse;
 		expect(data.count).toBeGreaterThan(0);
@@ -60,7 +61,7 @@ describe("triage worker HTTP and Durable Object contract", () => {
 			"https://triage.test/api/search?q=oom&kind=invalid",
 		];
 		for (const url of badUrls) {
-			const res = await SELF.fetch(url);
+			const res = await visit(url);
 			expect(res.status, url).toBe(400);
 			const body = (await res.json()) as { error?: string };
 			expect(typeof body.error, url).toBe("string");
@@ -68,16 +69,16 @@ describe("triage worker HTTP and Durable Object contract", () => {
 	});
 
 	it("returns 404 for unknown API paths and 405 for non-GET methods", async () => {
-		const notFound = await SELF.fetch("https://triage.test/api/does-not-exist");
+		const notFound = await visit("https://triage.test/api/does-not-exist");
 		expect(notFound.status).toBe(404);
 
-		const wrongMethod = await SELF.fetch("https://triage.test/api/search?q=oom", { method: "POST" });
+		const wrongMethod = await visit("https://triage.test/api/search?q=oom", { method: "POST" });
 		expect(wrongMethod.status).toBe(405);
 		expect(wrongMethod.headers.get("Allow")).toBe("GET");
 	});
 
 	it("persists upserted documents across Durable Object eviction and re-hydration", async () => {
-		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+		const stub = sandbox();
 		const before = await stub.debugStats();
 
 		await stub.upsertDocument({

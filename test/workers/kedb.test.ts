@@ -1,4 +1,5 @@
-import { SELF, env, introspectWorkflowInstance, runInDurableObject } from "cloudflare:test";
+import { env, introspectWorkflowInstance, runInDurableObject } from "cloudflare:test";
+import { visit, sandbox, createRun } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionId } from "../../src/core/actions";
 import type { PostActionScenario } from "../../src/core/chaos";
@@ -10,11 +11,11 @@ const BASE = "https://triage.test";
 const NOTES = { summary: "Users see errors.", rootCause: "A test fault." };
 
 function post(path: string, body?: unknown): Promise<Response> {
-	return SELF.fetch(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+	return visit(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
 function triage() {
-	return env.MY_DURABLE_OBJECT.getByName("triage");
+	return sandbox();
 }
 
 function proposal(actionId: ActionId): DiagnoseOutcome {
@@ -45,7 +46,7 @@ async function run(id: string, options: RunOptions): Promise<Diagnosed> {
 		if (options.approval === "timeout") await m.forceEventTimeout({ name: "await-approval" });
 		else if (options.approval !== undefined) await m.mockEvent({ type: "approval", payload: options.approval });
 	});
-	await env.REMEDIATION_WORKFLOW.create({ id, params: options.scenario === undefined ? {} : { scenario: options.scenario } });
+	await createRun({ id, params: options.scenario === undefined ? {} : { scenario: options.scenario } });
 	await instance.waitForStatus("complete");
 	const output = (await instance.getOutput()) as RemediationResult;
 	if (output.status !== "diagnosed") throw new Error(`expected a diagnosis, got ${output.status}`);
@@ -80,7 +81,7 @@ describe("KEDB fast path and post-action verification", () => {
 	beforeEach(async () => {
 		expect((await post("/api/kill-switch", { enabled: false })).status).toBe(200);
 		expect((await post("/api/reset")).status).toBe(200);
-		expect(await (await SELF.fetch(`${BASE}/api/known-errors`, { method: "DELETE" })).json()).toMatchObject({ deleted: expect.any(Number) });
+		expect(await (await visit(`${BASE}/api/known-errors`, { method: "DELETE" })).json()).toMatchObject({ deleted: expect.any(Number) });
 	});
 
 	it("learns a fix on the slow path only once it is verified, and leaves a searchable postmortem", async () => {
@@ -105,7 +106,7 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(hits.map((h) => h.id)).toContain("pm-learned-learn-1");
 
 		// A generated postmortem can be deleted over HTTP; the seed corpus cannot.
-		const del = (id: string) => SELF.fetch(`${BASE}/api/postmortems/${id}`, { method: "DELETE" });
+		const del = (id: string) => visit(`${BASE}/api/postmortems/${id}`, { method: "DELETE" });
 		expect((await del("pm-001")).status).toBe(400);
 		expect((await del("pm-learned-learn-1")).status).toBe(200);
 		expect((await del("pm-learned-learn-1")).status).toBe(404);

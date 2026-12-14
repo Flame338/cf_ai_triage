@@ -2,17 +2,20 @@ import { createAI } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
 import { buildChatPrompt, CHAT_MODEL, citableIds, citedSources, verifyCitations, workersAiChatRunner } from "./core/chat";
 import type { ModelRunner } from "./core/diagnosis";
-import { decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationParams, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
+import { decodeChatRequest, decodeKillSwitch, decodeModelText, decodeRemediationRequest, isFailureType, parseSearchQuery, type ParseResult } from "./core/boundaries";
 import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
+import { AiBudget } from "./triage/budget";
+import { admit, admitAi } from "./http/admission";
 import { readJson } from "./http/body";
 import { answerChatCommand, type CommandOutcome } from "./http/chat-command";
 import { streamChat } from "./http/chat-stream";
 import { sendApproval, triage, viewRun } from "./http/runs";
+import { resolveSession, withSession } from "./http/session";
 
 import { RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
 
-export { MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RemediationResult, type RunView, type SearchHit };
+export { AiBudget, MyDurableObject, RemediationWorkflow, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RemediationResult, type RunView, type SearchHit };
 
 const CHAT_STREAM = "/api/chat/stream";
 const CHAOS_PREFIX = "/api/chaos/";
@@ -25,109 +28,136 @@ const APPROVAL_SUFFIX = "/approval";
 /** The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream. */
 export function createHandler(chatRunner: (env: Env) => ModelRunner, streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL)) {
 	return {
-		fetch: (request: Request, env: Env): Promise<Response> => route(request, env, chatRunner(env), streamModel),
+		fetch: async (request: Request, env: Env): Promise<Response> => {
+			const session = await resolveSession(request, env);
+			if (session instanceof Response) return session;
+			return withSession(await route(request, env, session.sid, chatRunner(env), streamModel), session);
+		},
 	} satisfies ExportedHandler<Env>;
 }
 
 export default createHandler((env) => workersAiChatRunner(env.AI));
 
-async function route(request: Request, env: Env, chatRunner: ModelRunner, streamModel: (env: Env) => LanguageModel): Promise<Response> {
+/** Every route works inside the visitor's own sandbox, `sid`, which only a signed cookie can name. */
+async function route(request: Request, env: Env, sid: string, chatRunner: ModelRunner, streamModel: (env: Env) => LanguageModel): Promise<Response> {
 	const { pathname, searchParams } = new URL(request.url);
 	const method = request.method;
+	const sandbox = triage(env, sid);
+	const writes = () => admit(env.WRITE_LIMITER, sid, "changes");
+	const aiCalls = () => admit(env.AI_LIMITER, sid, "AI requests");
 
 	if (pathname === "/api/ws") {
 		// The Durable Object accepts the socket; forwarding the request keeps the upgrade intact.
-		return triage(env).fetch(request);
+		return sandbox.fetch(request);
 	}
 	if (pathname === "/api/search") {
 		if (method !== "GET") return methodNotAllowed("GET");
 		const parsed = parseSearchQuery(searchParams);
 		if (!parsed.ok) return json({ error: parsed.error }, 400);
 		const { query, limit, kind } = parsed.value;
-		const results = await triage(env).search(query, limit, kind);
+		const results = await sandbox.search(query, limit, kind);
 		return json({ query, kind, count: results.length, results });
 	}
 	if (pathname === "/api/debug/stats") {
 		if (method !== "GET") return methodNotAllowed("GET");
-		return json(await triage(env).debugStats());
+		return json(await sandbox.debugStats());
 	}
 	if (pathname === "/api/state") {
 		if (method !== "GET") return methodNotAllowed("GET");
-		return json(await triage(env).state());
+		return json(await sandbox.state());
 	}
 	if (pathname === CHAT_STREAM) {
 		if (method !== "POST") return methodNotAllowed("POST");
-		return streamChat(request, env, streamModel(env));
+		const limited = await aiCalls();
+		if (limited !== null) return limited;
+		return streamChat(request, env, sid, streamModel(env));
 	}
 	if (pathname === "/api/chat") {
 		if (method !== "POST") return methodNotAllowed("POST");
+		const limited = await aiCalls();
+		if (limited !== null) return limited;
 		const body = await readJson(request, decodeChatRequest);
 		if (!body.ok) return json({ error: body.error }, 400);
-		return chat(env, chatRunner, body.value.message, body.value.approver);
+		return chat(env, sid, chatRunner, body.value.message, body.value.approver);
 	}
 	if (pathname === "/api/reset") {
 		if (method !== "POST") return methodNotAllowed("POST");
-		return json(await triage(env).reset());
+		const limited = await writes();
+		if (limited !== null) return limited;
+		return json(await sandbox.reset());
 	}
 	if (pathname === REMEDIATIONS) {
 		if (method === "GET") {
-			const { runIds } = await triage(env).state();
-			const runs = await Promise.all(runIds.map((id) => viewRun(env, id)));
+			const { runIds } = await sandbox.state();
+			const runs = await Promise.all(runIds.map((id) => viewRun(env, sid, id)));
 			return json({ runs: runs.filter((run) => run !== null) });
 		}
 		if (method !== "POST") return methodNotAllowed("GET, POST");
-		const params = await readOptionalJson(request, decodeRemediationParams);
-		if (!params.ok) return json({ error: params.error }, 400);
+		const limited = await aiCalls();
+		if (limited !== null) return limited;
+		const body = await readOptionalJson(request, decodeRemediationRequest);
+		if (!body.ok) return json({ error: body.error }, 400);
+		const params = { ...body.value, sandbox: sid };
 		let instance: Awaited<ReturnType<Env["REMEDIATION_WORKFLOW"]["create"]>>;
 		try {
-			instance = await env.REMEDIATION_WORKFLOW.create({ params: params.value });
+			instance = await env.REMEDIATION_WORKFLOW.create({ params });
 		} catch (error) {
 			// Worker previews bind only to a Workflow that already exists and never create one, so there this always fails.
 			console.error(JSON.stringify({ event: "workflow_create_failed", error: error instanceof Error ? error.message : String(error) }));
 			return json({ error: WORKFLOW_UNAVAILABLE }, 503);
 		}
-		return json({ id: instance.id, params: params.value, status: await instance.status() }, 202);
+		// Recorded before the 202, so the id it returns is readable by this sandbox and no other.
+		await sandbox.recordRun(instance.id);
+		return json({ id: instance.id, params: body.value, status: await instance.status() }, 202);
 	}
 	if (pathname.startsWith(DOCUMENTS)) {
 		if (method !== "GET") return methodNotAllowed("GET");
 		const id = decodeURIComponent(pathname.slice(DOCUMENTS.length));
-		const doc = await triage(env).document(id);
+		const doc = await sandbox.document(id);
 		if (doc === null) return json({ error: `unknown document: ${id}` }, 404);
 		return json(doc);
 	}
 	if (pathname.startsWith(POSTMORTEMS)) {
 		if (method !== "DELETE") return methodNotAllowed("DELETE");
+		const limited = await writes();
+		if (limited !== null) return limited;
 		const id = decodeURIComponent(pathname.slice(POSTMORTEMS.length));
-		const outcome = await triage(env).forgetPostmortem(id);
+		const outcome = await sandbox.forgetPostmortem(id);
 		if (outcome === "not_found") return json({ error: `unknown postmortem: ${id}` }, 404);
 		if (outcome === "not_generated") return json({ error: `${id} is not a generated postmortem; only pm-learned-* can be deleted` }, 400);
 		return json({ deleted: id });
 	}
 	if (pathname === "/api/known-errors") {
-		if (method === "GET") return json({ knownErrors: await triage(env).knownErrors() });
+		if (method === "GET") return json({ knownErrors: await sandbox.knownErrors() });
 		if (method !== "DELETE") return methodNotAllowed("GET, DELETE");
-		return json({ deleted: await triage(env).forgetKnownErrors() });
+		const limited = await writes();
+		if (limited !== null) return limited;
+		return json({ deleted: await sandbox.forgetKnownErrors() });
 	}
 	if (pathname === "/api/kill-switch") {
-		if (method === "GET") return json({ enabled: await triage(env).killSwitch() });
+		if (method === "GET") return json({ enabled: await sandbox.killSwitch() });
 		if (method !== "POST") return methodNotAllowed("GET, POST");
+		const limited = await writes();
+		if (limited !== null) return limited;
 		const body = await readJson(request, decodeKillSwitch);
 		if (!body.ok) return json({ error: body.error }, 400);
-		return json({ enabled: await triage(env).setKillSwitch(body.value.enabled) });
+		return json({ enabled: await sandbox.setKillSwitch(body.value.enabled) });
 	}
 	if (pathname.startsWith(`${REMEDIATIONS}/`) && pathname.endsWith(APPROVAL_SUFFIX)) {
 		if (method !== "POST") return methodNotAllowed("POST");
+		const limited = await writes();
+		if (limited !== null) return limited;
 		const id = pathname.slice(REMEDIATIONS.length + 1, -APPROVAL_SUFFIX.length);
 		const body = await readJson(request, (value) => ({ ok: true, value }));
 		if (!body.ok) return json({ error: body.error }, 400);
-		const sent = await sendApproval(env, id, body.value);
+		const sent = await sendApproval(env, sid, id, body.value);
 		if (!sent.ok) return json({ error: sent.error }, sent.status);
 		return json({ id, sent: sent.answer }, 202);
 	}
 	if (pathname.startsWith(`${REMEDIATIONS}/`)) {
 		if (method !== "GET") return methodNotAllowed("GET");
 		const id = pathname.slice(REMEDIATIONS.length + 1);
-		const run = await viewRun(env, id);
+		const run = await viewRun(env, sid, id);
 		if (run === null) return json({ error: `unknown remediation: ${id}` }, 404);
 		return json(run);
 	}
@@ -135,7 +165,9 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner, stream
 		const failureType = pathname.slice(CHAOS_PREFIX.length);
 		if (!isFailureType(failureType)) return json({ error: `unknown failure type: ${failureType}` }, 404);
 		if (method !== "POST") return methodNotAllowed("POST");
-		const result: ChaosResult = await triage(env).chaos(failureType);
+		const limited = await writes();
+		if (limited !== null) return limited;
+		const result: ChaosResult = await sandbox.chaos(failureType);
 		if (!result.ok) {
 			return json({ error: `system is ${result.health.status}; reset before injecting another failure`, health: result.health }, 409);
 		}
@@ -148,11 +180,13 @@ async function route(request: Request, env: Env, chatRunner: ModelRunner, stream
  * Reads the context from the Durable Object, asks the model outside it, and writes the turn back only once
  * the model has answered, so a failed call leaves no half turn behind.
  */
-async function chat(env: Env, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
-	const command = await answerChatCommand(env, message, approver);
-	if (command !== null) return commandReply(env, message, command);
+async function chat(env: Env, sid: string, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
+	const stub = triage(env, sid);
+	const command = await answerChatCommand(env, sid, message, approver);
+	if (command !== null) return commandReply(stub, message, command);
+	const shed = await admitAi(env);
+	if (shed !== null) return shed;
 
-	const stub = triage(env);
 	const context = await stub.chatContext(message);
 	let text: ReturnType<typeof decodeModelText>;
 	try {
@@ -171,9 +205,9 @@ async function chat(env: Env, run: ModelRunner, message: string, approver: strin
 }
 
 /** A chat turn the model took no part in: stored and pushed like any other, with nothing to cite. `sent` says whether this message delivered an approval answer to a run. */
-async function commandReply(env: Env, message: string, { reply, held, sent }: CommandOutcome): Promise<Response> {
+async function commandReply(stub: ReturnType<typeof triage>, message: string, { reply, held, sent }: CommandOutcome): Promise<Response> {
 	const answer = { reply, citedIds: [], droppedIds: [] };
-	const messages = await triage(env).recordChat(message, { answer, sources: [], held });
+	const messages = await stub.recordChat(message, { answer, sources: [], held });
 	return json({ ...answer, sources: [], messages, sent });
 }
 

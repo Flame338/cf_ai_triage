@@ -126,6 +126,8 @@ const bindingsOf = (env) => ({
 	durable_objects: Object.fromEntries((env.durable_objects?.bindings ?? []).map((b) => [b.name, b.class_name])),
 	workflows: Object.fromEntries((env.workflows ?? []).map((w) => [w.binding, w.class_name])),
 	ai: env.ai ? { [env.ai.binding]: "ai" } : {},
+	// Names and limits must match; namespace_id must not, or preview traffic would spend production's counts.
+	ratelimits: Object.fromEntries((env.ratelimits ?? []).map((r) => [r.name, JSON.stringify(r.simple)])),
 	vars: env.vars ?? {},
 	...Object.fromEntries(["kv_namespaces", "r2_buckets", "d1_databases", "queues", "services"].map((k) => [k, Object.fromEntries((env[k] ?? []).map((b) => [b.binding, k]))])),
 });
@@ -135,6 +137,11 @@ for (const kind of Object.keys(top)) {
 	const a = JSON.stringify(Object.entries(top[kind]).sort());
 	const b = JSON.stringify(Object.entries(preview[kind]).sort());
 	if (a !== b) fail("wrangler-parity", "wrangler.jsonc", null, `${kind} differs: top-level ${a}, previews ${b}.`, `Mirror the top-level ${kind} under "previews", then run npm run cf-typegen.`);
+}
+for (const r of wrangler.ratelimits ?? []) {
+	if ((wrangler.previews?.ratelimits ?? []).some((p) => p.namespace_id === r.namespace_id)) {
+		fail("wrangler-parity", "wrangler.jsonc", null, `Preview rate limiter reuses production namespace_id ${r.namespace_id}.`, "Give each preview rate limiter its own namespace_id so preview traffic never counts against production.");
+	}
 }
 for (const w of wrangler.workflows ?? []) {
 	if ((wrangler.previews?.workflows ?? []).some((p) => p.name === w.name)) {
