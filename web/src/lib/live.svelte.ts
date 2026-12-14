@@ -7,7 +7,7 @@ const LIVE_STATUSES: ReadonlySet<RunStatus> = new Set(["queued", "running", "wai
 const KEEPALIVE_MS = 30_000;
 const MAX_RETRY_MS = 15_000;
 const MESSAGE_MS = 8_000;
-const POLL_MS = 4_000;
+const POLL_MS = 3_000;
 
 export const isLive = (run: RunView) => LIVE_STATUSES.has(run.status);
 
