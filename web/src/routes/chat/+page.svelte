@@ -10,9 +10,16 @@
 	import DocumentDrawer from "#lib/components/DocumentDrawer.svelte";
 	import { fromEntries, groundingOf, messageText, type ChatMessage } from "#lib/chat/grounding.ts";
 	import { shortId } from "#lib/incident/util.ts";
+	import { isChatCommand, type FailureType } from "#lib/types.ts";
 
 	const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 	const APPROVER_KEY = "approver";
+	const FIX_TOPIC: Record<FailureType, string> = {
+		db_pool_exhaustion: "DB pool exhaustion",
+		upstream_502_cascade: "a 502 cascade",
+		oom_memory_leak: "an OOM memory leak",
+		bad_config_deploy: "a bad config deploy",
+	};
 
 	const chat = new Chat<ChatMessage>({
 		transport: new DefaultChatTransport<ChatMessage>({ api: "/api/chat/stream" }),
@@ -42,11 +49,16 @@
 	const prompts = $derived(
 		[
 			"What's wrong right now?",
-			"How do I fix db pool exhaustion?",
+			`How do I fix ${FIX_TOPIC[(live.health?.status !== "HEALTHY" ? live.health?.failureType : null) ?? "bad_config_deploy"]}?`,
 			"Did the fix work?",
 			...(waiting ? [`approve ${waiting.id}`, `reject ${waiting.id}`] : []),
 		].map((text) => ({ text, label: shortId(text) })),
 	);
+
+	function answersCommand(index: number): boolean {
+		const asked = chat.messages[index - 1];
+		return asked?.role === "user" && isChatCommand(messageText(asked).trim());
+	}
 
 	function send(text: string) {
 		const message = text.trim();
@@ -198,7 +210,7 @@
 						<p class="font-body text-body-md text-on-surface whitespace-pre-wrap">{messageText(message)}</p>
 					</div>
 				{:else}
-					<AssistantMessage {message} streaming={busy && index === chat.messages.length - 1} onopen={(id) => (openDoc = id)} />
+					<AssistantMessage {message} command={answersCommand(index)} streaming={busy && index === chat.messages.length - 1} onopen={(id) => (openDoc = id)} />
 				{/if}
 			{/each}
 			{#if chat.status === "submitted" || (chat.status === "streaming" && last?.role === "user")}
@@ -241,17 +253,6 @@
 				{/if}
 				<button type="submit" disabled={busy || !input.trim()} class="px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg hover:bg-primary-container active:translate-y-px transition-colors duration-state-change ease-out focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-60 shrink-0">Send</button>
 			</div>
-			<label class="flex items-center gap-gutter-sm font-label text-label-sm text-on-surface-variant">
-				Sign approvals as
-				<input
-					bind:value={approver}
-					type="text"
-					autocomplete="name"
-					placeholder="Your name"
-					onchange={() => localStorage.setItem(APPROVER_KEY, approver.trim())}
-					class="px-gutter-sm py-gutter-xs rounded bg-surface-container text-on-surface placeholder:text-outline border border-outline-variant font-body text-body-md focus:outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-				/>
-			</label>
 		</form>
 	</section>
 </div>

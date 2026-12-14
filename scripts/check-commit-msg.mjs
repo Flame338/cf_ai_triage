@@ -22,7 +22,7 @@ if (!subject || /^(Merge |Revert |fixup!|squash!|chore(\([^)]*\))?!?: )/.test(su
 
 const promptLine = lines[lines.length - 2] ?? "";
 const coAuthorLine = lines[lines.length - 1] ?? "";
-const promptOk = /^Prompt: M[0-8]$/.test(promptLine);
+const promptOk = /^Prompt: M[0-9]$/.test(promptLine);
 const coAuthorOk = /^Co-Authored-By: .+ <.+>$/.test(coAuthorLine);
 
 if (!promptOk || !coAuthorOk) {
@@ -30,6 +30,6 @@ if (!promptOk || !coAuthorOk) {
 	console.error("  Fix: End the commit message with these exact two lines and no blank line between them:");
 	console.error("    Prompt: M2");
 	console.error("    Co-Authored-By: <Agent Name> <email>");
-	console.error("  Replace M2 with the milestone (M0 through M8).");
+	console.error("  Replace M2 with the milestone (M0 through M9).");
 	process.exit(1);
 }

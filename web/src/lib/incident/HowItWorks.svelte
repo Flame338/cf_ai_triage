@@ -4,7 +4,7 @@
 	const STEPS = [
 		{ title: "1 · Inject a failure", text: "Three failures are simulated log bursts. Real app pushes a bad config to a real checkout API Worker, which then throws on every request." },
 		{ title: "2 · Remediate", text: "Triage reads the errors, searches its runbooks, asks Llama 3.3 for a diagnosis and checks the fix against its policy. A risky fix, or any fix while the kill switch is on, waits for your approval." },
-		{ title: "3 · Verify and remember", text: "Triage watches for new errors after the fix. A fix that holds becomes a known error, so the same failure next time is fixed in milliseconds without the model." },
+		{ title: "3 · Verify and remember", text: "Triage waits 30 s, then checks for new errors. A fix that holds becomes a known error. On the real app a new failure takes about 40 s to fix, 10 s of it diagnosis by the model. The same failure again skips search and the model: diagnosed in under 30 ms, fixed in about 30 s, almost all of it the check." },
 	];
 </script>
 
