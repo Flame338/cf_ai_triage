@@ -44,10 +44,10 @@
 		<div class="max-md:order-3"><RemediatePanel /></div>
 		<div class="max-md:order-6"><RunList {selectedId} onselect={(r) => { selectedId = r.id; void live.refreshRun(r.id); }} /></div>
 	</div>
-	<div class="max-md:contents md:col-span-8 md:flex md:flex-col md:gap-gutter-lg">
+	<div class="max-md:contents md:col-span-8 md:flex md:flex-col md:gap-gutter-md">
 		<div class="max-md:order-1"><TelemetryStrip {run} /></div>
-		{#if run?.awaitingApproval}<div class="max-md:order-4"><ApprovalGate {run} /></div>{/if}
-		<div class="max-md:order-5"><RunCard {run} {now} /></div>
+		<div class="max-md:order-4"><RunCard {run} {now} /></div>
+		{#if run?.awaitingApproval}<div class="max-md:order-5"><ApprovalGate {run} /></div>{/if}
 		<div class="max-md:order-7"><LiveLogPanel /></div>
 	</div>
 </div>
