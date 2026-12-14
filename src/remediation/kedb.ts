@@ -9,20 +9,10 @@ import type { LogLine } from "../core/chaos";
 import type { Document, FailureType } from "../core/seed";
 import { matchTemplates, type KnownErrorStatus, type Overlap } from "../core/templates";
 
-/**
- * The SQLite side of the Known Error Database: the fast-path lookup before diagnosis, and the
- * verification after a fix that decides whether the KEDB keeps the fix. Callers run each function
- * inside one storage transaction, so the checks and what they record commit together.
- */
-
 export type KedbLookup =
 	| { hit: true; knownErrorId: string; actionId: ActionId; overlap: Overlap }
 	| { hit: false; reason: string; best: { id: string; overlap: Overlap } | null };
 
-/**
- * Matches the incident's templates against the active entries and records the result under the run's "kedb" phase.
- * A miss is the normal way into the slow path, not a failed check, so both rows pass; the detail says which path.
- */
 export function lookupNow(sql: SqlStorage, runId: string, templates: readonly string[], nowMs: number): KedbLookup {
 	const match = matchTemplates(templates, selectKnownErrors(sql, true));
 	const lookup: KedbLookup = match.hit
@@ -50,40 +40,23 @@ export function lookupNow(sql: SqlStorage, runId: string, templates: readonly st
 }
 
 export interface VerifyRequest {
-	/** The event-time watermark: only lines logged after it count as evidence. */
 	appliedAtMs: number;
 	actionId: ActionId;
-	/** The incident's templates, as collected before the fix. */
 	templates: string[];
-	/** The entry that proposed the fix on the fast path; null when the diagnosis did. */
 	knownErrorId: string | null;
-	/** For the postmortem a verified fix leaves. */
 	notes: DiagnosisNotes;
 }
 
 export interface Verification {
 	verdict: Verdict;
-	/** Lines logged after the fix, and how many of them were WARN or ERROR. */
 	lines: number;
 	failing: number;
-	/** The entry the KEDB retained (verified) or demoted (failed); null when the KEDB did not change. */
 	knownErrorId: string | null;
-	/** The generated postmortem a verified fix leaves; null otherwise. */
 	postmortemId: string | null;
 	health: Health;
-	/** True when this run was already verified and the stored verdict is returned unchanged. */
 	replayed: boolean;
 }
 
-/**
- * Reads the lines logged after the fix and decides once per run:
- * - verified (lines, none failing): HEALING becomes HEALTHY, the incident is resolved, the KEDB keeps the
- *   fix, and a generated postmortem is written; the caller indexes the returned document.
- * - failed (any WARN or ERROR line): HEALING becomes DEGRADED, the incident stays open, the fix is not kept,
- *   and an entry that proposed it on the fast path is demoted.
- * - inconclusive (no lines): nothing changes, and a human is asked to check.
- * A run that was already verified returns its stored verdict, so a retried step changes nothing.
- */
 export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest, nowMs: number): { verification: Verification; postmortem: Document | null } {
 	const done = selectVerification(sql, runId);
 	if (done !== null) return { verification: toVerification(done, readHealth(sql), true), postmortem: null };
@@ -150,11 +123,6 @@ function openedAt(sql: SqlStorage, incidentId: string): number {
 	return sql.exec<{ opened_at: number }>("SELECT opened_at FROM incidents WHERE id = ?", incidentId).one().opened_at;
 }
 
-/**
- * Keeps a verified fix. A fast-path run counts toward the entry that proposed it. A diagnosed run
- * joins the active entry with the same action that its templates match, or starts a new entry.
- * Either way the entry learns the run's templates. Called once per run, behind the verifications row.
- */
 function retainNow(sql: SqlStorage, runId: string, request: VerifyRequest, health: Health, nowMs: number): string {
 	let id = request.knownErrorId;
 	if (id === null) {
@@ -205,7 +173,6 @@ export interface KnownErrorRow {
 	updatedAtMs: number;
 }
 
-/** Every KEDB entry with its templates, or only the active ones. */
 export function selectKnownErrors(sql: SqlStorage, onlyActive: boolean): KnownErrorRow[] {
 	const rows = sql
 		.exec<{ id: string; failure_type: string | null; action_id: string; status: string; verified_count: number; failed_count: number; created_at: number; updated_at: number; templates: string }>(
@@ -245,7 +212,6 @@ function insertKnownError(sql: SqlStorage, row: { id: string; failureType: Failu
 	);
 }
 
-/** Adds templates to an entry; ones it already has are left alone. */
 function addKnownErrorTemplates(sql: SqlStorage, id: string, templates: readonly string[]): void {
 	for (const template of templates) {
 		sql.exec("INSERT OR IGNORE INTO known_error_templates (known_error_id, template) VALUES (?, ?)", id, template);
@@ -256,7 +222,6 @@ function countKnownErrorVerified(sql: SqlStorage, id: string, nowMs: number): vo
 	sql.exec("UPDATE known_errors SET verified_count = verified_count + 1, updated_at = ? WHERE id = ?", nowMs, id);
 }
 
-/** Counts a failed verification and takes the entry off the fast path. */
 function demoteKnownError(sql: SqlStorage, id: string, nowMs: number): void {
 	sql.exec("UPDATE known_errors SET failed_count = failed_count + 1, status = 'demoted', updated_at = ? WHERE id = ?", nowMs, id);
 }
@@ -302,7 +267,6 @@ function insertVerification(sql: SqlStorage, row: VerificationRow): void {
 	);
 }
 
-/** Chaos lines with an event time strictly after `afterMs`, oldest first. */
 function selectChaosLogsAfter(sql: SqlStorage, afterMs: number): LogLine[] {
 	return sql
 		.exec<{ id: string; failure_type: string | null; title: string; body: string; created_at: number }>(

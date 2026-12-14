@@ -1,6 +1,5 @@
 @import "tailwindcss";
 
-/* Design tokens from the Stitch "Triage" design system (triage_design_system.md). */
 @theme {
 	--color-primary: #141413;
 	--color-on-primary: #ffffff;

@@ -1,15 +1,16 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ActionId } from "../core/actions";
 import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, type ApprovalRecord, type RecordedDecision } from "../remediation/guard";
-import { buildBurst, buildPostActionLines, MAX_CHAOS_ROWS, type Health, type PostActionScenario } from "../core/chaos";
+import type { PostActionScenario } from "../core/chaos";
 import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
-import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, trimChaosLogs, writeDocument, selectDocument } from "../store/documents";
+import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
+import { injectBurst, writePostActionLines, type Written } from "./simulator";
 import { SearchIndex } from "./search-index";
 import { broadcast, chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
 import { hasSandboxRun, insertSandboxRun } from "../store/runs";
-import { ensureOpenIncident, nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
+import { readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
 import { selectGuardChecks, selectRecentRunIds, selectRunProposal, writeRunProposal } from "../store/audit";
 import { deleteChatMessages, insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
 import type { PendingCommand } from "../core/command";
@@ -105,46 +106,19 @@ export class MyDurableObject extends DurableObject<Env> {
 
 	/** Writes one burst of failure logs and marks the system DEGRADED, unless it is already unhealthy. */
 	chaos(failureType: FailureType): ChaosResult {
-		const sql = this.touchSandbox();
-		const now = Date.now();
-		const outcome = this.ctx.storage.transactionSync(() => {
-			const health = readHealth(sql);
-			if (health.status !== "HEALTHY") return { ok: false as const, health };
-			const burst = nextBurstNumber(sql);
-			const docs = buildBurst(failureType, burst, now);
-			for (const doc of docs) writeDocument(sql, doc);
-			const trimmed = trimChaosLogs(sql, MAX_CHAOS_ROWS);
-			const degraded: Health = { status: "DEGRADED", failureType, startedAtMs: now };
-			writeHealth(sql, degraded);
-			ensureOpenIncident(sql, degraded);
-			return { ok: true as const, burst, docs, trimmed };
-		});
+		this.touchSandbox();
+		const outcome = injectBurst(this.ctx.storage, failureType, Date.now());
 		if (!outcome.ok) return outcome;
-
-		const { burst, docs, trimmed } = outcome;
-		this.index.apply(docs, trimmed);
-		const state = this.announce(docs);
-		return { ok: true, burst, lines: docs.length, state };
+		const state = this.publish(outcome);
+		return { ok: true, burst: outcome.burst, lines: outcome.docs.length, state };
 	}
 
-	/**
-	 * Writes the lines the system logs after a fix, timed after `appliedAtMs`, and returns how many.
-	 * The lines are deterministic per run, so a retry rewrites the same rows.
-	 */
+	/** Writes the lines the simulated system logs after a fix and returns how many; a retry rewrites the same rows. */
 	emitPostAction(runId: string, appliedAtMs: number, scenario: PostActionScenario): number {
-		const sql = this.touchSandbox();
-		const outcome = this.ctx.storage.transactionSync(() => {
-			const { failureType } = readHealth(sql);
-			if (failureType === null) return { docs: [], trimmed: [] };
-			const docs = buildPostActionLines(failureType, readBurstNumber(sql), runId, scenario, appliedAtMs);
-			for (const doc of docs) writeDocument(sql, doc);
-			return { docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
-		});
-		if (outcome.docs.length > 0) {
-			this.index.apply(outcome.docs, outcome.trimmed);
-			this.announce(outcome.docs);
-		}
-		return outcome.docs.length;
+		this.touchSandbox();
+		const written = writePostActionLines(this.ctx.storage, runId, appliedAtMs, scenario);
+		if (written.docs.length > 0) this.publish(written);
+		return written.docs.length;
 	}
 
 	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
@@ -316,6 +290,11 @@ export class MyDurableObject extends DurableObject<Env> {
 			heapBytes: this.index.heapBytes(),
 			...this.index.hydration,
 		};
+	}
+
+	private publish({ docs, trimmed }: Written): ConsoleState {
+		this.index.apply(docs, trimmed);
+		return this.announce(docs);
 	}
 
 	/** Pushes health, and any new log lines, to every console. */

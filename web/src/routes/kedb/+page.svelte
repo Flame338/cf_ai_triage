@@ -23,7 +23,6 @@
 	const filters = $derived([...counts.keys()]);
 	const rows = $derived(filter === "all" ? live.knownErrors : live.knownErrors.filter((ke) => ke.status === filter));
 
-	// A status that disappeared (cleared or retired) cannot stay selected.
 	$effect(() => {
 		if (!counts.has(filter)) filter = "all";
 	});
@@ -33,7 +32,6 @@
 
 	const toggle = (id: string) => (expandedId = expandedId === id ? null : id);
 
-	// Deep link: /kedb?id=<id> or /kedb#<id> expands that row and scrolls it into view, once per target.
 	const target = $derived(page.url.searchParams.get("id") ?? (decodeURIComponent(page.url.hash.slice(1)) || null));
 	let handled: string | null = null;
 	$effect(() => {
@@ -112,7 +110,6 @@
 			<p class="font-body text-body-md text-on-surface-variant text-pretty">A verified fix on the slow path adds one. The next incident with the same log templates then takes the fast path.</p>
 		</section>
 	{:else}
-		<!-- Desktop table -->
 		<section aria-label="Known Error Database" class="hidden md:block rounded-md bg-surface-container border border-outline-variant overflow-hidden">
 			<div class="grid grid-cols-12 gap-gutter-md px-gutter-xl py-gutter-md bg-surface-container-low border-b border-outline-variant">
 				<div class="col-span-2 font-label text-label-sm text-on-surface-variant">KNOWN ERROR ID</div>
@@ -164,7 +161,6 @@
 			</div>
 		</section>
 
-		<!-- Mobile cards -->
 		<section aria-label="Known Error Database" class="md:hidden flex flex-col gap-gutter-sm">
 			{#each rows as ke (ke.id)}
 				{@const open = expandedId === ke.id}

@@ -22,7 +22,6 @@ const rollback: DiagnoseOutcome = {
 	attempts: 1,
 };
 
-/** Opens a console socket and collects every event after the snapshot. */
 async function listen() {
 	const res = await visit(`${BASE}/api/ws`, { headers: { Upgrade: "websocket" } });
 	const ws = res.webSocket;
@@ -75,13 +74,11 @@ describe("console state projection", () => {
 		await instance.waitForStepResult({ name: "decide-approval" });
 		await waitFor((e) => e.type === "run" && e.runId === "reload-1");
 
-		// A fresh page load reads only these two routes.
 		expect((await get<ConsoleState>("/api/state")).runIds[0]).toBe("reload-1");
 		const { runs } = await get<{ runs: RunView[] }>("/api/remediations");
 		const paused = runs.find((r) => r.id === "reload-1");
 		expect(paused).toMatchObject({ path: "llama", awaitingApproval: true });
 		expect(paused?.stages.find((s) => s.stage === "approval")?.state).toBe("active");
-		// The workflow output is null while paused, so the card's diagnosis comes from the stored proposal.
 		expect(paused?.output).toBeNull();
 		expect(paused?.proposal).toMatchObject({
 			source: "llama",
@@ -120,7 +117,6 @@ describe("console state projection", () => {
 		await instance.waitForStatus("complete");
 		await second.waitFor((e) => e.type === "knownErrors");
 
-		// A fresh socket after reconnect immediately receives the post-verification snapshot.
 		const reconnected = await listen();
 		const snapshot = reconnected.events.find((e) => e.type === "snapshot");
 		expect(snapshot?.type).toBe("snapshot");

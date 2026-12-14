@@ -38,7 +38,6 @@ describe("templateOf", () => {
 });
 
 describe("template-set matching over consecutive PCG32 bursts", () => {
-	// One entry per failure, learned from a single burst, as the KEDB learns from one verified run.
 	const entries = FAILURE_TYPES.map((failureType) => ({ id: failureType, templates: burstTemplates(failureType, 1) }));
 
 	it.each(FAILURE_TYPES)("recalls %s in every one of 100 bursts and never matches another failure", (failureType) => {
@@ -72,7 +71,6 @@ describe("template-set matching over consecutive PCG32 bursts", () => {
 			for (const set of sets) for (const t of set) full.add(t);
 			exactMisses += sets.filter((set) => set.length !== full.size).length;
 		}
-		// Each template has roughly a 1-in-6 chance per line, so some of 300 bursts miss one.
 		expect(exactMisses).toBeGreaterThan(0);
 	});
 

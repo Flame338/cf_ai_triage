@@ -16,7 +16,6 @@
 	const totalDocs = $derived(live.byKind.runbook + live.byKind.postmortem + live.byKind.log);
 	const connectionText = $derived(live.connection === "open" ? "live" : live.connection === "connecting" ? "connecting" : "reconnecting");
 
-	/** [1]–[3] inject, [R] resets, ⌘K / Ctrl+K opens search; never while typing. */
 	function onkeydown(event: KeyboardEvent) {
 		const target = event.target;
 		if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
@@ -36,7 +35,6 @@
 
 <div class="min-h-screen flex flex-col border-t-2 border-primary">
 	<header class="border-b border-outline-variant bg-surface-container-low">
-		<!-- Desktop shell -->
 		<div class="hidden md:flex max-w-[1440px] mx-auto px-page-margin py-gutter-md flex-wrap items-center justify-between gap-gutter-lg">
 			<a href="/" class="flex flex-col">
 				<span class="font-headline text-headline-md text-on-surface tracking-tight">TRIAGE</span>
@@ -58,7 +56,6 @@
 			</div>
 		</div>
 
-		<!-- Mobile shell -->
 		<div class="md:hidden">
 			<div class="px-gutter-lg pt-gutter-md pb-gutter-sm flex items-center justify-between gap-gutter-sm">
 				<div class="flex items-center gap-gutter-sm">

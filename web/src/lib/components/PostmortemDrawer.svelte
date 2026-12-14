@@ -4,14 +4,10 @@
 
 	interface Props {
 		open: boolean;
-		/** Eyebrow word before the id, e.g. "POSTMORTEM". */
 		label?: string;
-		/** Document or known-error id shown in the eyebrow. */
 		id: string;
 		title: string;
-		/** Chips or one-line facts under the header. */
 		meta?: Snippet;
-		/** The body. */
 		children: Snippet;
 		footer?: Snippet;
 		onclose: () => void;

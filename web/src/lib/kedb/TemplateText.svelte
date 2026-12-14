@@ -1,5 +1,4 @@
 <script lang="ts">
-	/** A Drain-style template: the level, then the message with each `<*>` shown as a chip. */
 	let { template }: { template: string } = $props();
 
 	const parsed = $derived.by(() => {

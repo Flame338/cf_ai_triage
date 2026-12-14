@@ -29,7 +29,7 @@ upstream_502_cascade has four ERROR templates, which predicts about 7.6%. Taking
 - Jaccard: |A ∩ B| / |A ∪ B|
 - containment: |A ∩ B| / min(|A|, |B|), which is 1 when dropout removed templates from one side
 
-A match needs Jaccard ≥ 0.4 and containment ≥ 0.6 (`MATCH_THRESHOLD`), and a single best entry. A tie for the top is a miss. Over the same 20,000 bursts, the worst same-failure pair scored Jaccard 0.4 and containment 0.67. Bursts of different failures shared no template. `test/unit/templates.test.ts` checks 100 consecutive bursts per type and expects 100% recall and no cross-failure match.
+A match needs Jaccard ≥ 0.4 and containment ≥ 0.6 (`MATCH_THRESHOLD`), and a single best entry. A tie for the top is a miss. Over the same 20,000 bursts, the worst same-failure pair scored Jaccard 0.4 and containment 0.67. Bursts of different failures shared no template.
 
 ## Fast path and slow path
 
@@ -46,7 +46,5 @@ After a fix applies, `emit-post-action` writes 6 lines just after `appliedAtMs`.
 | inconclusive | no lines | unchanged | open | unchanged. `escalated_to_human` is written as a failed check. |
 
 The `verifications` row, keyed by run id, is written in the same transaction as these changes. A retried step finds the row and returns the stored verdict, so `verified_count` and `failed_count` count each run once.
-
-Post-action lines are 1 ms apart and never dated further ahead. If a line were dated seconds after its own fix, it would pass the next run's watermark and count as evidence for that run's fix.
 
 Reset Demo keeps the KEDB. `DELETE /api/known-errors` empties it.

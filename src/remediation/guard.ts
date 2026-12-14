@@ -5,16 +5,8 @@ import type { Health } from "../core/chaos";
 import { countRemediations, insertRemediation, selectRemediation, writeGuardChecks } from "../store/audit";
 import { ensureOpenIncident, readHealth, readKillSwitch, writeHealth } from "../store/state";
 
-/**
- * The SQLite side of the approval policy: reads live health, the kill switch and the disruption
- * budget, runs the pure decideApproval, and writes every check to guard_checks. Callers run each
- * function inside one storage transaction so the checks and what they guard commit together.
- */
-
-/** How a run got permission to apply: the policy said auto, or a human answered the approval event. */
 export type Approval = { kind: "policy" } | { kind: "human"; by: string };
 
-/** What happened at the human-in-the-loop step. */
 export type ApprovalRecord =
 	| { status: "not_needed" }
 	| { status: "approved"; by: string }
@@ -26,7 +18,6 @@ export interface RecordedDecision extends ApprovalDecision {
 	incidentId: string | null;
 }
 
-/** The apply-time re-check: whether this run may change anything now, and what it saw. */
 export interface ApplyCheck {
 	permitted: boolean;
 	reason: string;
@@ -35,7 +26,7 @@ export interface ApplyCheck {
 	checks: PolicyCheck[];
 }
 
-export function decideNow(sql: SqlStorage, runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"], nowMs: number): RecordedDecision {
+function decideLive(sql: SqlStorage, runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"]): { health: Health; incidentId: string | null; decision: ApprovalDecision } {
 	const health = readHealth(sql);
 	const incidentId = ensureOpenIncident(sql, health);
 	const decision = decideApproval(action, {
@@ -45,6 +36,11 @@ export function decideNow(sql: SqlStorage, runId: string, action: ActionId | nul
 		disruptionBudget: DISRUPTION_BUDGET,
 		killSwitch: readKillSwitch(sql),
 	});
+	return { health, incidentId, decision };
+}
+
+export function decideNow(sql: SqlStorage, runId: string, action: ActionId | null, outcome: DiagnoseOutcome["status"], nowMs: number): RecordedDecision {
+	const { incidentId, decision } = decideLive(sql, runId, action, outcome);
 	writeGuardChecks(sql, runId, "decide", incidentId, decision.checks.map(toRow), nowMs);
 	return { ...decision, incidentId };
 }
@@ -54,21 +50,8 @@ export function recordApproval(sql: SqlStorage, runId: string, record: ApprovalR
 	writeGuardChecks(sql, runId, "approval", incidentId, [{ name: "human_approval", passed: record.status === "approved", detail: describeApproval(record) }], nowMs);
 }
 
-/**
- * Checks the policy again against live health, because it can change while a run waits for a
- * human (time of check to time of use), and records every check under the run's "apply" phase.
- * Changes nothing else; applyNow acts on the answer in the same transaction.
- */
 function checkApply(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyCheck {
-	const health = readHealth(sql);
-	const incidentId = ensureOpenIncident(sql, health);
-	const decision = decideApproval(action, {
-		outcome: "proposed",
-		health,
-		appliedInIncident: incidentId === null ? 0 : countRemediations(sql, incidentId, runId),
-		disruptionBudget: DISRUPTION_BUDGET,
-		killSwitch: readKillSwitch(sql),
-	});
+	const { health, incidentId, decision } = decideLive(sql, runId, action, "proposed");
 	const permitted = incidentId !== null && (decision.verdict === "auto" || (decision.verdict === "require_approval" && approval.kind === "human"));
 	const detail =
 		decision.verdict === "deny"
@@ -86,11 +69,6 @@ export type ApplyResult =
 	| { status: "applied"; actionId: ActionId; incidentId: string; approvedBy: string; appliedAtMs: number; replayed: boolean }
 	| { status: "skipped"; actionId: ActionId; reason: string; checks: PolicyCheck[] };
 
-/**
- * Applies the action once per run and moves health to HEALING; verify-healing decides later
- * whether it worked. A run that already applied returns its stored result, so a retried step
- * changes nothing.
- */
 export function applyNow(sql: SqlStorage, runId: string, action: ActionId, approval: Approval, nowMs: number): ApplyResult {
 	const done = selectRemediation(sql, runId);
 	if (done !== null) {

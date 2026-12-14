@@ -5,7 +5,6 @@ const rec = (value: unknown): Record<string, unknown> | null => (typeof value ==
 const str = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const isVerdict = (value: unknown): value is Verdict => value === "verified" || value === "failed" || value === "inconclusive";
 
-/** One sentence on how a run ended, read from the workflow's output; null while there is nothing to say. */
 export function outcomeText(output: unknown, error: string | null): string | null {
 	if (error) return `Errored: ${error}`;
 	const out = rec(output);

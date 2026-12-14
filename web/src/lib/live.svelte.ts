@@ -1,7 +1,6 @@
 import { api, ApiError } from "./api.ts";
 import type { ChatEntry, ConsoleEvent, ConsoleState, FailureType, Health, Kind, KnownError, LogLine, PostActionScenario, RunStatus, RunView } from "./types.ts";
 
-/** Lines kept in the live log panel. */
 const MAX_LINES = 300;
 const LIVE_STATUSES: ReadonlySet<RunStatus> = new Set(["queued", "running", "waiting", "paused", "waitingForPause", "rollingBack"]);
 const KEEPALIVE_MS = 30_000;
@@ -11,11 +10,6 @@ export const isLive = (run: RunView) => LIVE_STATUSES.has(run.status);
 
 export type Connection = "connecting" | "open" | "closed";
 
-/**
- * The console's one live view of the Durable Object: state from GET /api/state, kept current by the
- * /api/ws event stream, plus the runs and KEDB entries those events say changed. Every route reads it,
- * so the kill switch, health and logs stay the same across tabs.
- */
 class LiveConsole {
 	health = $state<Health | null>(null);
 	docCount = $state(0);
@@ -23,15 +17,11 @@ class LiveConsole {
 	logs = $state<LogLine[]>([]);
 	killSwitch = $state(false);
 	chat = $state<ChatEntry[]>([]);
-	/** Newest first. */
 	runs = $state<RunView[]>([]);
 	knownErrors = $state<KnownError[]>([]);
 	connection = $state<Connection>("connecting");
-	/** One action at a time from the shell controls. */
 	busy = $state(false);
-	/** The last action's outcome, for the shell's status line. */
 	message = $state<{ text: string; error: boolean } | null>(null);
-	/** Bumped on every chat event, so a view holding its own copy of the conversation can follow other tabs. */
 	chatVersion = $state(0);
 
 	liveRun = $derived(this.runs.find(isLive) ?? null);
@@ -44,7 +34,6 @@ class LiveConsole {
 	#reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 	#started = false;
 
-	/** Loads everything and opens the socket; safe to call more than once. */
 	start() {
 		if (this.#started) return;
 		this.#started = true;
@@ -88,8 +77,6 @@ class LiveConsole {
 			if (error instanceof ApiError && error.status === 404) this.runs = this.runs.filter((r) => r.id !== id);
 		}
 	}
-
-	// ---------- actions the shell and routes share ----------
 
 	inject(failureType: FailureType) {
 		return this.#act(`Injecting ${failureType}`, async () => {
@@ -164,8 +151,6 @@ class LiveConsole {
 		this.message = { text, error };
 	}
 
-	// ---------- state and events ----------
-
 	#applyState(state: ConsoleState) {
 		this.health = state.health;
 		this.docCount = state.docCount;
@@ -187,7 +172,6 @@ class LiveConsole {
 				this.byKind = event.byKind;
 				break;
 			case "logs": {
-				// The POST /api/chaos response may already have delivered this burst.
 				const known = event.replace ? new Set<string>() : new Set(this.logs.map((line) => line.id));
 				const fresh = event.lines.filter((line) => !known.has(line.id));
 				this.logs = (event.replace ? fresh : [...this.logs, ...fresh]).slice(-MAX_LINES);
@@ -225,7 +209,6 @@ class LiveConsole {
 			if (this.#ws !== socket) return;
 			this.connection = "open";
 			this.#retryMs = 1000;
-			// Events sent while the socket was down are gone, so read everything again after a drop.
 			if (opened) this.loadAll().catch(() => {});
 			opened = true;
 			keepalive = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send("ping"), KEEPALIVE_MS);

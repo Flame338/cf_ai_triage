@@ -12,7 +12,6 @@ function context(overrides: Partial<ApprovalContext> = {}): ApprovalContext {
 	return { outcome: "proposed", health: degraded("upstream_502_cascade"), appliedInIncident: 0, disruptionBudget: DISRUPTION_BUDGET, killSwitch: false, ...overrides };
 }
 
-/** A health whose failure type matches the action, so only the action's own attributes decide. */
 function matching(action: ActionId): Health {
 	return degraded(ACTIONS[action].failureType ?? "oom_memory_leak");
 }

@@ -1,14 +1,8 @@
 import { ACTIONS, type ActionId } from "./actions";
 import { FAILURES, type Document, type FailureType } from "./seed";
 
-/**
- * The postmortem a verified fix leaves behind, in the seed corpus's shape, so the next incident's
- * luxcore-search can find it.
- */
-
 export const LEARNED_POSTMORTEM_PREFIX = "pm-learned-";
 
-/** What the run knows about the incident and the fix: either the model's diagnosis or the known error that matched. */
 export interface DiagnosisNotes {
 	summary: string;
 	rootCause: string;
@@ -21,7 +15,6 @@ export interface PostmortemFacts extends DiagnosisNotes {
 	approvedBy: string;
 	openedAtMs: number;
 	resolvedAtMs: number;
-	/** The KEDB entry that kept the fix. */
 	knownErrorId: string;
 	templates: readonly string[];
 }
@@ -30,7 +23,6 @@ export function postmortemId(runId: string): string {
 	return `${LEARNED_POSTMORTEM_PREFIX}${runId}`;
 }
 
-/** Marked as generated, because its summary and root cause come from the model or a past run and were not reviewed. */
 export function buildPostmortem(facts: PostmortemFacts): Document {
 	const label = facts.failureType === null ? "unknown failure" : FAILURES[facts.failureType].label;
 	const date = new Date(facts.resolvedAtMs).toISOString().slice(0, 10);

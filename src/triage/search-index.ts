@@ -41,7 +41,6 @@ export class SearchIndex {
 		this.index.add(doc.id, doc.title, doc.body);
 	}
 
-	/** Brings the index in line with new and trimmed rows, rebuilding it if an update fails. */
 	apply(docs: Document[], trimmed: string[]): void {
 		try {
 			for (const id of trimmed) this.index.remove(id);
@@ -52,7 +51,6 @@ export class SearchIndex {
 		}
 	}
 
-	/** Builds a fresh index from SQLite and swaps it in. ctx.abort() would do the same but close every socket. */
 	rebuild(): void {
 		const started = performance.now();
 		const next = buildIndex(this.sql, this.lux);

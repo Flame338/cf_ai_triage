@@ -10,7 +10,6 @@ export type CheckName = (typeof CHECK_NAMES)[number];
 export interface PolicyCheck {
 	name: CheckName;
 	passed: boolean;
-	/** What a failure of this check does to the verdict. */
 	onFail: Exclude<Verdict, "auto">;
 	reason: string;
 }
@@ -19,34 +18,19 @@ export interface ApprovalDecision {
 	verdict: Verdict;
 	actionId: ActionId | null;
 	reason: string;
-	/** Every check, in a fixed order, passed or not. */
 	checks: PolicyCheck[];
 }
 
-/**
- * Everything the policy reads besides the action. It takes the outcome's status only, never the
- * diagnosis: model confidence is not calibrated, so the type keeps it out of the decision.
- */
 export interface ApprovalContext {
 	outcome: DiagnoseOutcome["status"];
 	health: Health;
-	/** Remediations already applied to the current incident. */
 	appliedInIncident: number;
-	/** The most remediations one incident may receive. */
 	disruptionBudget: number;
-	/** When on, nothing runs without a human. */
 	killSwitch: boolean;
 }
 
-/** Remediations one incident may receive before every further proposal is denied. */
 export const DISRUPTION_BUDGET = 2;
 
-/**
- * Decides whether a proposed action may run on its own, needs a human, or must not run.
- * Preconditions (a proposed outcome, a matching open failure, budget left) deny when they fail.
- * Risk attributes (irreversible, service-wide) and the kill switch require approval when they fail.
- * Every check is evaluated and reported, so the record shows all reasons, not just the first.
- */
 export function decideApproval(action: ActionId | null, context: ApprovalContext): ApprovalDecision {
 	const spec = action === null ? null : ACTIONS[action];
 	const { health } = context;

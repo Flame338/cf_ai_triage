@@ -16,7 +16,6 @@
 		}
 	}
 
-	// Reload while open, and again whenever the index changes under it.
 	$effect(() => {
 		live.docCount;
 		if (open) void load();

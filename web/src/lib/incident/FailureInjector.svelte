@@ -18,7 +18,6 @@
 		<h1 class="font-label text-label-lg text-on-surface"><span class="max-md:hidden">1 · Inject a failure</span><span class="md:hidden">1 · Inject failure</span></h1>
 		<span class="font-mono text-mono-sm text-on-surface-variant">Simulator</span>
 	</div>
-	<!-- Desktop: one card per failure -->
 	<div class="flex flex-col gap-gutter-sm max-md:hidden">
 		{#each FAILURE_TYPES as failureType (failureType)}
 			{@const isActive = active === failureType}
@@ -47,7 +46,6 @@
 			</button>
 		{/each}
 	</div>
-	<!-- Mobile: a row of chips -->
 	<div class="md:hidden flex items-center gap-gutter-xs overflow-x-auto pb-gutter-xs">
 		{#each FAILURE_TYPES as failureType (failureType)}
 			{@const isActive = active === failureType}

@@ -2,7 +2,6 @@ export interface View {
 	href: string;
 	num: string;
 	label: string;
-	/** A keyboard hint shown on the desktop bar. */
 	kbd?: string;
 }
 

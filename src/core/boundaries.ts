@@ -66,10 +66,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Decodes a Workers AI response (JSON string or object) at the model boundary.
- * Strips optional markdown code fences before JSON.parse so callers receive typed values.
- */
 export function parseAiJson<T>(raw: unknown, decode: (value: unknown) => ParseResult<T>): ParseResult<T> {
 	let parsed: unknown = raw;
 	if (typeof raw === "string") {
@@ -84,12 +80,10 @@ export function parseAiJson<T>(raw: unknown, decode: (value: unknown) => ParseRe
 	return decode(parsed);
 }
 
-/** Strings from the model are cut to this length so workflow step results stay small. */
 const MAX_DIAGNOSIS_FIELD = 600;
 
 export interface Diagnosis {
 	actionId: ActionId;
-	/** The model's own estimate, from 0 to 1. */
 	confidence: number;
 	summary: string;
 	rootCause: string;
@@ -98,7 +92,6 @@ export interface Diagnosis {
 
 const DIAGNOSIS_TEXT_FIELDS = ["summary", "rootCause", "rationale"] as const;
 
-/** Validates a parsed llama-diagnose reply: known actionId, confidence from 0 to 1, non-empty text fields. */
 export function decodeDiagnosis(value: unknown): ParseResult<Diagnosis> {
 	if (!isRecord(value)) {
 		return { ok: false, error: "expected a JSON object" };
@@ -128,7 +121,6 @@ export function aiResponseField(output: unknown): unknown {
 
 const MAX_APPROVER_LENGTH = 64;
 
-/** The payload of a human approval event, from POST /api/remediations/:id/approval or a direct sendEvent. */
 export interface ApprovalAnswer {
 	approved: boolean;
 	by: string;
@@ -199,7 +191,6 @@ export function decodeDailyNeurons(value: unknown): ParseResult<number> {
 export const DEFAULT_STABILIZATION_SECONDS = 30;
 const MAX_STABILIZATION_SECONDS = 3_600;
 
-/** The VERIFY_STABILIZATION_SECONDS var: whole seconds from 0 to an hour. */
 export function decodeStabilizationSeconds(value: unknown): ParseResult<number> {
 	const seconds = typeof value === "string" && value.trim() !== "" ? Number(value) : typeof value === "number" ? value : Number.NaN;
 	if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_STABILIZATION_SECONDS) {
@@ -210,8 +201,6 @@ export function decodeStabilizationSeconds(value: unknown): ParseResult<number> 
 
 const MAX_CHAT_MESSAGE_LENGTH = 500;
 
-/** The body of POST /api/chat. */
-/** The body of POST /api/chat. `approver` names who signs a "confirm"; without it chat signs as itself. */
 export function decodeChatRequest(value: unknown): ParseResult<{ message: string; approver: string | null }> {
 	const message = isRecord(value) && typeof value.message === "string" ? value.message.trim() : "";
 	if (message === "" || message.length > MAX_CHAT_MESSAGE_LENGTH) {
@@ -225,10 +214,6 @@ export function decodeChatRequest(value: unknown): ParseResult<{ message: string
 	return { ok: true, value: { message, approver } };
 }
 
-/**
- * The body of POST /api/chat/stream: what the AI SDK chat transport sends ({ id, messages, trigger }) plus an optional approver.
- * Only the text of the last user message counts; the conversation itself lives in the Durable Object.
- */
 export function decodeChatStreamRequest(value: unknown): ParseResult<{ message: string; approver: string | null }> {
 	if (!isRecord(value) || !Array.isArray(value.messages)) return { ok: false, error: "messages must be an array of UI messages" };
 	const last = value.messages.findLast((m): boolean => isRecord(m) && m.role === "user");
@@ -237,13 +222,11 @@ export function decodeChatStreamRequest(value: unknown): ParseResult<{ message: 
 	return decodeChatRequest({ message, approver: value.approver ?? undefined });
 }
 
-/** A text-mode model reply: a non-empty string. */
 export function decodeModelText(raw: unknown): ParseResult<string> {
 	if (typeof raw !== "string" || raw.trim() === "") return { ok: false, error: "the model returned no text" };
 	return { ok: true, value: raw };
 }
 
-/** The cited_ids column: a JSON array of document ids; anything else reads as no citations. */
 function parseJsonArray(column: string): unknown[] {
 	try {
 		const parsed: unknown = JSON.parse(column);
@@ -270,7 +253,6 @@ function stringArray(value: unknown): string[] | null {
 	return Array.isArray(value) && value.every((v): v is string => typeof v === "string") ? value : null;
 }
 
-/** The run_proposals column: JSON written by this Worker, decoded again because the schema is the only thing that vouches for it. */
 export function decodeProposalView(value: unknown): ParseResult<ProposalView> {
 	if (!isRecord(value)) return { ok: false, error: "expected a JSON object" };
 	if (value.source === "kedb") {

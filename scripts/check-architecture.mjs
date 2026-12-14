@@ -1,19 +1,21 @@
-// Architectural fitness functions for cf_ai_triage.
-// Exits 0 silently on pass; prints remediation-bearing diagnostics on failure.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { LAYERS } from "./layers.mjs";
+import { MODULE_LINE_BUDGETS, RATCHET_FLOOR, RATCHET_SLACK, RETIRED_WORKFLOW_STEPS, WORKFLOW_STEPS } from "./ratchets.mjs";
 import { parseTree, root } from "./ts-surface.mjs";
 
 const ALLOWED_ROOT_JSON = new Set(["package.json", "package-lock.json", "tsconfig.json", "tsconfig.test.json"]);
 const MAX_MODULE_LINES = 350;
 const SIZE_EXEMPT = new Set(["src/luxcore/index.ts"]);
 
+const SIMULATION_NAMES = /\b(scenario|PostActionScenario|POST_ACTION_SCENARIOS|buildBurst|buildPostActionLines|injectBurst|writePostActionLines|emitPostAction)\b/;
+const SIMULATION_MODULES = new Set(["src/core/chaos.ts", "src/core/boundaries.ts", "src/core/effects.ts", "src/remediation/target.ts", "src/triage/simulator.ts", "src/triage/durable-object.ts"]);
+const TARGET_RPC = /(?<!\btarget)\.(collectTelemetry|emitPostAction)\(/;
+const TARGET_MODULE = "src/remediation/target.ts";
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).map((f) => `docs/${f}`)];
-// Gitignored build outputs: docs may name them, but a clean checkout has not built them yet.
 const BUILD_OUTPUTS = ["web/build"];
 const REPO_PATH = /^(src|scripts|test|docs|web|\.github|\.githooks|\.claude)\/[\w./-]*$/;
 
@@ -26,7 +28,6 @@ const src = parseTree("src");
 const tests = parseTree("test");
 const layerOf = (path) => LAYERS.find((l) => path === l.path || path.startsWith(l.path));
 
-// Root hygiene: no stray JSON dumps (context rot).
 for (const entry of readdirSync(root)) {
 	if (entry.endsWith(".json") && !ALLOWED_ROOT_JSON.has(entry)) {
 		fail("no-stray-root-json", entry, null, "Stray JSON file in repo root.", `Delete ${entry} or move fixtures into test/fixtures/ so agent searches do not ingest raw dumps.`);
@@ -38,9 +39,24 @@ for (const mod of src) {
 	if (!SIZE_EXEMPT.has(mod.path) && lines.length > MAX_MODULE_LINES) {
 		fail("module-size", mod.path, lines.length, `Exceeds ${MAX_MODULE_LINES} lines (${lines.length}).`, `Split ${mod.path} along a seam inside its own folder.`);
 	}
+	const budget = MODULE_LINE_BUDGETS[mod.path];
+	if (budget !== undefined && lines.length > budget) {
+		fail("line-ratchet", mod.path, lines.length, `Grew past its ratcheted budget of ${budget} lines (${lines.length}).`, `Move code out of ${mod.path} along a seam; budgets in scripts/ratchets.mjs only go down.`);
+	} else if (budget !== undefined && budget - lines.length > RATCHET_SLACK) {
+		fail("line-ratchet", mod.path, lines.length, `Has ${budget - lines.length} lines to spare under its budget of ${budget}.`, `Lower MODULE_LINE_BUDGETS["${mod.path}"] in scripts/ratchets.mjs to ${lines.length}.`);
+	} else if (budget === undefined && lines.length > RATCHET_FLOOR && !SIZE_EXEMPT.has(mod.path)) {
+		fail("line-ratchet", mod.path, lines.length, `Passed ${RATCHET_FLOOR} lines with no budget.`, `Split it, or add "${mod.path}": ${lines.length} to MODULE_LINE_BUDGETS in scripts/ratchets.mjs.`);
+	}
 	const code = mod.text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\r\n]/g, " ")).split(/\r?\n/);
 	code.forEach((line, idx) => {
 		const n = idx + 1;
+		const bare = line.replace(/\/\/.*$/, "");
+		if (!SIMULATION_MODULES.has(mod.path) && SIMULATION_NAMES.test(bare)) {
+			fail("simulation-boundary", mod.path, n, `Names the simulator (${bare.match(SIMULATION_NAMES)[1]}).`, "Reach the system through RemediationTarget in src/core/effects.ts; only the simulator's own modules may name its scenarios.");
+		}
+		if (mod.path !== TARGET_MODULE && TARGET_RPC.test(bare)) {
+			fail("effects-port", mod.path, n, `Calls ${bare.match(TARGET_RPC)[1]} on the Durable Object directly.`, `Go through the RemediationTarget that ${TARGET_MODULE} builds.`);
+		}
 		if (/\bfrom\s+["']node:/.test(line) || /\brequire\s*\(/.test(line)) {
 			fail("workers-only-imports", mod.path, n, "Node.js import in Worker source.", "Use Web Standard APIs in src/ or move Node-only tooling to scripts/.");
 		}
@@ -125,11 +141,18 @@ for (const mod of src.filter((m) => /extends\s+WorkflowEntrypoint\b/.test(m.text
 				fail("workflow-step-name", mod.path, line, `step.${node.expression.name.text} takes a computed name.`, "Name each step with a string literal; a name built from data can change between replays and lose the cached result.");
 			} else if (seen.has(arg.text)) {
 				fail("workflow-step-name", mod.path, line, `Step name "${arg.text}" is also used at line ${seen.get(arg.text)}.`, "Give every step a unique name; duplicates return the first step's cached result.");
-			} else seen.set(arg.text, line);
+			} else {
+				seen.set(arg.text, line);
+				if (RETIRED_WORKFLOW_STEPS.includes(arg.text)) fail("workflow-step-registry", mod.path, line, `Step "${arg.text}" is retired.`, "Pick a new name; instances that ran the retired step would replay its stored result.");
+				else if (!WORKFLOW_STEPS.includes(arg.text)) fail("workflow-step-registry", mod.path, line, `Step "${arg.text}" is not registered.`, "Add it to WORKFLOW_STEPS in scripts/ratchets.mjs.");
+			}
 		}
 		ts.forEachChild(node, visit);
 	};
 	visit(source);
+	for (const name of WORKFLOW_STEPS.filter((n) => !seen.has(n))) {
+		fail("workflow-step-registry", mod.path, null, `Registered step "${name}" no longer runs.`, "A rename re-runs the step in every in-flight instance. Restore the name, or move it to RETIRED_WORKFLOW_STEPS in scripts/ratchets.mjs if that is safe.");
+	}
 }
 
 // PR previews do not inherit top-level bindings, so previews must declare the same set.
@@ -181,7 +204,6 @@ for (const mod of src) {
 		if (!existsSync(join(root, path))) fail("doc-stale-path", mod.path, null, `Comment names ${path}, which does not exist.`, "Point the comment at the module's current path.");
 	}
 }
-// The console may borrow the pure core (wire types, the actions catalog), never the Worker's shells.
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 for (const file of walk(join(root, "web", "src")).filter((f) => /\.(ts|svelte)$/.test(f))) {
 	const rel = file.slice(root.length + 1).replaceAll("\\", "/");

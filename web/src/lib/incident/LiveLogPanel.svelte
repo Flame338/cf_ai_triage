@@ -14,7 +14,6 @@
 		if (body) pinned = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
 	}
 
-	// Follow new lines only while the reader is at the bottom.
 	$effect(() => {
 		void live.logs.at(-1)?.id;
 		if (!pinned) return;

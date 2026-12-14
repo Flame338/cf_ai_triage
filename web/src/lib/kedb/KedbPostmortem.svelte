@@ -15,7 +15,6 @@
 
 	const wanted = $derived(ke === null ? null : ownPostmortemId(ke));
 	
-	// Reload whenever a different known error is opened.
 	$effect(() => {
 		const target = ke;
 		const id = wanted;

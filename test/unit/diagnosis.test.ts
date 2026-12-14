@@ -14,7 +14,6 @@ const VALID = {
 };
 const PROMPT = buildDiagnosisPrompt(summarizeTelemetry(HEALTH, []), []);
 
-/** A fake model that returns the given replies in order and records every conversation it was sent. */
 function scripted(...replies: unknown[]): ModelRunner & { calls: ChatMessage[][] } {
 	const calls: ChatMessage[][] = [];
 	const run = async (messages: ChatMessage[]) => {

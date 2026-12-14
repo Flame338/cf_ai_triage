@@ -1,51 +1,36 @@
 import { ACTIONS, type ActionId } from "./actions";
 import { proposedActionOf, type GuardCheck, type RunView } from "./console";
 
-/**
- * Approving or rejecting a run from chat. Only a whole message of the form "approve <run id prefix>" or
- * "reject <run id prefix>" is a command, and it is only held until the next message: nothing is sent
- * unless that message is exactly "confirm". The model never reads or decides any of this.
- */
-
-/** The approver chat writes into the approval event, where the console writes a person's name. */
 export const CHAT_APPROVER = "chat";
 
-/** A run paused at the approval gate, as chat may name it. */
 export interface WaitingRun {
 	id: string;
 	actionId: ActionId;
-	/** The policy's failed checks, which are why the run waits for a human. */
 	failedChecks: GuardCheck[];
 }
 
-/** An answer chat has echoed back and holds until the next message. */
 export interface PendingCommand {
 	runId: string;
 	approved: boolean;
 }
 
 export type ChatCommand =
-	/** Not a command; the model answers. */
 	| { kind: "none" }
-	/** Starts like a command but is not one; nothing is held. */
 	| { kind: "malformed"; reply: string }
 	| { kind: "command"; approved: boolean; prefix: string };
 
 export interface HeldCommand {
-	/** Null when no single waiting run matched, so nothing is held. */
 	pending: PendingCommand | null;
 	reply: string;
 }
 
 const CONFIRM = "confirm";
-/** The slash form may leave out the run id, which then matches the one waiting run; the plain words may not. */
 const COMMAND = /^(?:\/(approve|reject)(?:\s+([A-Za-z0-9_-]+))?|(approve|reject)\s+([A-Za-z0-9_-]+))$/i;
 const STARTS_AS_COMMAND = /^(\/|(approve|reject)\b)/i;
 const USAGE = 'To answer a run waiting for approval, send only "/approve [run id]" or "/reject [run id]". Nothing was held or sent.';
 
 export const NOTHING_TO_CONFIRM = 'Nothing is waiting for "confirm", so nothing was sent. Send "approve <run id>" or "reject <run id>" first.';
 
-/** Reads a whole chat message as a command. The message arrives trimmed. */
 export function parseChatCommand(message: string): ChatCommand {
 	const match = COMMAND.exec(message);
 	if (match !== null) {
@@ -55,19 +40,16 @@ export function parseChatCommand(message: string): ChatCommand {
 	return STARTS_AS_COMMAND.test(message) ? { kind: "malformed", reply: USAGE } : { kind: "none" };
 }
 
-/** Only this exact message sends a held command; any other message drops it. */
 export function isConfirm(message: string): boolean {
 	return message === CONFIRM;
 }
 
-/** The run a chat command may answer, or null unless it is paused for a human on a proposed action. */
 export function waitingRunOf(run: RunView): WaitingRun | null {
 	const actionId = run.proposal === null ? null : proposedActionOf(run.proposal);
 	if (!run.awaitingApproval || actionId === null) return null;
 	return { id: run.id, actionId, failedChecks: run.guardChecks.filter((c) => c.phase === "decide" && !c.passed) };
 }
 
-/** Matches the prefix, case-insensitively, against the waiting runs. Only a single match is held, and the reply echoes what "confirm" would send. */
 export function holdChatCommand(command: Extract<ChatCommand, { kind: "command" }>, waiting: readonly WaitingRun[]): HeldCommand {
 	const prefix = command.prefix.toLowerCase();
 	const matches = waiting.filter((run) => run.id.toLowerCase().startsWith(prefix));
@@ -88,7 +70,6 @@ export function holdChatCommand(command: Extract<ChatCommand, { kind: "command" 
 	};
 }
 
-/** The reply once a held command was sent. Sending only delivers the answer: the run still re-checks live health before it applies anything. */
 export function sentReply(pending: PendingCommand): string {
 	return pending.approved
 		? `Sent the approval for run ${pending.runId}. The run re-checks live health before it applies the action.`

@@ -7,16 +7,12 @@ import { templateSet } from "./templates";
 
 const DIAGNOSE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
-/** What collect-telemetry hands to the later steps; small enough to store as a step result. */
 export interface Telemetry {
 	health: Health;
 	lineCount: number;
 	levels: Record<string, number>;
-	/** Services with WARN or ERROR lines, most first. */
 	services: string[];
-	/** The newest WARN and ERROR messages, without their timestamps. */
 	samples: string[];
-	/** The distinct templates of every WARN and ERROR line in the incident, not just the samples; the KEDB fingerprint. */
 	templates: string[];
 }
 
@@ -33,7 +29,6 @@ export interface ChatMessage {
 	content: string;
 }
 
-/** One call to the model; returns the raw reply (a string, or an object in JSON mode). */
 export type ModelRunner = (messages: ChatMessage[]) => Promise<unknown>;
 
 export type DiagnoseOutcome =
@@ -63,7 +58,6 @@ export function summarizeTelemetry(health: Health, lines: LogLine[]): Telemetry 
 	return { health, lineCount: lines.length, levels, services, samples, templates: templateSet(lines.map((line) => line.body)) };
 }
 
-/** A keyword query from the sampled messages: distinct words, no numbers, within the search limit. */
 export function searchQueryFor(telemetry: Telemetry): string {
 	const seen = new Set<string>();
 	let query = "";
@@ -112,11 +106,6 @@ export function buildDiagnosisPrompt(telemetry: Telemetry, evidence: Evidence[])
 	];
 }
 
-/**
- * Asks the model for a diagnosis and validates it. A rejected reply is sent back once with the error;
- * if the second reply fails too, no action is proposed and a human is asked. Errors thrown by the
- * runner (network, quota) propagate so the workflow step can retry them.
- */
 export async function diagnose(run: ModelRunner, messages: ChatMessage[]): Promise<DiagnoseOutcome> {
 	const conversation = [...messages];
 	const errors: string[] = [];
@@ -139,7 +128,6 @@ export function needsHuman(reason: string, attempts: number, errors: string[]): 
 	return { status: "needs_human", actionId: null, reason, attempts, errors };
 }
 
-/** Workers AI runner in JSON mode, constrained by DIAGNOSIS_JSON_SCHEMA. */
 export function workersAiRunner(ai: Ai): ModelRunner {
 	return async (messages) =>
 		aiResponseField(
