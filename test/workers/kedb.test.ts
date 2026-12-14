@@ -122,6 +122,7 @@ describe("KEDB fast path and post-action verification", () => {
 	it("takes the fast path on the next burst of the same failure, skipping search and diagnosis", async () => {
 		const id = await learn("fast-learn", "upstream_502_cascade", "cap_retries");
 		await chaos("upstream_502_cascade");
+		const postmortems = (await triage().state()).byKind.postmortem;
 		// The model is down, so a slow-path run could only ask a human; this one applies the known fix.
 		const out = await run("fast-1", { diagnosis: "down" });
 
@@ -129,6 +130,9 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(out.decision.verdict).toBe("auto");
 		expect(out.verification).toMatchObject({ verdict: "verified", knownErrorId: id });
 		expect(await knownError(id)).toMatchObject({ status: "active", verifiedCount: 2 });
+		expect(out.verification?.postmortemId).toBe("pm-learned-fast-learn");
+		expect((await triage().state()).byKind.postmortem).toBe(postmortems);
+		expect((await triage().search("generated remediation run reviewed", 10, "postmortem")).map((h) => h.id)).not.toContain("pm-learned-fast-1");
 
 		expect(await triage().runProposal("fast-1")).toEqual({ source: "kedb", knownErrorId: id, actionId: "cap_retries", overlap: { jaccard: 1, containment: 1 } });
 

@@ -20,8 +20,8 @@ export interface PostmortemFacts extends DiagnosisNotes {
 	templates: readonly string[];
 }
 
-export function postmortemId(runId: string): string {
-	return `${LEARNED_POSTMORTEM_PREFIX}${runId}`;
+export function postmortemId(knownErrorId: string): string {
+	return `${LEARNED_POSTMORTEM_PREFIX}${knownErrorId.replace(/^ke-/, "")}`;
 }
 
 export function buildPostmortem(facts: PostmortemFacts): Document {
@@ -29,7 +29,7 @@ export function buildPostmortem(facts: PostmortemFacts): Document {
 	const date = new Date(facts.resolvedAtMs).toISOString().slice(0, 10);
 	const minutes = (facts.resolvedAtMs - facts.openedAtMs) / 60_000;
 	return {
-		id: postmortemId(facts.runId),
+		id: postmortemId(facts.knownErrorId),
 		kind: "postmortem",
 		failureType: facts.failureType,
 		title: `${date} ${label}: resolved by ${facts.actionId} (generated)`,

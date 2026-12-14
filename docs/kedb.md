@@ -43,7 +43,7 @@ The simulator writes 6 lines just after `appliedAtMs` and counts the lines with 
 
 | Verdict | When | Health | Incident | KEDB |
 |---|---|---|---|---|
-| verified | lines, none WARN or ERROR | HEALING to HEALTHY | resolved | retain: the fast-path entry, the active entry with the same action that matches, or a new `ke-<runId>`. Templates are merged and `verified_count` goes up by one. A generated postmortem `pm-learned-<runId>` is written and indexed, so later searches find it. |
+| verified | lines, none WARN or ERROR | HEALING to HEALTHY | resolved | retain: the fast-path entry, the active entry with the same action that matches, or a new `ke-<runId>`. Templates are merged and `verified_count` goes up by one. The entry `ke-<runId>` gets one generated postmortem, `pm-learned-<runId>`, written and indexed when its first fix is verified, so later searches find it. Later verified fixes of the same entry leave it as it is, so fast-path runs add no near-copies; if it was deleted, the next verified fix writes it again. |
 | failed | any WARN or ERROR line | HEALING to DEGRADED | open | not retained. A fast-path entry gets `failed_count + 1` and becomes `demoted`, so later runs take the slow path. |
 | inconclusive | no lines, logs still arriving, or nothing to observe | unchanged | open | unchanged. `escalated_to_human` is written as a failed check. |
 

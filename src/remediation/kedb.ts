@@ -2,7 +2,7 @@ import { isActionId, type ActionId } from "../core/actions";
 import { isFailureType, isKnownErrorStatus, isVerdict } from "../core/boundaries";
 import type { Health, Verdict } from "../core/chaos";
 import { buildPostmortem, postmortemId, type DiagnosisNotes } from "../core/learn";
-import { writeDocument } from "../store/documents";
+import { selectDocument, writeDocument } from "../store/documents";
 import { ensureOpenIncident, readHealth, resolveOpenIncidents, writeHealth } from "../store/state";
 import { selectRemediation, writeGuardChecks } from "../store/audit";
 import { judge, type Observation } from "../core/effects";
@@ -72,7 +72,7 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 	let transition = `health stays ${before.status}`;
 	if (verdict === "verified") {
 		knownErrorId = retainNow(sql, runId, request, before, nowMs);
-		postmortem = buildPostmortem({
+		if (selectDocument(sql, postmortemId(knownErrorId)) === null) postmortem = buildPostmortem({
 			runId,
 			failureType: before.failureType,
 			actionId: request.actionId,
@@ -83,7 +83,7 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 			templates: request.templates,
 			...request.notes,
 		});
-		writeDocument(sql, postmortem);
+		if (postmortem !== null) writeDocument(sql, postmortem);
 		if (healing) {
 			writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: nowMs });
 			resolveOpenIncidents(sql, nowMs);
@@ -154,7 +154,7 @@ function toVerification(row: VerificationRow, health: Health, replayed: boolean)
 		lines: row.lines,
 		failing: row.failing,
 		knownErrorId: row.knownErrorId,
-		postmortemId: row.verdict === "verified" ? postmortemId(row.runId) : null,
+		postmortemId: row.verdict === "verified" && row.knownErrorId !== null ? postmortemId(row.knownErrorId) : null,
 		health,
 		replayed,
 	};
