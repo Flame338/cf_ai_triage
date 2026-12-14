@@ -1,0 +1,2 @@
+# Copy to .dev.vars for npm run dev. Any long random string; production uses: wrangler secret put SESSION_SECRET
+SESSION_SECRET=replace-with-a-long-random-string

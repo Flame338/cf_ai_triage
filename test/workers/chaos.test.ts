@@ -1,4 +1,5 @@
-import { SELF, env, evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { visit, sandbox } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BURST_SIZE, buildBurst } from "../../src/core/chaos";
 import type { ChaosResult, ConsoleEvent, ConsoleState } from "../../src/index";
@@ -8,19 +9,21 @@ const BASE = "https://triage.test";
 const NOW = Date.UTC(2026, 11, 13, 12);
 
 function post(path: string): Promise<Response> {
-	return SELF.fetch(`${BASE}${path}`, { method: "POST" });
+	return visit(`${BASE}${path}`, { method: "POST" });
 }
 
 async function getState(): Promise<ConsoleState> {
-	const res = await SELF.fetch(`${BASE}/api/state`);
+	const res = await visit(`${BASE}/api/state`);
 	expect(res.status).toBe(200);
 	return res.json();
 }
 
+/** Replaces the numbers in a log message so two lines compare by template. */
 function template(message: string): string {
 	return message.replace(/[\d.]+/g, "#");
 }
 
+/** A burst body is "<timestamp> <level> <message>". */
 function bodyTemplate(body: string): string {
 	return template(body.replace(/^\S+ \S+ /, ""));
 }
@@ -53,10 +56,12 @@ describe("chaos bursts", () => {
 				expect(doc.createdAtMs).toBeLessThanOrEqual(NOW);
 				expect(doc.body.startsWith(new Date(doc.createdAtMs).toISOString())).toBe(true);
 			}
+			// Timestamps rise through the burst, and errors appear once it has escalated.
 			const times = burst.map((d) => d.createdAtMs);
 			expect(times).toEqual([...times].sort((a, b) => a - b));
 			expect(burst.slice(0, 6).some((d) => d.title.endsWith("ERROR"))).toBe(false);
 			expect(burst.some((d) => d.title.endsWith("ERROR"))).toBe(true);
+			// Every failing line uses one of the seed's log templates for the same failure type, so M4 search links it to that type.
 			for (const doc of failing) expect(seedTemplates.get(bodyTemplate(doc.body)), doc.body).toBe(failureType);
 			return new Set(failing.map((d) => bodyTemplate(d.body)));
 		});
@@ -106,7 +111,7 @@ describe("chaos, health and reset routes", () => {
 	it("chaos logs are searchable, and Reset removes them and returns to 278 documents and HEALTHY", async () => {
 		const result: ChaosResult = await post("/api/chaos/oom_memory_leak").then((r) => r.json());
 		if (!result.ok) throw new Error("chaos press was refused");
-		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+		const stub = sandbox();
 		const hits = await stub.search("OOMKilled heap", 20, "log");
 		expect(hits.some((h) => h.id.startsWith("chaos-"))).toBe(true);
 
@@ -121,7 +126,7 @@ describe("chaos, health and reset routes", () => {
 
 	it("DEGRADED and the burst survive eviction", async () => {
 		await post("/api/chaos/upstream_502_cascade");
-		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+		const stub = sandbox();
 		const before = await stub.debugStats();
 		await evictDurableObject(stub);
 
@@ -134,7 +139,8 @@ describe("chaos, health and reset routes", () => {
 	});
 
 	it("keeps only the newest 200 chaos rows", async () => {
-		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+		const stub = sandbox();
+		// Healing arrives in M5; until then, Reset would delete the rows, so clear health directly between presses.
 		const presses = Math.ceil(200 / BURST_SIZE) + 1;
 		let lastBurst = 0;
 		for (let i = 0; i < presses; i++) {
@@ -152,19 +158,19 @@ describe("chaos, health and reset routes", () => {
 
 	it("rejects unknown failure types and wrong methods", async () => {
 		expect((await post("/api/chaos/disk_full")).status).toBe(404);
-		const get = await SELF.fetch(`${BASE}/api/chaos/oom_memory_leak`);
+		const get = await visit(`${BASE}/api/chaos/oom_memory_leak`);
 		expect(get.status).toBe(405);
 		expect(get.headers.get("Allow")).toBe("POST");
-		expect((await SELF.fetch(`${BASE}/api/reset`)).status).toBe(405);
+		expect((await visit(`${BASE}/api/reset`)).status).toBe(405);
 		expect((await post("/api/state")).status).toBe(405);
-		expect((await SELF.fetch(`${BASE}/api/ws`)).status).toBe(426);
+		expect((await visit(`${BASE}/api/ws`)).status).toBe(426);
 	});
 });
 
 describe("console WebSocket", () => {
 	it("sends a snapshot on connect, then health and logs events for a chaos press and a reset", async () => {
 		await post("/api/reset");
-		const res = await SELF.fetch(`${BASE}/api/ws`, { headers: { Upgrade: "websocket" } });
+		const res = await visit(`${BASE}/api/ws`, { headers: { Upgrade: "websocket" } });
 		expect(res.status).toBe(101);
 		const ws = res.webSocket;
 		if (ws === null) throw new Error("no WebSocket in the upgrade response");
@@ -198,7 +204,7 @@ describe("console WebSocket", () => {
 	});
 });
 
-async function setHealthy(stub: ReturnType<typeof env.MY_DURABLE_OBJECT.getByName>): Promise<void> {
+async function setHealthy(stub: ReturnType<typeof env.SANDBOXES.getByName>): Promise<void> {
 	await runInDurableObject(stub, (_instance, state) => {
 		state.storage.sql.exec("UPDATE health SET status = 'HEALTHY', failure_type = NULL WHERE id = 1");
 	});

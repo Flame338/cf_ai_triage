@@ -13,6 +13,12 @@
 				"MyDurableObject"
 			],
 			"tag": "v1"
+		},
+		{
+			"new_sqlite_classes": [
+				"AiBudget"
+			],
+			"tag": "v2"
 		}
 	],
 	// The SvelteKit console (web/), built as a single-page app. The Worker answers /api/* before assets are tried,
@@ -29,9 +35,22 @@
 		"bindings": [
 			{
 				"class_name": "MyDurableObject",
-				"name": "MY_DURABLE_OBJECT"
+				"name": "SANDBOXES"
+			},
+			{
+				"class_name": "AiBudget",
+				"name": "AI_BUDGET"
 			}
 		]
+	},
+	// Rate Limiting bindings count per Cloudflare location, so these limits are approximate.
+	"ratelimits": [
+		{ "name": "AI_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+		{ "name": "WRITE_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
+		{ "name": "SANDBOX_LIMITER", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } }
+	],
+	"secrets": {
+		"required": ["SESSION_SECRET"]
 	},
 	"workflows": [
 		{
@@ -47,7 +66,9 @@
 	},
 	"vars": {
 		// How long verify-healing waits after a fix before it reads the logs logged since.
-		"VERIFY_STABILIZATION_SECONDS": "30"
+		"VERIFY_STABILIZATION_SECONDS": "30",
+		// The Workers AI Free plan allows 10,000 neurons per day.
+		"AI_DAILY_NEURONS": "8000"
 	},
 	"observability": {
 		"enabled": true
@@ -62,10 +83,19 @@
 			"bindings": [
 				{
 					"class_name": "MyDurableObject",
-					"name": "MY_DURABLE_OBJECT"
+					"name": "SANDBOXES"
+				},
+				{
+					"class_name": "AiBudget",
+					"name": "AI_BUDGET"
 				}
 			]
 		},
+		"ratelimits": [
+			{ "name": "AI_LIMITER", "namespace_id": "2001", "simple": { "limit": 10, "period": 60 } },
+			{ "name": "WRITE_LIMITER", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } },
+			{ "name": "SANDBOX_LIMITER", "namespace_id": "2003", "simple": { "limit": 5, "period": 60 } }
+		],
 		"workflows": [
 			{
 				"name": "cf-ai-triage-remediation-preview",
@@ -77,7 +107,8 @@
 			"binding": "AI"
 		},
 		"vars": {
-			"VERIFY_STABILIZATION_SECONDS": "30"
+			"VERIFY_STABILIZATION_SECONDS": "30",
+			"AI_DAILY_NEURONS": "8000"
 		}
 	}
 	/**

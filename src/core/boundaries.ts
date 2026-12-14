@@ -147,17 +147,45 @@ export function decodeKillSwitch(value: unknown): ParseResult<{ enabled: boolean
 	return { ok: true, value: { enabled: value.enabled } };
 }
 
-export interface RemediationParams {
+export interface RemediationRequest {
+	/** What the simulated system does after the fix; see buildPostActionLines. */
 	scenario: PostActionScenario;
 }
 
-export function decodeRemediationParams(value: unknown): ParseResult<RemediationParams> {
+export interface RemediationParams extends RemediationRequest {
+	sandbox: SessionId;
+}
+
+declare const sessionIdBrand: unique symbol;
+/** Only isSessionId mints one, and the router only calls it on a signed cookie or crypto.randomUUID(). */
+export type SessionId = string & { readonly [sessionIdBrand]: true };
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+export function isSessionId(value: unknown): value is SessionId {
+	return typeof value === "string" && SESSION_ID.test(value);
+}
+
+export function decodeRemediationRequest(value: unknown): ParseResult<RemediationRequest> {
 	if (value === undefined || value === null) return { ok: true, value: { scenario: "heals" } };
 	if (!isRecord(value)) return { ok: false, error: "expected a JSON object" };
 	if (value.scenario === undefined) return { ok: true, value: { scenario: "heals" } };
 	const scenario = POST_ACTION_SCENARIOS.find((s) => s === value.scenario);
 	if (scenario === undefined) return { ok: false, error: `scenario must be one of ${POST_ACTION_SCENARIOS.join(", ")}` };
 	return { ok: true, value: { scenario } };
+}
+
+export function decodeRemediationParams(value: unknown): ParseResult<RemediationParams> {
+	if (!isRecord(value) || !isSessionId(value.sandbox)) return { ok: false, error: "sandbox must be a session id" };
+	const request = decodeRemediationRequest({ scenario: value.scenario });
+	if (!request.ok) return request;
+	return { ok: true, value: { ...request.value, sandbox: value.sandbox } };
+}
+
+export function decodeDailyNeurons(value: unknown): ParseResult<number> {
+	const neurons = typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+	if (!Number.isInteger(neurons) || neurons < 1) return { ok: false, error: `AI_DAILY_NEURONS must be a positive whole number, got ${JSON.stringify(value)}` };
+	return { ok: true, value: neurons };
 }
 
 export const DEFAULT_STABILIZATION_SECONDS = 30;

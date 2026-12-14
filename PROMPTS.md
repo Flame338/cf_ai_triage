@@ -204,12 +204,38 @@ Session `48b38982-ee64-49f7-89fa-1bb160244b32` · commit `f962746`
 M2
 ```
 
+## 2026-12-13 03:30:38 +00:00
+
+Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `3ab7181`
+
+```text
+Chaos, health state and the console shell
+• Build: the chaos buttons and Reset Demo, a health state, an error-burst generator and a single-screen console with live updates over WebSockets.
+    ◦ Failure types: the buttons use the seed's three types (db_pool_exhaustion, upstream_502_cascade, oom_memory_leak), so each burst matches seeded runbooks and postmortems for M4's search.
+    ◦ Health state: a one-row health table in SQLite holding status, failure type and the time it started. Statuses are HEALTHY, DEGRADED and HEALING; HEALING is defined now but first set in M5.
+    ◦ Burst: one burst of about 30 log lines per press, built from the seed templates with PCG32 seeded by failure type plus a burst counter, so each press differs but stays repeatable. Write them in one transactionSync, then add them to LuxCore.
+    ◦ Chaos logs: ids start with chaos-, so no schema migration is needed. Keep only the newest 200 chaos rows to bound cold-start rebuilds.
+    ◦ Reset: delete the chaos- rows, set HEALTHY, then rebuild LuxCore in place: build a new index from SQLite, swap it in and free the old one. ctx.abort() would close every open socket.
+    ◦ Routes: POST /api/chaos/:type, POST /api/reset, GET /api/state for a snapshot, and /api/ws forwarded to the Durable Object. A chaos press while DEGRADED returns 409.
+    ◦ WebSockets: the hibernation API (ctx.acceptWebSocket), a snapshot on connect, then health and logs events. The page fetches /api/state again after a reconnect.
+• Learn: with hibernation, the object can leave memory while sockets stay open, and each wake reruns the constructor and rebuilds LuxCore. That is why the chaos-log cap matters.
+• Done when: each chaos button produces a distinct, believable burst; Reset returns to 278 documents and HEALTHY; DEGRADED survives eviction. Tests pin all three.
+```
+
 ## 2026-12-13 03:31:40 +05:30
 
 Session `f84da33c-5b6c-438c-bd3a-1643cd6d92ab` · commit `bcedbe7`
 
 ```text
 I have refactored the codebase to be tidier to read & manage along with some behaviour pins. Then, raise a PR so that we can set up CI with cloudflare from Github merges to main. Cool?
+```
+
+## 2026-12-13 03:32:34 +00:00
+
+Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `3ab7181`
+
+```text
+Log your commits M3
 ```
 
 ## 2026-12-13 03:36:00 +05:30
@@ -250,32 +276,6 @@ Session `86e8f23d-e8d6-4480-b2a1-93e1f866c8ff` · commit `6eb46ab`
 
 ```text
 I've set up work builds then
-```
-
-## 2026-12-13 03:30:38 +00:00
-
-Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `3ab7181`
-
-```text
-Chaos, health state and the console shell
-• Build: the chaos buttons and Reset Demo, a health state, an error-burst generator and a single-screen console with live updates over WebSockets.
-    ◦ Failure types: the buttons use the seed's three types (db_pool_exhaustion, upstream_502_cascade, oom_memory_leak), so each burst matches seeded runbooks and postmortems for M4's search.
-    ◦ Health state: a one-row health table in SQLite holding status, failure type and the time it started. Statuses are HEALTHY, DEGRADED and HEALING; HEALING is defined now but first set in M5.
-    ◦ Burst: one burst of about 30 log lines per press, built from the seed templates with PCG32 seeded by failure type plus a burst counter, so each press differs but stays repeatable. Write them in one transactionSync, then add them to LuxCore.
-    ◦ Chaos logs: ids start with chaos-, so no schema migration is needed. Keep only the newest 200 chaos rows to bound cold-start rebuilds.
-    ◦ Reset: delete the chaos- rows, set HEALTHY, then rebuild LuxCore in place: build a new index from SQLite, swap it in and free the old one. ctx.abort() would close every open socket.
-    ◦ Routes: POST /api/chaos/:type, POST /api/reset, GET /api/state for a snapshot, and /api/ws forwarded to the Durable Object. A chaos press while DEGRADED returns 409.
-    ◦ WebSockets: the hibernation API (ctx.acceptWebSocket), a snapshot on connect, then health and logs events. The page fetches /api/state again after a reconnect.
-• Learn: with hibernation, the object can leave memory while sockets stay open, and each wake reruns the constructor and rebuilds LuxCore. That is why the chaos-log cap matters.
-• Done when: each chaos button produces a distinct, believable burst; Reset returns to 278 documents and HEALTHY; DEGRADED survives eviction. Tests pin all three.
-```
-
-## 2026-12-13 03:32:34 +00:00
-
-Session `042f623e-9dd2-51b3-a741-ceca2543245f` · commit `3ab7181`
-
-```text
-Log your commits M3
 ```
 
 ## 2026-12-13 04:01:21 +00:00
@@ -424,6 +424,86 @@ Session `82387d1d-27a6-53cb-a325-a78a17651bc0` · commit `776f9bd`
 remove the two test postmortems from prod
 ```
 
+## 2026-12-13 09:01:55 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `b785452`
+
+```text
+Re-testing production: a fresh incident should report no remediation. Then I'll run a real remediation and check that chat reports this incident's own verdict.
+```
+
+## 2026-12-13 09:20:05 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `c24935e`
+
+```text
+Remediation applied, ask chat if the fix worked
+```
+
+## 2026-12-13 09:21:46 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `2c32269`
+
+```text
+yes, fix the state citations
+```
+
+## 2026-12-13 09:23:30 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `0e83dfa`
+
+```text
+open a PR, merge when CI is green, then retest prod
+```
+
+## 2026-12-13 09:41:43 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `4e7b032`
+
+```text
+For now, yes
+```
+
+## 2026-12-13 09:45:55 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `9f81576`
+
+```text
+merge when CI is green
+```
+
+## 2026-12-13 09:50:56 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `e71f792`
+
+```text
+reset the demo and retest on a clean history
+```
+
+## 2026-12-13 09:52:05 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `62a9b21`
+
+```text
+add the example exchange and citation rule, then open a PR
+```
+
+## 2026-12-13 10:01:11 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `970fa4e`
+
+```text
+merge it and retest prod
+```
+
+## 2026-12-13 10:30:38 +00:00
+
+Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `a33155b`
+
+```text
+yes, fix it and open a PR. Merge it automatically and let's end this session
+```
+
 ## 2026-12-13 12:40:41 +05:30
 
 Session `dac95ad2-0552-44d6-a0cb-947fb2c19617` · commit `7c40225`
@@ -442,6 +522,28 @@ Session `dac95ad2-0552-44d6-a0cb-947fb2c19617` · commit `6f4976a`
 
 ```text
 /pstack:no-comments , then open a PR, check CI then merge to main
+```
+
+## 2026-12-13 13:00:50 +00:00
+
+Session `a5202498-e22d-59d8-bf37-ab9101fcee2c` · commit `3c6207f`
+
+```text
+The goal is to let chat approve or reject a waiting run, never by accident.
+
+* A pure parser in src/core accepts only whole-message commands: "approve <run id prefix>" or "reject <run id prefix>", case-insensitive. The model never decides this
+* A match returns a confirmation that echoes the run, the action and the policy's failed checks; nothing is sent until the next message is exactly "confirm"
+* Sending goes through the same code as POST /api/remediations/:id/approval, so the apply-time re-check still runs
+
+Done when: unit tests show "yes approve it", "approve" with no id and an unknown id all do nothing, and a workers test approves a paused run through chat and the run applies.
+```
+
+## 2026-12-13 13:06:47 +00:00
+
+Session `a5202498-e22d-59d8-bf37-ab9101fcee2c` · commit `d9550b3`
+
+```text
+Create a pr, look for a green CI then merge to main
 ```
 
 ## 2026-12-13 13:07:58 +05:30
@@ -528,108 +630,6 @@ Session `d0c775da-1261-4c1e-9e23-e7677512f6e4` · commit `7b71ce2`
 
 ```text
 Yes, fix it here
-```
-
-## 2026-12-13 09:01:55 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `b785452`
-
-```text
-Re-testing production: a fresh incident should report no remediation. Then I'll run a real remediation and check that chat reports this incident's own verdict.
-```
-
-## 2026-12-13 09:20:05 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `c24935e`
-
-```text
-Remediation applied, ask chat if the fix worked
-```
-
-## 2026-12-13 09:21:46 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `2c32269`
-
-```text
-yes, fix the state citations
-```
-
-## 2026-12-13 09:23:30 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `0e83dfa`
-
-```text
-open a PR, merge when CI is green, then retest prod
-```
-
-## 2026-12-13 09:41:43 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `4e7b032`
-
-```text
-For now, yes
-```
-
-## 2026-12-13 09:45:55 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `9f81576`
-
-```text
-merge when CI is green
-```
-
-## 2026-12-13 09:50:56 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `e71f792`
-
-```text
-reset the demo and retest on a clean history
-```
-
-## 2026-12-13 09:52:05 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `62a9b21`
-
-```text
-add the example exchange and citation rule, then open a PR
-```
-
-## 2026-12-13 10:01:11 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `970fa4e`
-
-```text
-merge it and retest prod
-```
-
-## 2026-12-13 10:30:38 +00:00
-
-Session `1ebb1acb-3e29-5d8f-8de1-f9e39cab3adf` · commit `a33155b`
-
-```text
-yes, fix it and open a PR. Merge it automatically and let's end this session
-```
-
-## 2026-12-13 13:00:50 +00:00
-
-Session `a5202498-e22d-59d8-bf37-ab9101fcee2c` · commit `3c6207f`
-
-```text
-The goal is to let chat approve or reject a waiting run, never by accident.
-
-* A pure parser in src/core accepts only whole-message commands: "approve <run id prefix>" or "reject <run id prefix>", case-insensitive. The model never decides this
-* A match returns a confirmation that echoes the run, the action and the policy's failed checks; nothing is sent until the next message is exactly "confirm"
-* Sending goes through the same code as POST /api/remediations/:id/approval, so the apply-time re-check still runs
-
-Done when: unit tests show "yes approve it", "approve" with no id and an unknown id all do nothing, and a workers test approves a paused run through chat and the run applies.
-```
-
-## 2026-12-13 13:06:47 +00:00
-
-Session `a5202498-e22d-59d8-bf37-ab9101fcee2c` · commit `d9550b3`
-
-```text
-Create a pr, look for a green CI then merge to main
 ```
 
 ## 2026-12-13 20:30:17 +05:30
@@ -931,6 +931,704 @@ Session `8b627b3a-52d0-4091-ae5a-b41eac51450f` · commit `b697c86`
 
 ```text
 Raise a PR, watch CI
+```
+
+## 2026-12-14 00:58:27 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `fe1a4e5`
+
+```text
+
+
+<pasted_content id="b914">
+Goal: Keep the live demo open with no login friction while isolating visitors in ephemeral per-visitor silos and defending the Cloudflare Free tier (100k requests/day, 100k SQLite row writes/day, 10k Workers AI neurons/day) against Denial of Wallet and Sybil abuse.
+
+* Strict session management: Mint an HMAC-signed `triage_sid` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-` prefix) using `crypto.randomUUID()`. Reject unsigned or malformed values and never accept a sandbox ID from headers or query strings, preventing session fixation and forged-UUID bypasses of `SANDBOX_LIMITER`.
+* Silo model: Change `triage(env)` in runs.ts to `triage(env, sid)` (`MY_DURABLE_OBJECT.getByName(\`sandbox:${sid}`)`), threading`sid`through every HTTP route, WebSocket upgrade, and chat stream. Add`sandbox`to`RemediationParams`in [boundaries.ts](file:///f:/cf_ai_triage/src/core/boundaries.ts) so`RemediationWorkflow` writes back to the originating silo.
+* BOLA prevention: Record each workflow `runId` in the originating sandbox DO on `POST /api/remediations` before returning `202`. Require SQLite membership (not just the 8-item `RECENT_RUNS` slice) on `GET /api/remediations/:id`, `POST /api/remediations/:id/approval`, and chat approval, returning `404` otherwise.
+* Debounced sliding-window TTL: Extend each sandbox's 24-hour alarm only when the remaining lease drops below 23 hours (preserving Free-tier SQLite row-write quota); on expiry, call `ctx.storage.deleteAll()`. New silos self-seed as Reset Demo does.
+* Two-tier admission control & load shedding:
+   * Local approximate rate limits (`ratelimits` in wrangler.jsonc, period `10` or `60` s, distinct `namespace_id` values in `previews`): `AI_LIMITER` (by `sid`) on `/api/chat`, `/api/chat/stream`, and `/api/remediations`; `WRITE_LIMITER` (by `sid`) on chaos, reset, kill-switch, approval, and deletes; `SANDBOX_LIMITER` (by `CF-Connecting-IP`) when minting a new signed `sid`. Respond with RFC 6585 `429 Too Many Requests`, `Retry-After`, and a JSON error body.
+   * Strongly consistent global quota (fail-closed load shedding): Add a singleton `getByName("budget")` Durable Object counting Workers AI invocations (or estimated neurons) per UTC day against a cap safely under the 10,000 neurons/day Free allowance. Check it before every `env.AI.run` call (including chat streams and workflow `llama-diagnose` retries) and shed load with `503` once exhausted, leaving KEDB fast-path runs and non-AI routes operational.
+* Console & README: Label state as an isolated visitor sandbox, keep Reset Demo scoped to it, surface `429`/`503` errors, and replace "No authentication" in README.md with the silo, Sybil, and Denial-of-Wallet threat model (noting that IP rotation still mints silos and the global budget DO is what caps AI spend).
+
+Done when: Workers tests verify silo isolation across two `sid`s, BOLA `404`s on cross-sandbox run IDs (including right after `POST /api/remediations`), `429` + `Retry-After` on each local limiter, `503` load shedding past the daily global budget, and `npm run check` passes.
+</pasted_content id="b914">
+
+```
+
+## 2026-12-14 09:32:45 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `fe1a4e5`
+
+```text
+Continue
+```
+
+## 2026-12-14 09:38:40 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `e0f1207`
+
+```text
+I want you to run /pstack:no-prose & /pstack:no-comments over these commits
+```
+
+## 2026-12-14 09:46:53 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `34e535b`
+
+```text
+Rename it here
+```
+
+## 2026-12-14 09:48:19 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `513b06a`
+
+```text
+<create-pr-command>
+## Overview
+
+Create a pull request for the changes in this session, ready for review (not a draft).
+
+## Steps
+
+1. Check for uncommitted changes. If any exist, stage and commit them with a message that describes what changed and why.
+2. Push the branch to the remote.
+3. Open the PR with `gh pr create`. Do not pass `--draft`: the user chose “Create PR”, not “Create draft PR”, for this request, and that explicit choice overrides any saved memory, standing instruction, or earlier plan to open it as a draft. When the target below names a base branch and that branch exists on origin (`git ls-remote --heads origin <base>`), pass it with `--base`; otherwise leave `--base` off and let gh infer it. Write a title that summarizes the change and a body that covers what changed, why, and anything a reviewer should know. If the repo has a PR template, follow it.
+4. Report the PR URL when done. Wrap the URL in a `<pr-created>` tag on its own line so the UI can render a live status card, like this: `<pr-created>https://github.com/owner/repo/pull/123</pr-created>`
+
+If an open PR already exists for this branch, push any new commits and report the existing URL wrapped in the same `<pr-created>` tag instead of creating a duplicate, and leave that PR's draft or ready state as it is.
+
+## Target
+
+Repository: Flame338/cf_ai_triage
+Branch: claude/visitor-sandboxes
+Base branch: main
+Working directory: F:\cf_ai_triage
+</create-pr-command>
+```
+
+## 2026-12-14 09:49:11 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+where do I get the SESSION_SECRET from?
+```
+
+## 2026-12-14 09:50:44 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+shouldn't I save the secret in a vault or something?
+```
+
+## 2026-12-14 09:51:15 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+turn on auto-fix for the PR
+```
+
+## 2026-12-14 09:51:54 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+I set the secret, check the preview again
+```
+
+## 2026-12-14 09:52:38 +05:30
+
+Session `0d4f5a4c-9978-4996-a8cb-399c5aa4a354` · commit `ed53457`
+
+```text
+done, check the preview again
+```
+
+## 2026-12-14 10:51:05 +05:30
+
+Session `b6601557-8934-4846-9ced-692a5027a0b6` · commit `ed53457`
+
+````text
+Hi, I've made a mock of how the Incident Approval screen must look like. I have pasted the code below. Fold it into our application
+
+
+```
+
+<pasted_content id="b242">
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Triage — Incident Approval Option 2: Split Gate</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="efdb42899b8fb3de===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#141413',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#292524',
+        'on-primary-container': '#F5F4EF',
+        'secondary': '#D97706',
+        'on-secondary': '#2A2A2A',
+        'secondary-container': '#FEF3C7',
+        'on-secondary-container': '#78350F',
+        'tertiary': '#15803D',
+        'on-tertiary': '#FFFFFF',
+        'tertiary-container': '#DCFCE7',
+        'on-tertiary-container': '#14532D',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'background': '#F5F4EF',
+        'on-background': '#141413',
+        'surface': '#F5F4EF',
+        'surface-dim': '#ECEAE3',
+        'surface-bright': '#FFFFFF',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F9F8F4',
+        'surface-container': '#FFFFFF',
+        'surface-container-high': '#F0EEE8',
+        'surface-container-highest': '#E6E3DC',
+        'on-surface': '#141413',
+        'surface-variant': '#E2DFD7',
+        'on-surface-variant': '#57534E',
+        'outline': '#78716C',
+        'outline-variant': '#E2DFD7',
+        'inverse-surface': '#141413',
+        'inverse-on-surface': '#F5F4EF',
+        'inverse-primary': '#D6D3CD',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Outfit"', 'sans-serif'],
+        'headline': ['"Outfit"', 'sans-serif'],
+        'title': ['"Outfit"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&amp;family=Geist:wght@400;500;600&amp;family=Outfit:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    @keyframes smooth-reveal {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-smooth-reveal {
+      animation: smooth-reveal 160ms cubic-bezier(0.2, 0, 0, 1) both;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] flex flex-col border-t-2 border-primary" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Top App Shell -->
+    <header class="border-b border-outline-variant bg-surface-container-low">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+        <div class="flex flex-col">
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">TRIAGE</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">SYSTEM INCIDENT RESOLUTION · ISOLATED VISITOR SANDBOX</span>
+        </div>
+
+        <nav aria-label="Console views" class="inline-flex items-stretch rounded-sm border border-outline-variant bg-surface-container divide-x divide-outline-variant overflow-hidden">
+          <a href="../incident-desktop/IncidentDesktop.html" aria-current="page" class="px-gutter-lg py-gutter-sm bg-primary text-on-primary transition-colors duration-state-change ease-out flex items-center gap-gutter-sm shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-tertiary shrink-0" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm opacity-80 tabular-nums">01</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tracking-wider">INCIDENT</span>
+          </a>
+          <a href="../kedb-desktop/KEDBDesktop.html" class="px-gutter-lg py-gutter-sm bg-surface-container text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change ease-out flex items-center gap-gutter-sm shrink-0">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">02</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tracking-wider">KEDB</span>
+          </a>
+          <a href="../search-desktop/SearchDesktop.html" class="px-gutter-lg py-gutter-sm bg-surface-container text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change ease-out flex items-center gap-gutter-sm shrink-0">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">03</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tracking-wider">SEARCH</span>
+            <kbd class="px-gutter-xs py-0.5 rounded-sm bg-surface-container-low border border-outline-variant font-mono text-mono-sm text-on-surface-variant">⌘K</kbd>
+          </a>
+          <a href="../chat-desktop/ChatDesktop.html" class="px-gutter-lg py-gutter-sm bg-surface-container text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change ease-out flex items-center gap-gutter-sm shrink-0">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">04</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tracking-wider">CHAT</span>
+          </a>
+        </nav>
+
+        <div class="flex flex-wrap items-center gap-gutter-lg">
+          <div class="hidden xl:flex items-center gap-gutter-md text-on-surface-variant">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg tabular-nums">KEDB 0 active · 0 verified</span>
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">308 docs</span>
+              <div class="w-16 h-1 rounded-full bg-surface-container-highest overflow-hidden">
+                <div class="w-3/4 h-full bg-tertiary rounded-full"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="inline-flex items-center gap-gutter-xs p-gutter-xs rounded bg-surface-container border border-outline-variant shrink-0">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant px-gutter-xs">Kill switch:</span>
+            <button id="kill-off-btn" type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-primary text-on-primary font-mono text-mono-sm transition-colors duration-state-change ease-out shrink-0">OFF</button>
+            <button id="kill-on-btn" type="button" class="px-gutter-sm py-gutter-xs rounded-sm text-on-surface-variant hover:text-on-surface font-mono text-mono-sm transition-colors duration-state-change ease-out shrink-0">ON</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-page-margin py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+      <!-- Left Control Rail (4 cols) -->
+      <aside class="lg:col-span-4 flex flex-col gap-gutter-md">
+        <section aria-label="Inject a failure" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h1 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">1 · Inject a failure</h1>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">Simulator</span>
+          </div>
+          <div class="flex flex-col gap-gutter-sm">
+            <button type="button" data-inject="db_pool_exhaustion" class="inject-btn w-full p-gutter-md rounded bg-surface-container-low border border-primary text-left flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-out">
+              <div class="flex flex-col">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">DB pool exhaustion</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">db_pool_exhaustion</span>
+              </div>
+              <span class="px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-label text-label-sm shrink-0">Active</span>
+            </button>
+            <button type="button" data-inject="upstream_502_cascade" class="inject-btn w-full p-gutter-md rounded bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-low text-left flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-out">
+              <div class="flex flex-col">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Upstream 502 cascade</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">upstream_502_cascade</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">play_circle</span>
+            </button>
+            <button type="button" data-inject="oom_memory_leak" class="inject-btn w-full p-gutter-md rounded bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-low text-left flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-out">
+              <div class="flex flex-col">
+                <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">OOM memory leak</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">oom_memory_leak</span>
+              </div>
+              <span class="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">play_circle</span>
+            </button>
+          </div>
+        </section>
+
+        <section aria-label="Remediate incident" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+          <h2 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">2 · Remediate</h2>
+          <button id="remediate-btn" type="button" disabled class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded bg-surface-container-highest text-on-surface-variant cursor-not-allowed">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">bolt</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Remediate incident</span>
+          </button>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant text-pretty">
+            Run <span class="font-mono text-mono-sm text-on-surface">cf_dc16e3...</span> is paused awaiting operator approval.
+          </p>
+        </section>
+
+        <section aria-label="Recent workflow runs" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h2 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Workflow runs</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">1 run</span>
+          </div>
+          <div class="divide-y divide-outline-variant">
+            <div class="py-gutter-sm flex items-center justify-between gap-gutter-sm">
+              <div class="flex flex-col">
+                <span class="font-mono text-mono-sm text-on-surface">cf_dc16e3...</span>
+                <span class="font-label text-label-sm text-on-surface-variant">LuxCore + Llama</span>
+              </div>
+              <span id="sidebar-run-badge" class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm shrink-0">needs approval</span>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Main Area (8 cols) — All 4 main elements visible above the fold -->
+      <div class="lg:col-span-8 flex flex-col gap-gutter-md">
+
+        <!-- 1. 4-Card Telemetry Strip -->
+        <section aria-label="Incident telemetry" class="grid grid-cols-2 md:grid-cols-4 gap-gutter-md items-stretch">
+          <article class="h-full p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col justify-between gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Health</span>
+            <div class="flex items-center gap-gutter-xs">
+              <span id="health-status" class="px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-mono text-mono-sm">DEGRADED</span>
+            </div>
+          </article>
+          <article class="h-full p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col justify-between gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Active run</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface tabular-nums">cf_dc16e3...</span>
+          </article>
+          <article class="h-full p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col justify-between gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">KEDB match</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface-variant">—</span>
+          </article>
+          <article class="h-full p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col justify-between gap-gutter-xs">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Resolution path</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface">LuxCore + Llama</span>
+          </article>
+        </section>
+
+        <!-- 2. Compact Workflow Run Stepper -->
+        <section aria-label="Workflow run progress" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Workflow run</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">cf_dc16e3... · 4.9s</span>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <span data-design-text-token="label-sm" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-low border border-outline-variant font-label text-label-sm text-on-surface-variant">LuxCore + Llama slow path</span>
+              <span id="workflow-badge" class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm">needs approval</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-gutter-sm">
+            <div class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-tertiary">01 · Telemetry</span>
+              <span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>
+            </div>
+            <div class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-tertiary">02 · KEDB</span>
+              <span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>
+            </div>
+            <div class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-tertiary">03 · Diagnose</span>
+              <span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>
+            </div>
+            <div class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-tertiary">04 · Decide</span>
+              <span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>
+            </div>
+            <div id="step-approval" class="px-gutter-sm py-gutter-sm rounded bg-surface-container border border-primary flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-on-surface">05 · Approval</span>
+              <span class="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">pending</span>
+            </div>
+            <div id="step-apply" class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-on-surface-variant">06 · Apply</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">radio_button_unchecked</span>
+            </div>
+            <div id="step-stabilize" class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-on-surface-variant">07 · Stabilize</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">radio_button_unchecked</span>
+            </div>
+            <div id="step-verify" class="px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs">
+              <span class="font-mono text-mono-sm text-on-surface-variant">08 · Verify</span>
+              <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">radio_button_unchecked</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Split Inspector Gate -->
+        <section id="approval-card" aria-label="Approval gate" class="rounded-md bg-surface-container border border-primary overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-outline-variant animate-smooth-reveal">
+          <!-- Left 7 Cols: Structured AI Diagnosis & Proposed Playbook -->
+          <div class="md:col-span-7 p-gutter-md flex flex-col justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-mono text-mono-sm">STEP 05 · GATE</span>
+                  <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Diagnosis &amp; proposed fix</h2>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">80% confidence</span>
+              </div>
+
+              <dl class="grid grid-cols-1 gap-gutter-xs">
+                <div class="flex flex-col">
+                  <dt data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Summary</dt>
+                  <dd data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Users see errors due to database connection pool exhaustion</dd>
+                </div>
+                <div class="flex flex-col">
+                  <dt data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Root cause</dt>
+                  <dd data-design-text-token="body-md" class="font-body text-body-md text-on-surface">idle-in-transaction sessions holding database connections</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">Playbook:</span>
+                <code data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">terminate_idle_transactions</code>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">pg_terminate_backend()</span>
+            </div>
+          </div>
+
+          <!-- Right 5 Cols: Human Sign-off Rail -->
+          <form id="approval-form" class="md:col-span-5 p-gutter-md bg-surface-container-low flex flex-col justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Operator sign-off</span>
+                <span data-design-text-token="label-sm" class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm">Non-reversible</span>
+              </div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant text-pretty">
+                Drops idle Postgres sessions. Cannot be undone once executed.
+              </p>
+            </div>
+
+            <div class="flex flex-col gap-gutter-sm">
+              <label for="operator-note" class="sr-only">Operator note or ticket ID</label>
+              <input id="operator-note" type="text" placeholder="Note or ticket ID (e.g. INC-402)" class="w-full px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant focus:border-primary focus:ring-0 font-body text-body-md text-on-surface placeholder:text-on-surface-variant">
+              <div class="grid grid-cols-2 gap-gutter-sm">
+                <button id="approve-btn" type="submit" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-container active:translate-y-px transition-colors duration-state-change ease-out font-label text-label-lg">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+                  <span>Approve</span>
+                </button>
+                <button id="reject-btn" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-error hover:bg-error-container hover:text-on-error-container active:translate-y-px transition-colors duration-state-change ease-out font-label text-label-lg text-error">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">cancel</span>
+                  <span>Reject</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- 4. Live Logs Stream (Compact, Visible Above the Fold) -->
+        <section aria-label="Live logs" class="rounded-md bg-surface-container border border-outline-variant overflow-hidden flex flex-col">
+          <header class="px-gutter-md py-gutter-sm bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Live logs</span>
+              <span id="log-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">4 lines</span>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant">WebSocket · stream active</span>
+          </header>
+
+          <div id="live-log-body" class="p-gutter-md flex flex-col gap-gutter-xs font-mono text-mono-sm">
+            <div class="flex items-baseline gap-gutter-md">
+              <span class="text-on-surface-variant tabular-nums shrink-0">17:05:44.102</span>
+              <span class="text-error font-medium shrink-0">ERROR</span>
+              <span class="text-on-surface">orders-api: timeout acquiring connection from pool after 3000ms (active=64, idle=0)</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-md">
+              <span class="text-on-surface-variant tabular-nums shrink-0">17:05:44.905</span>
+              <span class="text-on-secondary-container font-medium shrink-0">WARN</span>
+              <span class="text-on-surface">pgbouncer: pool 64/64 active=64 idle=0 waiting=24</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-md">
+              <span class="text-on-surface-variant tabular-nums shrink-0">17:05:46.012</span>
+              <span class="text-on-surface-variant font-medium shrink-0">INFO</span>
+              <span class="text-on-surface">LuxCore + Llama diagnosed db_pool_exhaustion in 4.9s (80% confidence)</span>
+            </div>
+            <div class="flex items-baseline gap-gutter-md">
+              <span class="text-on-surface-variant tabular-nums shrink-0">17:05:46.185</span>
+              <span class="text-on-secondary-container font-medium shrink-0">HOLD</span>
+              <span class="text-on-surface">Step 05 awaiting operator approval for terminate_idle_transactions</span>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- Bottom Fault Simulation Footer -->
+    <footer class="border-t border-outline-variant bg-surface-container-low">
+      <div class="max-w-[1440px] mx-auto px-page-margin py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant mr-gutter-xs">DEMO / FAULT SIMULATION</span>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-out">[1] db_pool_exhaustion</button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-out">[2] upstream_502_cascade</button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-out">[3] oom_memory_leak</button>
+        </div>
+        <button id="reset-demo-btn" type="button" class="font-mono text-mono-sm text-on-surface-variant hover:text-on-surface transition-colors duration-state-change ease-out">[R] Reset Demo</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const approvalCard = document.getElementById("approval-card");
+    const healthStatus = document.getElementById("health-status");
+    const workflowBadge = document.getElementById("workflow-badge");
+    const sidebarBadge = document.getElementById("sidebar-run-badge");
+    const stepApproval = document.getElementById("step-approval");
+    const logBody = document.getElementById("live-log-body");
+    const logCount = document.getElementById("log-count");
+    const initialLogHTML = logBody.innerHTML;
+
+    function setStepDone(el, label) {
+      el.className = "px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs";
+      el.innerHTML = `<span class="font-mono text-mono-sm text-tertiary">${label}</span><span class="material-symbols-outlined text-[16px] text-tertiary" aria-hidden="true">check_circle</span>`;
+    }
+
+    function setStepPending(el, label) {
+      el.className = "px-gutter-sm py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex items-center justify-between gap-gutter-xs";
+      el.innerHTML = `<span class="font-mono text-mono-sm text-on-surface-variant">${label}</span><span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">radio_button_unchecked</span>`;
+    }
+
+    function appendLog(ts, lvl, cls, msg) {
+      const row = document.createElement("div");
+      row.className = "flex items-baseline gap-gutter-md animate-smooth-reveal";
+      row.innerHTML = `<span class="text-on-surface-variant tabular-nums shrink-0">${ts}</span><span class="${cls} font-medium shrink-0">${lvl}</span><span class="text-on-surface">${msg}</span>`;
+      logBody.appendChild(row);
+      logCount.textContent = `${logBody.children.length} lines`;
+    }
+
+    document.getElementById("approval-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      healthStatus.textContent = "HEALTHY";
+      healthStatus.className = "px-gutter-sm py-gutter-xs rounded-sm bg-tertiary-container text-on-tertiary-container font-mono text-mono-sm";
+      workflowBadge.textContent = "Healed";
+      workflowBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-tertiary-container text-on-tertiary-container font-label text-label-sm";
+      sidebarBadge.textContent = "healed";
+      sidebarBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-tertiary-container text-on-tertiary-container font-label text-label-sm shrink-0";
+      setStepDone(stepApproval, "05 · Approval");
+      setStepDone(document.getElementById("step-apply"), "06 · Apply");
+      setStepDone(document.getElementById("step-stabilize"), "07 · Stabilize");
+      setStepDone(document.getElementById("step-verify"), "08 · Verify");
+      appendLog("17:05:51.420", "HEALED", "text-tertiary", "Operator approved terminate_idle_transactions -> GET /healthz 200 OK");
+      approvalCard.hidden = true;
+    });
+
+    document.getElementById("reject-btn").addEventListener("click", () => {
+      workflowBadge.textContent = "Rejected";
+      workflowBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-label text-label-sm";
+      sidebarBadge.textContent = "rejected";
+      sidebarBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-label text-label-sm shrink-0";
+      stepApproval.className = "px-gutter-sm py-gutter-sm rounded bg-surface-container border border-error flex items-center justify-between gap-gutter-xs";
+      stepApproval.innerHTML = `<span class="font-mono text-mono-sm text-error">05 · Approval</span><span class="material-symbols-outlined text-[16px] text-error" aria-hidden="true">cancel</span>`;
+      appendLog("17:05:51.420", "WARN", "text-error", "Operator rejected terminate_idle_transactions — run cf_dc16e3... halted");
+      approvalCard.hidden = true;
+    });
+
+    document.getElementById("reset-demo-btn").addEventListener("click", () => {
+      healthStatus.textContent = "DEGRADED";
+      healthStatus.className = "px-gutter-sm py-gutter-xs rounded-sm bg-error-container text-on-error-container font-mono text-mono-sm";
+      workflowBadge.textContent = "needs approval";
+      workflowBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm";
+      sidebarBadge.textContent = "needs approval";
+      sidebarBadge.className = "px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm shrink-0";
+      stepApproval.className = "px-gutter-sm py-gutter-sm rounded bg-surface-container border border-primary flex items-center justify-between gap-gutter-xs";
+      stepApproval.innerHTML = `<span class="font-mono text-mono-sm text-on-surface">05 · Approval</span><span class="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">pending</span>`;
+      setStepPending(document.getElementById("step-apply"), "06 · Apply");
+      setStepPending(document.getElementById("step-stabilize"), "07 · Stabilize");
+      setStepPending(document.getElementById("step-verify"), "08 · Verify");
+      logBody.innerHTML = initialLogHTML;
+      logCount.textContent = "4 lines";
+      approvalCard.hidden = false;
+    });
+  </script>
+
+
+</body></html>
+</pasted_content id="b242">
+
+```
+````
+
+## 2026-12-14 10:54:37 +05:30
+
+Session `b6601557-8934-4846-9ced-692a5027a0b6` · commit `ed53457`
+
+```text
+Commit as M8
+```
+
+## 2026-12-14 10:55:21 +05:30
+
+Session `b6601557-8934-4846-9ced-692a5027a0b6` · commit `3c4e503`
+
+```text
+push it and open a PR
+```
+
+## 2026-12-14 11:35:58 +05:30
+
+Session `69adeec8-ace4-49ad-91eb-dd4a8f2db538` · commit `61ecdcf`
+
+```text
+/pstack:poteto-mode When I
+```
+
+## 2026-12-14 11:37:31 +05:30
+
+Session `9f954a8d-6ee1-4d66-9772-1544ea2fc2fb` · commit `61ecdcf`
+
+```text
+/pstack:reframe When I start a new incident and looked at the chat section to ask for remediation, I found that the UI is broken. Can you fix it?
+```
+
+## 2026-12-14 11:44:17 +05:30
+
+Session `9f954a8d-6ee1-4d66-9772-1544ea2fc2fb` · commit `ae25187`
+
+```text
+<create-pr-command>
+## Overview
+
+Create a pull request for the changes in this session, ready for review (not a draft).
+
+## Steps
+
+1. Check for uncommitted changes. If any exist, stage and commit them with a message that describes what changed and why.
+2. Push the branch to the remote.
+3. Open the PR with `gh pr create`. Do not pass `--draft`: the user chose “Create PR”, not “Create draft PR”, for this request, and that explicit choice overrides any saved memory, standing instruction, or earlier plan to open it as a draft. When the target below names a base branch and that branch exists on origin (`git ls-remote --heads origin <base>`), pass it with `--base`; otherwise leave `--base` off and let gh infer it. Write a title that summarizes the change and a body that covers what changed, why, and anything a reviewer should know. If the repo has a PR template, follow it.
+4. Report the PR URL when done. Wrap the URL in a `<pr-created>` tag on its own line so the UI can render a live status card, like this: `<pr-created>https://github.com/owner/repo/pull/123</pr-created>`
+
+If an open PR already exists for this branch, push any new commits and report the existing URL wrapped in the same `<pr-created>` tag instead of creating a duplicate, and leave that PR's draft or ready state as it is.
+
+## Target
+
+Repository: Flame338/cf_ai_triage
+Branch: claude/chat-long-run-id
+Base branch: main
+Working directory: F:\cf_ai_triage
+</create-pr-command>
 ```
 
 ## 2026-12-14 12:01:51 +05:30

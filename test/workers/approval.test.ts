@@ -1,4 +1,5 @@
-import { SELF, env, introspectWorkflowInstance } from "cloudflare:test";
+import { env, introspectWorkflowInstance } from "cloudflare:test";
+import { visit, sandbox, createRun } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ProposalView } from "../../src/core/console";
 import type { ActionId } from "../../src/core/actions";
@@ -10,11 +11,11 @@ import type { FailureType } from "../../src/core/seed";
 const BASE = "https://triage.test";
 
 function post(path: string, body?: unknown): Promise<Response> {
-	return SELF.fetch(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+	return visit(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
 function triage() {
-	return env.MY_DURABLE_OBJECT.getByName("triage");
+	return sandbox();
 }
 
 function proposal(actionId: ActionId): DiagnoseOutcome {
@@ -47,7 +48,7 @@ async function run(id: string, failureType: FailureType, actionId: ActionId, ans
 		if (answer === "timeout") await m.forceEventTimeout({ name: "await-approval" });
 		else if (answer !== "none") await m.mockEvent({ type: "approval", payload: answer });
 	});
-	await env.REMEDIATION_WORKFLOW.create({ id, params: {} });
+	await createRun({ id, params: {} });
 	await instance.waitForStatus("complete");
 	const output = (await instance.getOutput()) as RemediationResult;
 	if (output.status !== "diagnosed") throw new Error(`expected a diagnosis, got ${output.status}`);
@@ -134,7 +135,7 @@ describe("approval policy in RemediationWorkflow", () => {
 			await m.disableSleeps();
 			await m.mockStepResult({ name: "llama-diagnose" }, proposal("rollback_last_deploy"));
 		});
-		await env.REMEDIATION_WORKFLOW.create({ id: "http-1", params: {} });
+		await createRun({ id: "http-1", params: {} });
 		await instance.waitForStepResult({ name: "decide-approval" });
 
 		expect((await post("/api/remediations/http-1/approval", { approved: true })).status).toBe(400);
@@ -142,7 +143,7 @@ describe("approval policy in RemediationWorkflow", () => {
 		await instance.waitForStatus("complete");
 		expect(await instance.getOutput()).toMatchObject({ approval: { status: "approved", by: "oncall" }, applied: { status: "applied" } });
 
-		const status = await SELF.fetch(`${BASE}/api/remediations/http-1`);
+		const status = await visit(`${BASE}/api/remediations/http-1`);
 		const { guardChecks: checks } = (await status.json()) as { guardChecks: { phase: string; name: string; passed: boolean }[] };
 		expect(new Set(checks.map((c) => c.phase))).toEqual(new Set(["kedb", "decide", "approval", "apply", "verify"]));
 	});

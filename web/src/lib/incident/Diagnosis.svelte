@@ -2,7 +2,7 @@
 	import type { ProposalView } from "#lib/types.ts";
 	import { percent, score, shortId } from "./util.ts";
 
-	let { proposal, compact = false }: { proposal: ProposalView; compact?: boolean } = $props();
+	let { proposal }: { proposal: ProposalView } = $props();
 
 	const label = "font-label text-label-sm text-on-surface-variant";
 	const chip = "px-gutter-xs py-0.5 rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-sm text-on-surface break-all";
@@ -25,20 +25,16 @@
 			<dd class="text-pretty">{o.summary}</dd>
 			<dt class={label}>Root cause</dt>
 			<dd class="text-pretty">{o.rootCause}</dd>
-			{#if !compact}
-				<dt class={label}>Rationale</dt>
-				<dd class="text-pretty">{shortId(o.rationale)}</dd>
-			{/if}
+			<dt class={label}>Rationale</dt>
+			<dd class="text-pretty">{shortId(o.rationale)}</dd>
 			<dt class={label}>Confidence</dt>
 			<dd class="tabular-nums">{percent(o.confidence)}</dd>
 			<dt class={label}>Proposes</dt>
 			<dd><code class={chip}>{o.actionId}</code></dd>
-			{#if !compact}
-				<dt class={label}>Evidence</dt>
-				<dd class="flex flex-wrap gap-gutter-xs">
-					{#each proposal.evidence as id (id)}<code class={chip} title={id}>{shortId(id)}</code>{:else}none retrieved{/each}
-				</dd>
-			{/if}
+			<dt class={label}>Evidence</dt>
+			<dd class="flex flex-wrap gap-gutter-xs">
+				{#each proposal.evidence as id (id)}<code class={chip} title={id}>{shortId(id)}</code>{:else}none retrieved{/each}
+			</dd>
 		{:else}
 			{@const o = proposal.outcome}
 			<dt class={label}>No diagnosis</dt>
@@ -51,12 +47,10 @@
 					</ul>
 				</dd>
 			{/if}
-			{#if !compact}
-				<dt class={label}>Evidence</dt>
-				<dd class="flex flex-wrap gap-gutter-xs">
-					{#each proposal.evidence as id (id)}<code class={chip} title={id}>{shortId(id)}</code>{:else}none retrieved{/each}
-				</dd>
-			{/if}
+			<dt class={label}>Evidence</dt>
+			<dd class="flex flex-wrap gap-gutter-xs">
+				{#each proposal.evidence as id (id)}<code class={chip} title={id}>{shortId(id)}</code>{:else}none retrieved{/each}
+			</dd>
 		{/if}
 	</dl>
 </div>

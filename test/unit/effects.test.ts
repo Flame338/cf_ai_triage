@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isSessionId } from "../../src/core/boundaries";
 import { evidenceOf } from "../../src/core/console";
 import { effectKey, targetSpecOf } from "../../src/core/effects";
 
@@ -11,7 +12,9 @@ describe("effects port", () => {
 	});
 
 	it("maps workflow params to the simulated target", () => {
-		expect(targetSpecOf({ scenario: "persists" })).toEqual({ kind: "simulated", scenario: "persists" });
+		const sandbox = "00000000-0000-4000-8000-000000000000";
+		if (!isSessionId(sandbox)) throw new Error("expected a session id");
+		expect(targetSpecOf({ scenario: "persists", sandbox })).toEqual({ kind: "simulated", scenario: "persists" });
 	});
 });
 

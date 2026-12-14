@@ -6,69 +6,94 @@ import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
 import { countDocumentsByKind, deleteDocument, deleteChaosLogs, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
+import { injectBurst, writePostActionLines, type Written } from "./simulator";
 import { SearchIndex } from "./search-index";
+import { broadcast, chatContextOf, closeQuietly, Lease, seedSandbox } from "./sandbox";
+import { hasSandboxRun, insertSandboxRun } from "../store/runs";
 import { readBurstNumber, readHealth, readKillSwitch, resolveOpenIncidents, writeHealth, writeKillSwitch } from "../store/state";
-import { migrate } from "../store/schema";
 import { selectGuardChecks, selectRecentRunIds, selectRunProposal, writeRunProposal } from "../store/audit";
 import { deleteChatMessages, insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
 import type { PendingCommand } from "../core/command";
 import { CHAT_HISTORY_ROWS, type ChatContext, type ChatEntry } from "../core/chat";
-import { proposedActionOf, type ChaosResult, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
-import { buildSeed, type Document, type FailureType, type Kind } from "../core/seed";
-import { buildChatContext } from "./chat-context";
-import { closeSocket, ConsoleHub } from "./console-hub";
-import { injectBurst, writePostActionLines, type Written } from "./simulator";
+import { proposedActionOf, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
+import { type Document, type FailureType, type Kind } from "../core/seed";
 
 const SNAPSHOT_LOG_LINES = 60;
 const RECENT_RUNS = 8;
 
 export class MyDurableObject extends DurableObject<Env> {
 	private index!: SearchIndex;
-	private readonly hub: ConsoleHub;
+	private lease!: Lease;
+	private expired = false;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
-		this.hub = new ConsoleHub(ctx);
 		// Clients send "ping" to keep sockets alive; the runtime answers without waking the object.
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 		// If this throws, the runtime resets the object and the next request tries again.
 		// This reruns on every wake from hibernation, so the index rebuild cost scales with stored chaos rows.
 		ctx.blockConcurrencyWhile(async () => {
 			const started = performance.now();
-			const sql = ctx.storage.sql;
-			const seeded = ctx.storage.transactionSync(() => {
-				migrate(sql, Date.now());
-				if (sql.exec("SELECT 1 FROM documents LIMIT 1").toArray().length > 0) return 0;
-				const docs = buildSeed();
-				for (const doc of docs) writeDocument(sql, doc);
-				return docs.length;
-			});
-
-			this.index = await SearchIndex.open(sql, started);
+			const seeded = seedSandbox(ctx.storage);
+			this.index = await SearchIndex.open(ctx.storage.sql, started);
+			this.lease = await Lease.open(ctx.storage);
 			console.log(JSON.stringify({ event: "luxcore_hydrated", seeded, documents: this.index.size(), heapBytes: this.index.heapBytes(), ...this.index.hydration }));
 		});
 	}
 
+	async alarm(): Promise<void> {
+		await this.ctx.storage.deleteAll();
+		await this.ctx.storage.deleteAlarm();
+		this.lease.clear();
+		this.expired = true;
+		for (const ws of this.ctx.getWebSockets()) closeQuietly(ws, 4001, "sandbox expired");
+		console.log(JSON.stringify({ event: "sandbox_expired" }));
+	}
+
+	private touchSandbox(): SqlStorage {
+		if (this.expired) {
+			this.expired = false;
+			seedSandbox(this.ctx.storage);
+			this.index.rebuild();
+		}
+		this.lease.renew();
+		return this.ctx.storage.sql;
+	}
+
+	recordRun(runId: string): void {
+		insertSandboxRun(this.touchSandbox(), runId, Date.now());
+	}
+
+	ownsRun(runId: string): boolean {
+		return hasSandboxRun(this.touchSandbox(), runId);
+	}
+
+	/** Upgrades /api/ws to a hibernatable WebSocket and sends a snapshot straight away. */
 	async fetch(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 			return Response.json({ error: "expected a WebSocket upgrade" }, { status: 426, headers: { Upgrade: "websocket" } });
 		}
-		return this.hub.accept(this.state());
+		const { 0: client, 1: server } = new WebSocketPair();
+		this.ctx.acceptWebSocket(server);
+		server.send(JSON.stringify({ type: "snapshot", state: this.state() } satisfies ConsoleEvent));
+		return new Response(null, { status: 101, webSocket: client });
 	}
 
 	async webSocketMessage(): Promise<void> {
+		// The console only listens; "ping" is answered by the auto-response without reaching here.
 	}
 
 	async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
-		closeSocket(ws, code, reason);
+		if (code === 1000 || (code >= 3000 && code <= 4999)) closeQuietly(ws, code, reason);
+		else closeQuietly(ws);
 	}
 
 	async webSocketError(ws: WebSocket): Promise<void> {
-		closeSocket(ws);
+		closeQuietly(ws);
 	}
 
 	async upsertDocument(doc: Document): Promise<void> {
-		writeDocument(this.ctx.storage.sql, doc);
+		writeDocument(this.touchSandbox(), doc);
 		// Writes with no await between them commit as one implicit transaction; flush so abort() below cannot share it.
 		await this.ctx.storage.sync();
 		try {
@@ -79,21 +104,26 @@ export class MyDurableObject extends DurableObject<Env> {
 		}
 	}
 
+	/** Writes one burst of failure logs and marks the system DEGRADED, unless it is already unhealthy. */
 	chaos(failureType: FailureType): ChaosResult {
+		this.touchSandbox();
 		const outcome = injectBurst(this.ctx.storage, failureType, Date.now());
 		if (!outcome.ok) return outcome;
 		const state = this.publish(outcome);
 		return { ok: true, burst: outcome.burst, lines: outcome.docs.length, state };
 	}
 
+	/** Writes the lines the simulated system logs after a fix and returns how many; a retry rewrites the same rows. */
 	emitPostAction(runId: string, appliedAtMs: number, scenario: PostActionScenario): number {
+		this.touchSandbox();
 		const written = writePostActionLines(this.ctx.storage, runId, appliedAtMs, scenario);
 		if (written.docs.length > 0) this.publish(written);
 		return written.docs.length;
 	}
 
+	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
 	reset(): ConsoleState {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		this.ctx.storage.transactionSync(() => {
 			const now = Date.now();
 			deleteChaosLogs(sql);
@@ -103,14 +133,14 @@ export class MyDurableObject extends DurableObject<Env> {
 		});
 		this.index.rebuild();
 		const state = this.state();
-		this.hub.health(state);
-		this.hub.send({ type: "logs", replace: true, lines: state.logs });
-		this.hub.send({ type: "chat", replace: true, messages: [] });
+		this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
+		this.broadcast({ type: "logs", replace: true, lines: state.logs });
+		this.broadcast({ type: "chat", replace: true, messages: [] });
 		return state;
 	}
 
 	state(): ConsoleState {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		return {
 			health: readHealth(sql),
 			docCount: this.index.size(),
@@ -122,53 +152,62 @@ export class MyDurableObject extends DurableObject<Env> {
 		};
 	}
 
+	/** Health plus a summary of every log line of the open incident, for the remediation workflow. */
 	collectTelemetry(): Telemetry {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		return summarizeTelemetry(readHealth(sql), selectBurstLogs(sql, readBurstNumber(sql)));
 	}
 
+	/** Looks the incident's templates up in the KEDB and records the result under the run's "kedb" phase. */
 	lookupKnownError(runId: string, templates: string[]): KedbLookup {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		const lookup = this.ctx.storage.transactionSync(() => lookupNow(sql, runId, templates, Date.now()));
-		this.hub.send({ type: "run", runId });
+		this.broadcast({ type: "run", runId });
 		return lookup;
 	}
 
+	/** Judges the fix from the lines logged after it, once per run, and updates health, the incident and the KEDB. */
 	verifyHealing(runId: string, request: VerifyRequest): Verification {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		const { verification, postmortem } = this.ctx.storage.transactionSync(() => verifyNow(sql, runId, request, Date.now()));
 		if (postmortem !== null) this.index.apply([postmortem], []);
 		if (!verification.replayed) this.announce([]);
-		this.hub.send({ type: "run", runId });
-		this.hub.send({ type: "knownErrors" });
+		this.broadcast({ type: "run", runId });
+		this.broadcast({ type: "knownErrors" });
 		return verification;
 	}
 
 	knownErrors(): KnownErrorRow[] {
-		return selectKnownErrors(this.ctx.storage.sql, false);
+		return selectKnownErrors(this.touchSandbox(), false);
 	}
 
+	/** A runbook, postmortem or log line with its full body, for the console's document view. */
 	document(id: string): Document | null {
-		return selectDocument(this.ctx.storage.sql, id);
+		return selectDocument(this.touchSandbox(), id);
 	}
 
 	forgetPostmortem(id: string): "deleted" | "not_found" | "not_generated" {
 		if (!id.startsWith(LEARNED_POSTMORTEM_PREFIX)) return "not_generated";
-		if (!deleteDocument(this.ctx.storage.sql, id)) return "not_found";
+		if (!deleteDocument(this.touchSandbox(), id)) return "not_found";
 		this.index.apply([], [id]);
 		this.announce([]);
 		return "deleted";
 	}
 
+	/** Empties the KEDB. Reset Demo keeps it, so a second press of the same failure takes the fast path. */
 	forgetKnownErrors(): number {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		const deleted = this.ctx.storage.transactionSync(() => deleteKnownErrors(sql));
-		this.hub.send({ type: "knownErrors" });
+		this.broadcast({ type: "knownErrors" });
 		return deleted;
 	}
 
+	/**
+	 * Runs the approval policy against live state and records every check under the run's "decide" phase.
+	 * The proposal is stored in the same transaction, so a run waiting for approval can show why it proposed its action.
+	 */
 	decideApproval(runId: string, proposal: ProposalView): RecordedDecision {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		const action = proposedActionOf(proposal);
 		const outcome = action === null ? "needs_human" : "proposed";
 		const decision = this.ctx.storage.transactionSync(() => {
@@ -176,59 +215,67 @@ export class MyDurableObject extends DurableObject<Env> {
 			writeRunProposal(sql, runId, proposal, now);
 			return decideNow(sql, runId, action, outcome, now);
 		});
-		this.hub.send({ type: "run", runId });
+		this.broadcast({ type: "run", runId });
 		return decision;
 	}
 
 	recordApproval(runId: string, record: ApprovalRecord): void {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		this.ctx.storage.transactionSync(() => recordApproval(sql, runId, record, Date.now()));
-		this.hub.send({ type: "run", runId });
+		this.broadcast({ type: "run", runId });
 	}
 
+	/** Re-checks the policy against live health and applies the action at most once per run. */
 	applyRemediation(runId: string, action: ActionId, approval: Approval): ApplyResult {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		const result = this.ctx.storage.transactionSync(() => applyNow(sql, runId, action, approval, Date.now()));
-		if (result.status === "applied" && !result.replayed) this.hub.health(this.state());
-		this.hub.send({ type: "run", runId });
+		if (result.status === "applied" && !result.replayed) {
+			const state = this.state();
+			this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
+		}
+		this.broadcast({ type: "run", runId });
 		return result;
 	}
 
 	guardChecks(runId: string): GuardCheck[] {
-		return selectGuardChecks(this.ctx.storage.sql, runId);
+		return selectGuardChecks(this.touchSandbox(), runId);
 	}
 
 	runProposal(runId: string): ProposalView | null {
-		return selectRunProposal(this.ctx.storage.sql, runId);
+		return selectRunProposal(this.touchSandbox(), runId);
 	}
 
 	killSwitch(): boolean {
-		return readKillSwitch(this.ctx.storage.sql);
+		return readKillSwitch(this.touchSandbox());
 	}
 
+	/** While on, every action needs a human, whatever its risk attributes. */
 	setKillSwitch(on: boolean): boolean {
-		writeKillSwitch(this.ctx.storage.sql, on);
-		this.hub.send({ type: "killSwitch", enabled: on });
+		writeKillSwitch(this.touchSandbox(), on);
+		this.broadcast({ type: "killSwitch", enabled: on });
 		return on;
 	}
 
 	chatContext(message: string): ChatContext {
-		return buildChatContext(this.ctx.storage.sql, this.index, message);
+		return chatContextOf(this.touchSandbox(), this.index, message);
 	}
 
+	/** Stores a question and its answer as one pair, keeps the newest rows, and pushes the pair to every console. */
 	recordChat(message: string, reply: AssistantTurn): ChatEntry[] {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		const messages = this.ctx.storage.transactionSync(() => insertChatTurn(sql, message, reply, Date.now(), CHAT_HISTORY_ROWS));
-		this.hub.send({ type: "chat", replace: false, messages });
+		this.broadcast({ type: "chat", replace: false, messages });
 		return messages;
 	}
 
+	/** Holds a chat approve or reject until the next message. */
 	holdChatCommand(pending: PendingCommand): void {
-		writePendingCommand(this.ctx.storage.sql, pending, Date.now());
+		writePendingCommand(this.touchSandbox(), pending, Date.now());
 	}
 
+	/** Every chat message takes the held command, so only the message right after it can send it. */
 	takeChatCommand(): PendingCommand | null {
-		const sql = this.ctx.storage.sql;
+		const sql = this.touchSandbox();
 		return this.ctx.storage.transactionSync(() => takePendingCommand(sql));
 	}
 
@@ -239,7 +286,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	debugStats(): DebugStats {
 		return {
 			docCount: this.index.size(),
-			byKind: countDocumentsByKind(this.ctx.storage.sql),
+			byKind: countDocumentsByKind(this.touchSandbox()),
 			heapBytes: this.index.heapBytes(),
 			...this.index.hydration,
 		};
@@ -250,10 +297,18 @@ export class MyDurableObject extends DurableObject<Env> {
 		return this.announce(docs);
 	}
 
+	/** Pushes health, and any new log lines, to every console. */
 	private announce(lines: Document[]): ConsoleState {
 		const state = this.state();
-		this.hub.health(state);
-		this.hub.logs(lines);
+		this.broadcast({ type: "health", health: state.health, docCount: state.docCount, byKind: state.byKind });
+		if (lines.length > 0) {
+			this.broadcast({ type: "logs", replace: false, lines: lines.map(({ id, failureType, title, body, createdAtMs }) => ({ id, failureType, title, body, createdAtMs })) });
+		}
 		return state;
 	}
+
+	private broadcast(event: ConsoleEvent): void {
+		broadcast(this.ctx.getWebSockets(), event);
+	}
 }
+

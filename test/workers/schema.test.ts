@@ -8,7 +8,7 @@ const columns = (sql: SqlStorage, table: string) => sql.exec<{ name: string }>(`
 
 describe("schema migration", () => {
 	it("upgrades a store that still has the retired messages table and keeps its guard checks", async () => {
-		const stub = env.MY_DURABLE_OBJECT.getByName("schema-upgrade");
+		const stub = env.SANDBOXES.getByName("schema-upgrade");
 		await runInDurableObject(stub, (_instance, state) => {
 			const sql = state.storage.sql;
 			sql.exec("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL)");
@@ -28,7 +28,7 @@ describe("schema migration", () => {
 	});
 
 	it("stops counting a KEDB miss stored before the fix as a failed check", async () => {
-		const stub = env.MY_DURABLE_OBJECT.getByName("schema-kedb-miss");
+		const stub = env.SANDBOXES.getByName("schema-kedb-miss");
 		await runInDurableObject(stub, (_instance, state) => {
 			const sql = state.storage.sql;
 			writeGuardChecks(sql, "run-old", "kedb", null, [{ name: "source", passed: false, detail: "llama" }], 1);

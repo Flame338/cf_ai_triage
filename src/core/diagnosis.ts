@@ -38,6 +38,7 @@ export type DiagnoseOutcome =
 const MAX_SAMPLES = 12;
 const MAX_SAMPLE_LENGTH = 200;
 const MAX_ATTEMPTS = 2;
+export const DIAGNOSE_MAX_TOKENS = 512;
 const MAX_ECHO_LENGTH = 1_500;
 
 export function summarizeTelemetry(health: Health, lines: LogLine[]): Telemetry {
@@ -133,7 +134,7 @@ export function workersAiRunner(ai: Ai): ModelRunner {
 			await ai.run(DIAGNOSE_MODEL, {
 				messages,
 				response_format: { type: "json_schema", json_schema: DIAGNOSIS_JSON_SCHEMA },
-				max_tokens: 512,
+				max_tokens: DIAGNOSE_MAX_TOKENS,
 				temperature: 0.2,
 			}),
 		);

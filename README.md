@@ -43,7 +43,8 @@ Everything outside the simulated failure is real: the Workflow, the Durable Obje
 flowchart LR
     Browser["SvelteKit console<br/>web/"]
     Router["Worker router<br/>src/index.ts"]
-    DO["MyDurableObject<br/>SQLite, source of truth<br/>LuxCore WASM index<br/>hibernatable WebSockets"]
+    DO["MyDurableObject, one per visitor<br/>sandbox:&lt;sid&gt;<br/>SQLite, LuxCore WASM index<br/>hibernatable WebSockets"]
+    Budget["AiBudget<br/>one global counter"]
     WF["RemediationWorkflow<br/>named, replayable steps"]
     AI["Workers AI<br/>Llama 3.3 70B"]
 
@@ -54,10 +55,36 @@ flowchart LR
     Router -->|"create, get, sendEvent"| WF
     WF -->|"RPC, one call per step"| DO
     WF -->|"llama-diagnose"| AI
+    Router -->|"charge before each chat call"| Budget
+    WF -->|"charge before each diagnose call"| Budget
     DO -->|"pushes health, logs and run events"| Browser
 ```
 
-All application state is written through the Durable Object. The Workflow keeps nothing of its own beyond its step results, and the router keeps nothing at all.
+All application state is written through the visitor's own Durable Object. The Workflow keeps nothing of its own beyond its step results, and the router keeps nothing at all.
+
+## Visitor sandboxes and abuse limits
+
+The live demo has no login. Each visitor instead gets a sandbox of their own, and the Worker defends the Workers Free plan (100,000 requests, 100,000 SQLite row writes and 10,000 Workers AI neurons a day) against two kinds of abuse: Sybil visitors who mint sandboxes to multiply their quota, and Denial of Wallet, where someone drives the paid parts until the free allowance is gone.
+
+**Sessions.** The first `/api/*` request without a valid cookie gets a `__Host-triage_sid` cookie holding `crypto.randomUUID()` and its HMAC-SHA256 under the `SESSION_SECRET` secret, marked `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/`. The sandbox id is read from that cookie only, after `crypto.subtle.verify` checks the signature. An unsigned, forged or malformed value gets a fresh id, and no header or query parameter can name a sandbox, so a visitor cannot fix someone else's session or pick an id to dodge the per-sandbox limits. The code is in `src/http/session.ts`.
+
+**Silos.** Every route, the WebSocket and the chat stream talk to `SANDBOXES.getByName("sandbox:<sid>")`. A run's Workflow params carry the sandbox it came from, and every step writes back to that sandbox only. Reset Sandbox resets the visitor's own sandbox. A new sandbox seeds itself with the corpus, as Reset Sandbox leaves it.
+
+**Run ownership.** The Workflows binding can look up any run id, so `POST /api/remediations` records the new id in the sandbox's `sandbox_runs` table before it answers 202. Reading a run, approving it over HTTP and approving it from chat all check that table first, and answer 404 for a run the sandbox did not start, the same as for an id that never existed.
+
+**Expiry.** A sandbox holds a 24-hour lease as its Durable Object alarm. To save row writes, the alarm only moves once less than 23 hours are left, so a busy sandbox rewrites it at most once an hour. When the alarm fires, the object calls `ctx.storage.deleteAll()` and closes its sockets. If the visitor comes back, the sandbox seeds itself again.
+
+**Admission control.** Three Workers rate limiters, each counting over 60 seconds, answer `429 Too Many Requests` with `Retry-After` and a JSON reason:
+
+| Limiter | Key | Routes | Limit |
+|---|---|---|---|
+| `AI_LIMITER` | sid | `POST /api/chat`, `POST /api/chat/stream`, `POST /api/remediations` | 10 a minute |
+| `WRITE_LIMITER` | sid | chaos, reset, kill switch, approval, both deletes | 30 a minute |
+| `SANDBOX_LIMITER` | `CF-Connecting-IP` | minting a new sid | 5 a minute |
+
+These limits are approximate and counted per Cloudflare location, so they slow abuse down but cannot cap it. The hard cap on spend is the `AiBudget` Durable Object, a single global instance named `budget`. Before each Workers AI call (the chat answer, the chat stream, and each `llama-diagnose` attempt, retries included), it charges an upper estimate of the call's neurons against `AI_DAILY_NEURONS`: the prompt at 3 characters a token plus the full `max_tokens`, at the model's published per-token rates, which is 8,000 a UTC day, under the Free plan's 10,000. One object counts every call, so the cap holds exactly. Once the day's budget is spent, or if the budget object cannot be reached, AI routes answer `503` with `Retry-After` set to the next UTC midnight. A Workflow run then hands its diagnosis to a human. Known-error fast-path runs, search, chaos and approvals keep working, because they never call the model. The estimate is in `src/core/budget.ts`.
+
+**What this does not stop.** Rotating IP addresses mints as many sandboxes as the attacker has addresses. Each new sandbox writes about 280 seed rows, so a few hundred new sandboxes from rotating addresses could use up the day's 100,000 row writes and the request allowance. That is a nuisance, not a bill, since the Free plan stops rather than charges. The AI budget still caps neuron spend whatever the number of sandboxes. Turnstile on sandbox creation, or a global cap on new sandboxes, would be the next step. The production instance needs its secret once: `npx wrangler secret put SESSION_SECRET`.
 
 ## Design choices
 
@@ -72,7 +99,7 @@ All application state is written through the Durable Object. The Workflow keeps 
 ## Not built yet
 
 - **Voice input.** Chat is typed only.
-- **No authentication.** Every route is open to anyone who can reach the Worker, including the chaos routes, the kill switch, and the approval route that applies a fix. The approval payload only checks that `by` is a string of 1 to 64 characters, so the audit trail records an unverified name. An answer sent from chat is recorded as `chat`.
+- **No user accounts.** Visitors are isolated from each other, but nobody is identified within a sandbox. The approval payload only checks that `by` is a string of 1 to 64 characters, so the audit trail records an unverified name. An answer sent from chat is recorded as `chat`.
 - **Only diagnosis time is compared.** The run card puts a fast-path run's time from KEDB lookup to decision next to the last slow-path run's, read from the guard check timestamps. Each generated postmortem records its own end-to-end time to resolve, but nothing compares those.
 
 ## Run it
@@ -81,6 +108,7 @@ You need Node 26, the version CI uses, and a Cloudflare account. Workers AI has 
 
 ```sh
 npm install
+cp .dev.vars.example .dev.vars   # then set SESSION_SECRET to a long random string
 npm run dev      # wrangler dev, console at the printed address
 npm run check    # the gate: typecheck, architecture rules, unit tests, workers tests
 npm run deploy   # wrangler deploy
@@ -92,6 +120,8 @@ Other scripts: `npm run test` runs both vitest projects, `npm run test:unit` run
 
 ## API
 
+Every route runs in the caller's own sandbox, named by the `__Host-triage_sid` cookie the first response sets.
+
 | Method and path | What it does |
 |---|---|
 | `GET /api/ws` | Upgrades to the console WebSocket and sends a state snapshot at once |
@@ -99,7 +129,7 @@ Other scripts: `npm run test` runs both vitest projects, `npm run test:unit` run
 | `GET /api/search?q=&limit=&kind=` | Ranked hits with snippets. `limit` is 1 to 20, `kind` is `runbook`, `postmortem` or `log` |
 | `GET /api/debug/stats` | Index size, counts by kind, WebAssembly heap bytes, last hydration |
 | `POST /api/chaos/:failureType` | Injects one burst. Returns 409 while health is not `HEALTHY` |
-| `POST /api/reset` | Deletes the chaos rows, resolves the incident, returns to `HEALTHY`. Keeps the Known Error Database and generated postmortems |
+| `POST /api/reset` | In the caller's sandbox only: deletes the chaos rows, resolves the incident, returns to `HEALTHY`. Keeps the Known Error Database and generated postmortems |
 | `GET /api/remediations` | The recent runs with their stages and audit trail |
 | `POST /api/remediations` | Starts a run. Optional body `{"scenario":"heals"\|"persists"\|"silent"}`. Returns 202 |
 | `GET /api/remediations/:id` | One run's stages, guard checks, output and error |
@@ -120,7 +150,8 @@ Imports point down this table, and `npm run check` fails the build when one poin
 | `src/luxcore/` | Wrapper over the LuxCore WebAssembly build, plus the generated `.mjs` and `.wasm` |
 | `src/store/` | SQLite schema, migrations and row queries |
 | `src/remediation/` | The Workflow, the approval guard and the Known Error Database, each as a shell over `src/core/` |
-| `src/triage/` | `MyDurableObject` and the `SearchIndex` it rebuilds from SQLite |
+| `src/triage/` | `MyDurableObject`, one per visitor sandbox, the `SearchIndex` it rebuilds from SQLite, and the global `AiBudget` |
+| `src/http/` | Session cookies, rate limits and the AI budget check, run lookups, chat commands and the chat stream |
 | `src/index.ts` | HTTP router and the Worker's export surface |
 
 `scripts/check-architecture.mjs` enforces more than the layer direction. It rejects `node:` imports and `as` casts in `src/`, dead exports, tables nothing queries, computed or duplicated Workflow step names, preview bindings that drift from the top-level ones, and repo paths named in the docs that no longer exist.

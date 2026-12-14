@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { ACTIONS } from "../../../../src/core/actions.ts";
+	import { proposedActionOf } from "../../../../src/core/console.ts";
 	import { live } from "#lib/live.svelte.ts";
 	import type { RunView } from "#lib/types.ts";
-	import Diagnosis from "./Diagnosis.svelte";
-	import { shortId } from "./util.ts";
+	import { percent, score, shortId } from "./util.ts";
 
 	let { run }: { run: RunView } = $props();
 
@@ -10,8 +11,15 @@
 	let error = $state<string | null>(null);
 	let input = $state<HTMLInputElement>();
 
+	const proposal = $derived(run.proposal);
+	const actionId = $derived(proposal ? proposedActionOf(proposal) : null);
+	const action = $derived(actionId ? ACTIONS[actionId] : null);
 	const proposed = $derived(run.guardChecks.find((c) => c.phase === "decide" && c.name === "outcome_proposed"));
 	const reasons = $derived(run.guardChecks.filter((c) => c.phase === "decide" && !c.passed));
+
+	const label = "font-label text-label-sm text-on-surface-variant";
+	const body = "font-body text-body-md text-on-surface text-pretty";
+	const badge = "px-gutter-sm py-gutter-xs rounded-sm font-label text-label-sm shrink-0";
 
 	function decide(approved: boolean) {
 		const by = approver.trim();
@@ -26,43 +34,108 @@
 	}
 </script>
 
-<section aria-label="Approval needed" role="alert" class="p-gutter-lg rounded-md bg-secondary-container border border-outline-variant flex flex-col gap-gutter-md animate-smooth-reveal">
-	<div class="flex items-center gap-gutter-sm">
-		<span class="material-symbols-outlined text-on-secondary-container" aria-hidden="true">gavel</span>
-		<h2 class="font-title text-title-sm text-on-secondary-container">Approval needed</h2>
-	</div>
-	<p class="font-body text-body-md text-on-surface text-pretty">Run {shortId(run.id)}: {proposed?.detail ?? "a proposed action"}.</p>
-	{#if run.proposal}<Diagnosis proposal={run.proposal} compact />{/if}
-	{#if reasons.length > 0}
-		<div class="flex flex-col gap-gutter-xs">
-			<span class="font-label text-label-sm text-on-secondary-container">Held by</span>
-			<ul class="flex flex-col gap-gutter-xs font-body text-body-md text-on-surface">
-				{#each reasons as c, i (i)}<li><code class="font-mono text-mono-sm">{c.name}</code> {c.detail}</li>{/each}
-			</ul>
+<section aria-label="Approval gate" role="alert" class="rounded-md bg-surface-container border border-primary overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-outline-variant animate-smooth-reveal">
+	<div class="md:col-span-7 p-gutter-md flex flex-col justify-between gap-gutter-sm">
+		<div class="flex flex-col gap-gutter-sm">
+			<div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+				<div class="flex items-center gap-gutter-sm">
+					<span class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-mono text-mono-sm">STEP 05 · GATE</span>
+					<h2 class="font-title text-title-sm text-on-surface">{proposal?.source === "kedb" ? "Known error & proposed fix" : "Diagnosis & proposed fix"}</h2>
+				</div>
+				{#if proposal?.source === "llama" && proposal.outcome.status === "proposed"}
+					<span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">{percent(proposal.outcome.confidence)} confidence</span>
+				{:else if proposal?.source === "kedb"}
+					<span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">jaccard {score(proposal.overlap.jaccard)}</span>
+				{/if}
+			</div>
+
+			<dl class="grid grid-cols-1 gap-gutter-xs">
+				{#if proposal?.source === "kedb"}
+					<div class="flex flex-col">
+						<dt class={label}>Matched known error</dt>
+						<dd class="font-mono text-mono-sm text-on-surface" title={proposal.knownErrorId}>{shortId(proposal.knownErrorId)} · containment {score(proposal.overlap.containment)}</dd>
+					</div>
+				{:else if proposal?.outcome.status === "proposed"}
+					<div class="flex flex-col">
+						<dt class={label}>Summary</dt>
+						<dd class={body}>{proposal.outcome.summary}</dd>
+					</div>
+					<div class="flex flex-col">
+						<dt class={label}>Root cause</dt>
+						<dd class={body}>{proposal.outcome.rootCause}</dd>
+					</div>
+				{:else}
+					<div class="flex flex-col">
+						<dt class={label}>Proposal</dt>
+						<dd class={body}>{proposed?.detail ?? "No action proposed."}</dd>
+					</div>
+				{/if}
+				{#if reasons.length > 0}
+					<div class="flex flex-col">
+						<dt class={label}>Held by</dt>
+						<dd>
+							<ul class="flex flex-col gap-gutter-xs {body}">
+								{#each reasons as c, i (i)}<li><code class="font-mono text-mono-sm">{c.name}</code> {c.detail}</li>{/each}
+							</ul>
+						</dd>
+					</div>
+				{/if}
+			</dl>
 		</div>
-	{/if}
+
+		{#if actionId && action}
+			<div class="px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+				<div class="flex items-center gap-gutter-sm min-w-0">
+					<span class={label}>Playbook:</span>
+					<code class="font-mono text-mono-sm text-on-surface break-all">{actionId}</code>
+				</div>
+				<span class="font-mono text-mono-sm text-on-surface-variant">{action.scope} scope</span>
+			</div>
+		{/if}
+	</div>
+
 	<form
-		class="flex flex-col gap-gutter-sm"
+		class="md:col-span-5 p-gutter-md bg-surface-container-low flex flex-col justify-between gap-gutter-sm"
 		onsubmit={(e) => {
 			e.preventDefault();
 			decide(true);
 		}}
 	>
-		<div class="flex flex-wrap items-center gap-gutter-sm">
+		<div class="flex flex-col gap-gutter-xs">
+			<div class="flex items-center justify-between gap-gutter-xs">
+				<span class="font-label text-label-lg text-on-surface">Operator sign-off</span>
+				{#if action}
+					<span class="{badge} {action.reversible ? 'bg-tertiary-container text-on-tertiary-container' : 'bg-secondary-container text-on-secondary-container'}">{action.reversible ? "Reversible" : "Non-reversible"}</span>
+				{/if}
+			</div>
+			<p class="font-body text-body-md text-on-surface-variant text-pretty">
+				{#if action}{action.label}. {action.reversible ? "Can be undone afterwards." : "Cannot be undone once executed."}{:else}Approving lets the run continue to apply.{/if}
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-gutter-sm">
 			<input
 				bind:this={input}
 				bind:value={approver}
 				oninput={() => approver.trim() && (error = null)}
 				type="text"
-				aria-label="Approver"
+				aria-label="Approver name"
 				placeholder="Your name"
 				aria-invalid={error ? "true" : undefined}
 				aria-describedby="approver-error"
-				class="flex-1 min-w-40 px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary aria-invalid:border-error"
+				class="w-full px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant font-body text-body-md text-on-surface placeholder:text-on-surface-variant focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-invalid:border-error"
 			/>
-			<button type="submit" disabled={live.busy} class="px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg hover:bg-primary-container active:translate-y-px transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50">Approve</button>
-			<button type="button" disabled={live.busy} onclick={() => decide(false)} class="px-gutter-lg py-gutter-sm rounded bg-error-container text-on-error-container border border-error font-label text-label-lg active:translate-y-px transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error disabled:opacity-50">Reject</button>
+			<p id="approver-error" class="font-body text-body-md text-error" hidden={!error}>{error}</p>
+			<div class="grid grid-cols-2 gap-gutter-sm">
+				<button type="submit" disabled={live.busy} class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-primary text-on-primary hover:bg-primary-container active:translate-y-px transition-colors duration-state-change ease-out font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50">
+					<span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+					<span>Approve</span>
+				</button>
+				<button type="button" disabled={live.busy} onclick={() => decide(false)} class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant text-error hover:border-error hover:bg-error-container hover:text-on-error-container active:translate-y-px transition-colors duration-state-change ease-out font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error disabled:opacity-50">
+					<span class="material-symbols-outlined text-[16px]" aria-hidden="true">cancel</span>
+					<span>Reject</span>
+				</button>
+			</div>
 		</div>
-		<p id="approver-error" class="font-body text-body-md text-error" hidden={!error}>{error}</p>
 	</form>
 </section>

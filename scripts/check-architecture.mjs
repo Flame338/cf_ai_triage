@@ -11,7 +11,7 @@ const SIZE_EXEMPT = new Set(["src/luxcore/index.ts"]);
 
 const SIMULATION_NAMES = /\b(scenario|PostActionScenario|POST_ACTION_SCENARIOS|buildBurst|buildPostActionLines|injectBurst|writePostActionLines|emitPostAction)\b/;
 const SIMULATION_MODULES = new Set(["src/core/chaos.ts", "src/core/boundaries.ts", "src/core/effects.ts", "src/remediation/target.ts", "src/triage/simulator.ts", "src/triage/durable-object.ts"]);
-const TARGET_RPC = /\)\.(collectTelemetry|emitPostAction)\(/;
+const TARGET_RPC = /(?<!\btarget)\.(collectTelemetry|emitPostAction)\(/;
 const TARGET_MODULE = "src/remediation/target.ts";
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
@@ -66,6 +66,18 @@ for (const mod of src) {
 		const stripped = line.replace(/\/\/.*$/, "").replace(/`[^`]*`/g, "").replace(/"[^"]*"/g, "").replace(/'[^']*'/g, "");
 		if (/\bas\s+(?!const\b)[A-Za-z_{\[]/.test(stripped)) {
 			fail("no-type-assertions", mod.path, n, "Type assertion (`as`) bypasses boundary parsing.", "Parse and narrow the value in src/core/boundaries.ts instead of casting with `as`.");
+		}
+		const named = line.match(/\b(SANDBOXES|AI_BUDGET)\.getByName\(\s*([^,)]*)/);
+		if (named && !(named[1] === "SANDBOXES" ? /^`sandbox:\$\{/.test(named[2]) : named[2] === "AI_BUDGET_NAME")) {
+			fail(
+				"sandbox-naming",
+				mod.path,
+				n,
+				named[1] === "SANDBOXES" ? `SANDBOXES.getByName(${named[2]}) reaches an object outside the visitor's sandbox.` : `AI_BUDGET.getByName(${named[2]}) is not the one global budget.`,
+				named[1] === "SANDBOXES"
+					? "Name the object `sandbox:${sid}` with a sid from resolveSession in src/http/session.ts (or a run's params.sandbox), so one visitor never reads another's state."
+					: "Use AI_BUDGET_NAME from src/core/budget.ts; a second budget object would split the global count and lift the daily cap.",
+			);
 		}
 		if (mod.path.startsWith("src/core/") && CORE_FORBIDDEN.test(line.replace(/\/\/.*$/, ""))) {
 			fail("pure-core", mod.path, n, `Functional Core names a runtime handle (${line.match(CORE_FORBIDDEN)[1]}).`, "Pass plain data into src/core/ and keep storage, workflow and binding handles in a shell folder.");
@@ -149,6 +161,7 @@ const bindingsOf = (env) => ({
 	durable_objects: Object.fromEntries((env.durable_objects?.bindings ?? []).map((b) => [b.name, b.class_name])),
 	workflows: Object.fromEntries((env.workflows ?? []).map((w) => [w.binding, w.class_name])),
 	ai: env.ai ? { [env.ai.binding]: "ai" } : {},
+	ratelimits: Object.fromEntries((env.ratelimits ?? []).map((r) => [r.name, JSON.stringify(r.simple)])),
 	vars: env.vars ?? {},
 	...Object.fromEntries(["kv_namespaces", "r2_buckets", "d1_databases", "queues", "services"].map((k) => [k, Object.fromEntries((env[k] ?? []).map((b) => [b.binding, k]))])),
 });
@@ -158,6 +171,17 @@ for (const kind of Object.keys(top)) {
 	const a = JSON.stringify(Object.entries(top[kind]).sort());
 	const b = JSON.stringify(Object.entries(preview[kind]).sort());
 	if (a !== b) fail("wrangler-parity", "wrangler.jsonc", null, `${kind} differs: top-level ${a}, previews ${b}.`, `Mirror the top-level ${kind} under "previews", then run npm run cf-typegen.`);
+}
+const limitPeriod = Number(readFileSync(join(root, "src/http/admission.ts"), "utf8").match(/const LIMIT_PERIOD_S = (\d+);/)?.[1]);
+for (const r of [...(wrangler.ratelimits ?? []), ...(wrangler.previews?.ratelimits ?? [])]) {
+	if (r.simple?.period !== limitPeriod) {
+		fail("ratelimit-period", "wrangler.jsonc", null, `Rate limiter ${r.name} counts over ${r.simple?.period} s, but Retry-After says ${limitPeriod} s.`, "Set every ratelimits period to LIMIT_PERIOD_S in src/http/admission.ts, or change that constant to match.");
+	}
+}
+for (const r of wrangler.ratelimits ?? []) {
+	if ((wrangler.previews?.ratelimits ?? []).some((p) => p.namespace_id === r.namespace_id)) {
+		fail("wrangler-parity", "wrangler.jsonc", null, `Preview rate limiter reuses production namespace_id ${r.namespace_id}.`, "Give each preview rate limiter its own namespace_id so preview traffic never counts against production.");
+	}
 }
 for (const w of wrangler.workflows ?? []) {
 	if ((wrangler.previews?.workflows ?? []).some((p) => p.name === w.name)) {

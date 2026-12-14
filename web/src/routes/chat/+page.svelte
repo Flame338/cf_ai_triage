@@ -3,11 +3,13 @@
 	import { DefaultChatTransport } from "ai";
 	import { onMount, tick } from "svelte";
 	import { live } from "#lib/live.svelte.ts";
+	import { chatErrorText } from "#lib/api.ts";
 	import AssistantMessage from "#lib/chat/AssistantMessage.svelte";
 	import ConfirmCard, { type Card } from "#lib/chat/ConfirmCard.svelte";
 	import ContextPanel from "#lib/chat/ContextPanel.svelte";
 	import DocumentDrawer from "#lib/components/DocumentDrawer.svelte";
 	import { fromEntries, groundingOf, messageText, type ChatMessage } from "#lib/chat/grounding.ts";
+	import { shortId } from "#lib/incident/util.ts";
 
 	const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 	const APPROVER_KEY = "approver";
@@ -35,12 +37,15 @@
 	const last = $derived(chat.messages.at(-1));
 	const lastGrounding = $derived(last?.role === "assistant" ? groundingOf(last) : null);
 	const waiting = $derived(live.waitingRun);
-	const prompts = $derived([
-		"What's wrong right now?",
-		"How do I fix db pool exhaustion?",
-		"Did the fix work?",
-		...(waiting ? [`approve ${waiting.id}`, `reject ${waiting.id}`] : []),
-	]);
+	// Buttons show a short run id and send the full one: a deployed id is 67 characters with nowhere to wrap.
+	const prompts = $derived(
+		[
+			"What's wrong right now?",
+			"How do I fix db pool exhaustion?",
+			"Did the fix work?",
+			...(waiting ? [`approve ${waiting.id}`, `reject ${waiting.id}`] : []),
+		].map((text) => ({ text, label: shortId(text) })),
+	);
 
 	function send(text: string) {
 		const message = text.trim();
@@ -102,7 +107,7 @@
 				card.state = "sent";
 			} else {
 				card.state = "failed";
-				card.note = lastGrounding?.reply ?? chat.error?.message ?? "It was not sent.";
+				card.note = lastGrounding?.reply ?? (chat.error ? chatErrorText(chat.error) : "It was not sent.");
 			}
 			return;
 		}
@@ -161,8 +166,8 @@
 		</div>
 		<section aria-label="Suggested prompts" class="hidden md:flex p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex-col gap-gutter-sm">
 			<h2 class="font-label text-label-lg text-on-surface">Suggested prompts</h2>
-			{#each prompts as prompt (prompt)}
-				<button type="button" class={promptClass} disabled={busy} onclick={() => send(prompt)}>{prompt}</button>
+			{#each prompts as { text, label } (text)}
+				<button type="button" class={promptClass} title={text} disabled={busy} onclick={() => send(text)}>{label}</button>
 			{/each}
 		</section>
 	</aside>
@@ -177,7 +182,7 @@
 		</header>
 
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-		<div bind:this={log} {onscroll} role="log" aria-live="polite" aria-label="Conversation" tabindex="0" class="p-gutter-md md:p-gutter-xl flex flex-col gap-gutter-lg max-h-[60vh] min-h-48 overflow-y-auto focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none">
+		<div bind:this={log} {onscroll} role="log" aria-live="polite" aria-label="Conversation" tabindex="0" class="p-gutter-md md:p-gutter-xl flex flex-col gap-gutter-lg max-h-[60vh] min-h-48 overflow-y-auto wrap-anywhere focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none">
 			{#if chat.messages.length === 0}
 				<p class="font-body text-body-md text-on-surface-variant">No messages yet. Ask what is wrong, or what to do about it.</p>
 			{/if}
@@ -204,14 +209,14 @@
 
 		{#if chat.error}
 			<div role="alert" class="mx-gutter-md md:mx-gutter-xl mb-gutter-md px-gutter-md py-gutter-sm rounded border border-error flex flex-wrap items-center justify-between gap-gutter-sm">
-				<p class="font-body text-body-md text-error">{chat.error.message || "The assistant is unavailable; try again shortly."}</p>
+				<p class="font-body text-body-md text-error">{chatErrorText(chat.error)}</p>
 				<button type="button" onclick={() => void chat.regenerate({ body: { approver: approver.trim() || undefined } })} disabled={busy} class="px-gutter-md py-gutter-xs rounded border border-outline-variant font-label text-label-lg text-on-surface hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none">Retry</button>
 			</div>
 		{/if}
 
 		<div class="md:hidden px-gutter-md pb-gutter-sm flex gap-gutter-sm overflow-x-auto" role="group" aria-label="Suggested prompts">
-			{#each prompts as prompt (prompt)}
-				<button type="button" disabled={busy} onclick={() => send(prompt)} class="shrink-0 px-gutter-md py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant font-label text-label-sm text-on-surface focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-60">{prompt}</button>
+			{#each prompts as { text, label } (text)}
+				<button type="button" title={text} disabled={busy} onclick={() => send(text)} class="shrink-0 px-gutter-md py-gutter-xs rounded-full bg-surface-container-low border border-outline-variant font-label text-label-sm text-on-surface focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none disabled:opacity-60">{label}</button>
 			{/each}
 		</div>
 

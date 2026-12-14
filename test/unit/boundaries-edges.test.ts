@@ -8,6 +8,7 @@ import {
 	decodeKillSwitch,
 	decodeModelText,
 	decodeRemediationParams,
+	decodeRemediationRequest,
 	decodeSources,
 	decodeStabilizationSeconds,
 	isFailureType,
@@ -115,13 +116,22 @@ describe("small decoders", () => {
 		expect(decodeKillSwitch(null).ok).toBe(false);
 	});
 
-	it("decodeRemediationParams defaults to heals and rejects other scenarios", () => {
-		expect(decodeRemediationParams(undefined)).toEqual({ ok: true, value: { scenario: "heals" } });
-		expect(decodeRemediationParams(null)).toEqual({ ok: true, value: { scenario: "heals" } });
-		expect(decodeRemediationParams({})).toEqual({ ok: true, value: { scenario: "heals" } });
-		expect(decodeRemediationParams({ scenario: "silent" })).toEqual({ ok: true, value: { scenario: "silent" } });
-		expect(decodeRemediationParams({ scenario: "explodes" })).toEqual({ ok: false, error: "scenario must be one of heals, persists, silent" });
-		expect(decodeRemediationParams([])).toEqual({ ok: false, error: "expected a JSON object" });
+	it("decodeRemediationRequest defaults to heals and rejects other scenarios", () => {
+		expect(decodeRemediationRequest(undefined)).toEqual({ ok: true, value: { scenario: "heals" } });
+		expect(decodeRemediationRequest(null)).toEqual({ ok: true, value: { scenario: "heals" } });
+		expect(decodeRemediationRequest({})).toEqual({ ok: true, value: { scenario: "heals" } });
+		expect(decodeRemediationRequest({ scenario: "silent" })).toEqual({ ok: true, value: { scenario: "silent" } });
+		expect(decodeRemediationRequest({ scenario: "explodes" })).toEqual({ ok: false, error: "scenario must be one of heals, persists, silent" });
+		expect(decodeRemediationRequest([])).toEqual({ ok: false, error: "expected a JSON object" });
+	});
+
+	it("decodeRemediationParams needs a v4 session id and keeps the scenario rules", () => {
+		const sandbox = "00000000-0000-4000-8000-000000000000";
+		expect(decodeRemediationParams({ sandbox })).toEqual({ ok: true, value: { scenario: "heals", sandbox } });
+		expect(decodeRemediationParams({ sandbox, scenario: "explodes" }).ok).toBe(false);
+		for (const bad of [{}, { sandbox: "triage" }, { sandbox: "00000000-0000-1000-8000-000000000000" }, null]) {
+			expect(decodeRemediationParams(bad)).toEqual({ ok: false, error: "sandbox must be a session id" });
+		}
 	});
 
 	it("decodeApprovalAnswer trims the approver and bounds it at 64 characters", () => {

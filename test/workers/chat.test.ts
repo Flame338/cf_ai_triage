@@ -1,5 +1,6 @@
-import { SELF, env, introspectWorkflowInstance, runInDurableObject } from "cloudflare:test";
+import { env, introspectWorkflowInstance, runInDurableObject } from "cloudflare:test";
 import { insertRemediation, selectLatestRunOutcome } from "../../src/store/audit";
+import { visit, sandbox, createRun, signed } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHandler, type ConsoleEvent, type ConsoleState } from "../../src/index";
 import type { ChatEntry, VerifiedReply } from "../../src/core/chat";
@@ -13,6 +14,7 @@ interface ChatResponse extends VerifiedReply {
 	messages: ChatEntry[];
 }
 
+/** A stand-in for Workers AI that records each prompt and answers from it. */
 function fakeModel(answer: (prompt: ChatMessage[]) => unknown): ModelRunner & { prompts: ChatMessage[][] } {
 	const prompts: ChatMessage[][] = [];
 	const run = async (messages: ChatMessage[]) => {
@@ -22,24 +24,25 @@ function fakeModel(answer: (prompt: ChatMessage[]) => unknown): ModelRunner & { 
 	return Object.assign(run, { prompts });
 }
 
+/** The ids the prompt listed inside <documents>, in order. */
 function shownIds(prompt: ChatMessage[]): string[] {
 	const block = prompt[prompt.length - 1].content.match(/<documents>([\s\S]*)<\/documents>/)?.[1] ?? "";
 	return [...block.matchAll(/^\[([^\]]+)\]/gm)].map((m) => m[1]);
 }
 
-function ask(model: ModelRunner, body: unknown, method = "POST"): Promise<Response> {
+async function ask(model: ModelRunner, body: unknown, method = "POST"): Promise<Response> {
 	const request = new Request(`${BASE}/api/chat`, { method, body: method === "POST" ? JSON.stringify(body) : undefined });
-	return createHandler(() => model).fetch(request, env);
+	return createHandler(() => model).fetch(await signed(request), env);
 }
 
 function history(): Promise<ChatEntry[]> {
-	return env.MY_DURABLE_OBJECT.getByName("triage")
+	return sandbox()
 		.chatContext("history")
 		.then((c) => c.history);
 }
 
 async function listen() {
-	const res = await SELF.fetch(`${BASE}/api/ws`, { headers: { Upgrade: "websocket" } });
+	const res = await visit(`${BASE}/api/ws`, { headers: { Upgrade: "websocket" } });
 	const ws = res.webSocket;
 	if (ws === null) throw new Error("no WebSocket in the upgrade response");
 	const events: ConsoleEvent[] = [];
@@ -58,8 +61,8 @@ async function listen() {
 
 describe("POST /api/chat", () => {
 	beforeEach(async () => {
-		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
-		expect((await SELF.fetch(`${BASE}/api/chaos/db_pool_exhaustion`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/chaos/db_pool_exhaustion`, { method: "POST" })).status).toBe(200);
 	});
 
 	it("answers from retrieved runbooks, stores the turn and pushes it to the console", async () => {
@@ -87,7 +90,7 @@ describe("POST /api/chat", () => {
 		]);
 
 		expect((await history()).slice(-2)).toEqual(body.messages);
-		const state = (await (await SELF.fetch(`${BASE}/api/state`)).json()) as ConsoleState;
+		const state = (await (await visit(`${BASE}/api/state`)).json()) as ConsoleState;
 		expect(state.chat.slice(-2)).toEqual(body.messages);
 		await waitFor((e) => e.type === "chat");
 		expect(events).toContainEqual({ type: "chat", replace: false, messages: body.messages });
@@ -99,7 +102,7 @@ describe("POST /api/chat", () => {
 	});
 
 	it("tells the model about the current incident's remediation, not the previous one's", async () => {
-		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+		const stub = sandbox();
 		await runInDurableObject(stub, (_instance, state) => {
 			const sql = state.storage.sql;
 			const { id } = sql.exec<{ id: string }>("SELECT id FROM incidents WHERE resolved_at IS NULL").one();
@@ -115,8 +118,8 @@ describe("POST /api/chat", () => {
 		const cited = (await (await ask(fakeModel(() => "Not yet; the verdict is pending [state]."), { message: "Did the fix work?" })).json()) as ChatResponse;
 		expect(cited).toMatchObject({ reply: "Not yet; the verdict is pending [state].", citedIds: ["state"], droppedIds: [], sources: [] });
 
-		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
-		expect((await SELF.fetch(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/chaos/upstream_502_cascade`, { method: "POST" })).status).toBe(200);
 		expect(await stateBlock()).toBe("health: DEGRADED (upstream_502_cascade)\nlatest remediation: none; nothing has been applied to this incident yet, so there is no fix to verify");
 	});
 
@@ -138,14 +141,14 @@ describe("POST /api/chat", () => {
 	});
 
 	it("gives the newest learned postmortem for the last incident's failure type a slot, after the fix has healed it", async () => {
-		const stub = env.MY_DURABLE_OBJECT.getByName("triage");
+		const stub = sandbox();
 		const unrelatedToQuestion = "Mitigation: drained idle sessions.";
 		const learned = (id: string, failureType: "db_pool_exhaustion" | "upstream_502_cascade", createdAtMs: number) =>
 			stub.upsertDocument({ id, kind: "postmortem", failureType, title: "generated", body: unrelatedToQuestion, createdAtMs });
 		await learned("pm-learned-older", "db_pool_exhaustion", 1_000);
 		await learned("pm-learned-newest", "db_pool_exhaustion", 2_000);
 		await learned("pm-learned-other", "upstream_502_cascade", 3_000);
-		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
 
 		const model = fakeModel(() => "Draining idle sessions fixed it [pm-learned-newest].");
 		const res = await ask(model, { message: "what fixed the last pool exhaustion?" });
@@ -191,7 +194,7 @@ describe("POST /api/chat", () => {
 		expect((await ask(fakeModel(() => "an answer"), { message: "a question" })).status).toBe(200);
 		expect(await history()).toHaveLength(2);
 		const { ws, events, waitFor } = await listen();
-		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
 		await waitFor((e) => e.type === "chat");
 		expect(events).toContainEqual({ type: "chat", replace: true, messages: [] });
 		expect(await history()).toEqual([]);
@@ -218,10 +221,10 @@ describe("approving a run from chat", () => {
 	};
 
 	beforeEach(async () => {
-		expect((await SELF.fetch(`${BASE}/api/kill-switch`, { method: "POST", body: JSON.stringify({ enabled: false }) })).status).toBe(200);
-		expect((await SELF.fetch(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
-		await env.MY_DURABLE_OBJECT.getByName("triage").forgetKnownErrors();
-		expect((await SELF.fetch(`${BASE}/api/chaos/oom_memory_leak`, { method: "POST" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/kill-switch`, { method: "POST", body: JSON.stringify({ enabled: false }) })).status).toBe(200);
+		expect((await visit(`${BASE}/api/reset`, { method: "POST" })).status).toBe(200);
+		await sandbox().forgetKnownErrors();
+		expect((await visit(`${BASE}/api/chaos/oom_memory_leak`, { method: "POST" })).status).toBe(200);
 	});
 
 	it("holds the command, drops it on any other message, and applies the run once confirmed", async () => {
@@ -231,7 +234,7 @@ describe("approving a run from chat", () => {
 			await m.disableSleeps();
 			await m.mockStepResult({ name: "llama-diagnose" }, rollback);
 		});
-		await env.REMEDIATION_WORKFLOW.create({ id: "chat-run-1", params: {} });
+		await createRun({ id: "chat-run-1", params: {} });
 		await instance.waitForStepResult({ name: "decide-approval" });
 
 		const model = fakeModel(() => "Ask the on-call engineer [state].");
@@ -241,12 +244,14 @@ describe("approving a run from chat", () => {
 			return ((await res.json()) as ChatResponse).reply;
 		};
 
+		// Said in other words, the model answers and nothing is held.
 		await say("yes approve it");
 		expect(model.prompts).toHaveLength(1);
 		expect(await say("confirm")).toContain("Nothing is waiting");
 		expect(await say("approve")).toContain("Nothing was held or sent");
 		expect(await say("approve no-such-run")).toContain("Nothing was held or sent");
 
+		// A held command is dropped by any message that is not exactly "confirm".
 		expect(await say("approve CHAT-RUN")).toContain("chat-run-1");
 		await say("what does a rollback do?");
 		expect(await say("confirm")).toContain("Nothing is waiting");
@@ -255,13 +260,15 @@ describe("approving a run from chat", () => {
 		expect(echo).toContain("chat-run-1");
 		expect(echo).toContain("rollback_last_deploy");
 		expect(echo).toContain("scope:");
+		// Only the two messages that were not commands reached the model.
 		expect(model.prompts).toHaveLength(2);
-		expect(await env.MY_DURABLE_OBJECT.getByName("triage").guardChecks("chat-run-1")).not.toContainEqual(expect.objectContaining({ phase: "approval" }));
+		expect(await sandbox().guardChecks("chat-run-1")).not.toContainEqual(expect.objectContaining({ phase: "approval" }));
 
 		expect(await say("confirm")).toContain("Sent the approval for run chat-run-1");
 		await instance.waitForStatus("complete");
 		expect(await instance.getOutput()).toMatchObject({ approval: { status: "approved", by: "chat" }, applied: { status: "applied", actionId: "rollback_last_deploy", approvedBy: "chat" } });
-		expect(await env.MY_DURABLE_OBJECT.getByName("triage").guardChecks("chat-run-1")).toContainEqual(expect.objectContaining({ phase: "apply", name: "permission", passed: true }));
+		// The apply step re-checked live health, as it does for an approval over HTTP.
+		expect(await sandbox().guardChecks("chat-run-1")).toContainEqual(expect.objectContaining({ phase: "apply", name: "permission", passed: true }));
 		expect(await say("confirm")).toContain("Nothing is waiting");
 	});
 
@@ -272,7 +279,7 @@ describe("approving a run from chat", () => {
 			await m.disableSleeps();
 			await m.mockStepResult({ name: "llama-diagnose" }, rollback);
 		});
-		await env.REMEDIATION_WORKFLOW.create({ id: "chat-run-2", params: {} });
+		await createRun({ id: "chat-run-2", params: {} });
 		await instance.waitForStepResult({ name: "decide-approval" });
 
 		const model = fakeModel(() => "unused");
@@ -300,7 +307,7 @@ describe("approving a run from chat", () => {
 
 describe("selectLatestRunOutcome", () => {
 	it("returns the newest incident's latest run with its verdict, or pending, and nothing for a new incident", async () => {
-		await runInDurableObject(env.MY_DURABLE_OBJECT.getByName("chat-outcome"), (_instance, state) => {
+		await runInDurableObject(env.SANDBOXES.getByName("chat-outcome"), (_instance, state) => {
 			const sql = state.storage.sql;
 			expect(selectLatestRunOutcome(sql)).toBeNull();
 			sql.exec("INSERT INTO incidents (id, status, summary, opened_at) VALUES ('inc-1', 'open', 'test', 1)");

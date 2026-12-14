@@ -18,8 +18,29 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 	}
 	const resp = await fetch(path, init);
 	const data: Record<string, unknown> = await resp.json().catch(() => ({}));
-	if (!resp.ok) throw new ApiError(typeof data.error === "string" ? data.error : `HTTP ${resp.status}`, resp.status, data);
+	if (!resp.ok) throw new ApiError(errorOf(resp.status, data), resp.status, data);
 	return data as T;
+}
+
+/** The server's reason, with the status that says whether waiting helps: 429 is this sandbox's rate, 503 the shared AI budget. */
+function errorOf(status: number, data: Record<string, unknown>): string {
+	const reason = typeof data.error === "string" ? data.error : `HTTP ${status}`;
+	if (status === 429) return `Rate limited: ${reason}`;
+	if (status === 503) return `Unavailable: ${reason}`;
+	return reason;
+}
+
+/** A chat stream error carries the response body as its message; show the JSON reason when there is one. */
+export function chatErrorText(error: Error | undefined): string {
+	const fallback = "The assistant is unavailable; try again shortly.";
+	if (error === undefined || error.message === "") return fallback;
+	try {
+		const data: unknown = JSON.parse(error.message);
+		if (typeof data === "object" && data !== null && "error" in data && typeof data.error === "string") return data.error;
+	} catch {
+		// Not JSON: a message from the stream itself.
+	}
+	return error.message;
 }
 
 export interface SearchResponse {

@@ -1,4 +1,5 @@
-import { SELF, env, introspectWorkflowInstance } from "cloudflare:test";
+import { env, introspectWorkflowInstance } from "cloudflare:test";
+import { visit, createRun } from "./session";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ConsoleEvent, ConsoleState, RunView } from "../../src/index";
 import type { DiagnoseOutcome } from "../../src/core/diagnosis";
@@ -6,11 +7,11 @@ import type { DiagnoseOutcome } from "../../src/core/diagnosis";
 const BASE = "https://triage.test";
 
 function post(path: string, body?: unknown): Promise<Response> {
-	return SELF.fetch(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+	return visit(`${BASE}${path}`, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
 async function get<T>(path: string): Promise<T> {
-	const res = await SELF.fetch(`${BASE}${path}`);
+	const res = await visit(`${BASE}${path}`);
 	expect(res.status).toBe(200);
 	return (await res.json()) as T;
 }
@@ -22,7 +23,7 @@ const rollback: DiagnoseOutcome = {
 };
 
 async function listen() {
-	const res = await SELF.fetch(`${BASE}/api/ws`, { headers: { Upgrade: "websocket" } });
+	const res = await visit(`${BASE}/api/ws`, { headers: { Upgrade: "websocket" } });
 	const ws = res.webSocket;
 	if (ws === null) throw new Error("no WebSocket in the upgrade response");
 	const events: ConsoleEvent[] = [];
@@ -55,7 +56,7 @@ describe("console state projection", () => {
 		expect((await get<ConsoleState>("/api/state")).killSwitch).toBe(true);
 		expect(await get("/api/kill-switch")).toEqual({ enabled: true });
 
-		expect((await SELF.fetch(`${BASE}/api/known-errors`, { method: "DELETE" })).status).toBe(200);
+		expect((await visit(`${BASE}/api/known-errors`, { method: "DELETE" })).status).toBe(200);
 		await waitFor((e) => e.type === "knownErrors");
 		ws.close(1000, "done");
 	});
@@ -69,7 +70,7 @@ describe("console state projection", () => {
 			await m.disableSleeps();
 			await m.mockStepResult({ name: "llama-diagnose" }, rollback);
 		});
-		await env.REMEDIATION_WORKFLOW.create({ id: "reload-1", params: {} });
+		await createRun({ id: "reload-1", params: {} });
 		await instance.waitForStepResult({ name: "decide-approval" });
 		await waitFor((e) => e.type === "run" && e.runId === "reload-1");
 
@@ -112,7 +113,7 @@ describe("console state projection", () => {
 			await m.disableSleeps();
 			await m.mockStepResult({ name: "llama-diagnose" }, autoFix);
 		});
-		await env.REMEDIATION_WORKFLOW.create({ id: "reconnect-1", params: {} });
+		await createRun({ id: "reconnect-1", params: {} });
 		await instance.waitForStatus("complete");
 		await second.waitFor((e) => e.type === "knownErrors");
 

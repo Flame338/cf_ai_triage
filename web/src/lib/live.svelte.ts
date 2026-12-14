@@ -37,8 +37,11 @@ class LiveConsole {
 	start() {
 		if (this.#started) return;
 		this.#started = true;
-		this.loadAll().catch((error) => this.#say(`State unavailable: ${errorText(error)}`, true));
-		this.#connect();
+		// The first request alone: a new visitor's sandbox cookie is minted by it, so every later request and
+		// the socket land in that one sandbox instead of each minting its own.
+		this.loadAll()
+			.catch((error) => this.#say(`State unavailable: ${errorText(error)}`, true))
+			.finally(() => this.#connect());
 		const recover = () => {
 			if (this.connection === "open") return;
 			this.#retryMs = 1000;
@@ -52,8 +55,8 @@ class LiveConsole {
 	}
 
 	async loadAll() {
-		const [state] = await Promise.all([api.state(), this.loadRuns(), this.loadKnownErrors()]);
-		this.#applyState(state);
+		this.#applyState(await api.state());
+		await Promise.all([this.loadRuns(), this.loadKnownErrors()]);
 	}
 
 	async loadRuns() {
@@ -84,9 +87,9 @@ class LiveConsole {
 	}
 
 	reset() {
-		return this.#act("Resetting the demo", async () => {
+		return this.#act("Resetting your sandbox", async () => {
 			this.#applyState(await api.reset());
-			return "Demo reset: logs cleared, health back to HEALTHY.";
+			return "Sandbox reset: logs cleared, health back to HEALTHY.";
 		});
 	}
 
