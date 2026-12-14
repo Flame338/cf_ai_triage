@@ -87,9 +87,9 @@
 			{#each run.stages as stage, i (stage.stage)}
 				{@const waiting = stage.stage === "approval" && run.awaitingApproval}
 				{@const extra = note(run, stage)}
-				<li aria-label="{STAGE_LABELS[stage.stage]}: {extra}" title={extra} aria-current={stage.state === "active" ? "step" : undefined} class="px-gutter-sm py-gutter-sm rounded border flex flex-wrap items-center justify-between gap-x-gutter-xs transition-colors duration-state-change ease-out {waiting ? 'bg-surface-container border-primary' : CARD[stage.state]}">
-					<span class="font-mono text-mono-sm min-w-0 {waiting ? 'text-on-surface' : HEAD[stage.state]}">{String(i + 1).padStart(2, "0")} · {STAGE_LABELS[stage.stage]}</span>
-					<span class="flex items-center gap-gutter-xs shrink-0 ml-auto">
+				<li aria-label="{STAGE_LABELS[stage.stage]}: {extra}" title={extra} aria-current={stage.state === "active" ? "step" : undefined} class="px-gutter-sm py-gutter-sm rounded border flex items-center justify-between gap-gutter-xs transition-colors duration-state-change ease-out {waiting ? 'bg-surface-container border-primary' : CARD[stage.state]}">
+					<span class="font-mono text-mono-sm min-w-0 truncate {waiting ? 'text-on-surface' : HEAD[stage.state]}">{String(i + 1).padStart(2, "0")} · {STAGE_LABELS[stage.stage]}</span>
+					<span class="flex items-center gap-gutter-xs shrink-0">
 						{#if extra !== stage.state && !waiting}<span class="font-label text-label-sm tabular-nums text-on-surface-variant">{extra}</span>{/if}
 						<span class="material-symbols-outlined text-[16px] {waiting ? 'text-secondary' : HEAD[stage.state]} {stage.state === 'active' && !waiting ? 'animate-spin' : ''}" aria-hidden="true">{waiting ? "pending" : STATE_ICON[stage.state]}</span>
 					</span>

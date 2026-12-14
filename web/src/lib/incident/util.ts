@@ -1,12 +1,12 @@
 import type { RunStage, RunView, StageState, Verdict } from "#lib/types.ts";
 
 export const STAGE_LABELS: Record<RunStage, string> = {
-	telemetry: "Read logs",
-	kedb: "Seen before?",
+	telemetry: "Logs",
+	kedb: "Lookup",
 	diagnose: "Diagnose",
-	decide: "Policy check",
+	decide: "Policy",
 	approval: "Approval",
-	apply: "Apply fix",
+	apply: "Apply",
 	stabilize: "Wait",
 	verify: "Verify",
 };

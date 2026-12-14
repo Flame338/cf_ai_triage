@@ -15,7 +15,7 @@
 	const running = $derived(live.liveRun !== null);
 	const disabled = $derived(live.busy || status !== "DEGRADED" || running);
 	const hint = $derived(
-		status === "HEALTHY" ? "Nothing to fix: inject a failure first." : running ? "A run is in progress. Watch its steps on the right." : status === "HEALING" ? "A fix is being verified." : "Starts a run that diagnoses the failure, picks a fix, applies it and checks it worked. A failure Triage has fixed before skips the diagnosis.",
+		status === "HEALTHY" ? "Nothing to fix: inject a failure first." : running ? "A run is in progress. Follow its steps in the Workflow run card." : status === "HEALING" ? "A fix is being verified." : "Starts a run that diagnoses the failure, picks a fix, applies it and checks it worked. A failure Triage has fixed before skips the diagnosis.",
 	);
 </script>
 
