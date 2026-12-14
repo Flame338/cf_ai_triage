@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { Lease } from "../../src/core/lease";
-import type { RequestSource, TargetError, TargetRequest, TargetRollback, TargetStats } from "../../src/core/target-api";
+import type { RequestSource, TargetDeploy, TargetError, TargetRequest, TargetRollback, TargetStats } from "../../src/core/target-api";
 import { RELEASES } from "./pricing";
 
 const KEEP_ROWS = 500;
@@ -97,13 +97,16 @@ export class TargetObject extends DurableObject<object> {
 		return sql.exec<{ version: number; config: string }>("SELECT version, config FROM deploys WHERE rolled_back_at IS NULL ORDER BY id DESC LIMIT 1").one();
 	}
 
-	deploy(version: number): { version: number; atMs: number } {
+	deploy(version: number, fence: number): TargetDeploy {
 		const release = RELEASES[version];
 		if (release === undefined) throw new RangeError(`no config release v${version}`);
 		const sql = this.open();
+		const newest = Number(sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'fence'").toArray()[0]?.value ?? 0);
+		if (fence < newest) return { status: "superseded" };
+		sql.exec("INSERT INTO meta (key, value) VALUES ('fence', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", String(fence));
 		const atMs = Date.now();
 		sql.exec("INSERT INTO deploys (version, config, deployed_at) VALUES (?, ?, ?)", version, JSON.stringify(release), atMs);
-		return { version, atMs };
+		return { status: "deployed", version, atMs };
 	}
 
 	/** Undoes the newest live deploy. The key makes a repeat return the first answer instead of undoing one more. */

@@ -142,8 +142,8 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	/** Deletes every chaos row and the chat, resolves the open incident, returns to HEALTHY and rebuilds the index in place, keeping sockets open. */
-	reset(): ConsoleState {
-		const { state } = this.writes.commit(
+	reset(): number {
+		return this.writes.mutate(
 			(sql) => clearIncidents(sql, Date.now()),
 			() => ({
 				index: "rebuild",
@@ -154,7 +154,6 @@ export class MyDurableObject extends DurableObject<Env> {
 				],
 			}),
 		);
-		return state ?? this.state();
 	}
 
 	state(): ConsoleState {

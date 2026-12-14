@@ -46,9 +46,10 @@ export function recordVerifyRequests(sql: SqlStorage, requests: readonly TargetR
 	return { docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
 }
 
-export function clearIncidents(sql: SqlStorage, nowMs: number): void {
+export function clearIncidents(sql: SqlStorage, nowMs: number): number {
 	deleteChaosLogs(sql);
 	deleteChatMessages(sql);
 	resolveOpenIncidents(sql, nowMs);
 	writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: nowMs });
+	return nextBurstNumber(sql);
 }

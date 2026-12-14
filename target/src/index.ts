@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { CAPABILITY_TOKEN, TARGET_HEADERS, type RequestSource, type TargetApi, type TargetError, type TargetRequest, type TargetRollback, type TargetStats } from "../../src/core/target-api";
+import { CAPABILITY_TOKEN, TARGET_HEADERS, type RequestSource, type TargetApi, type TargetDeploy, type TargetError, type TargetRequest, type TargetRollback, type TargetStats } from "../../src/core/target-api";
 import { quote, type PricingConfig } from "./pricing";
 
 import type { TargetObject } from "./object";
@@ -46,8 +46,8 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		return this.serve(sandbox, request.method, url.pathname, url.searchParams, "triage");
 	}
 
-	async deploy(sandbox: string, version: number): Promise<{ version: number; atMs: number }> {
-		return this.object(sandbox).deploy(version);
+	async deploy(sandbox: string, version: number, fence: number): Promise<TargetDeploy> {
+		return this.object(sandbox).deploy(version, fence);
 	}
 
 	async rollback(sandbox: string, key: string): Promise<TargetRollback> {
