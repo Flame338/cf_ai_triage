@@ -1,6 +1,10 @@
-import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
+import { createExecutionContext, env, runDurableObjectAlarm, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { priceRequest } from "../../src/core/target-api";
+import { priceRequest, TARGET_HEADERS } from "../../src/core/target-api";
+import TargetEntrypoint from "../src/index";
+
+/** The entrypoint Triage's binding calls, for its RPC methods; `SELF` is the public address. */
+const api = new TargetEntrypoint(createExecutionContext(), env);
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -8,7 +12,7 @@ const B = "00000000-0000-4000-8000-00000000000b";
 async function burst(sandbox: string, n = 4): Promise<number[]> {
 	const statuses: number[] = [];
 	for (let i = 0; i < n; i++) {
-		const response = await SELF.fetch(priceRequest(sandbox, i));
+		const response = await api.handle(sandbox, priceRequest(i));
 		await response.body?.cancel();
 		statuses.push(response.status);
 	}
@@ -19,8 +23,10 @@ const object = (sandbox: string) => env.TARGET_OBJECTS.getByName(`sandbox:${sand
 
 describe("checkout API", () => {
 	it("prices on config v1", async () => {
-		const response = await SELF.fetch(priceRequest(A, 0));
+		const response = await api.handle(A, priceRequest(0));
 		expect(response.status).toBe(200);
+		expect(response.headers.get(TARGET_HEADERS.configVersion)).toBe("1");
+		expect(response.headers.get(TARGET_HEADERS.requestId)).toMatch(/^[0-9a-f-]{36}$/);
 		expect(await response.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "15.00%", total: "20.40" });
 	});
 
@@ -62,15 +68,48 @@ describe("checkout API", () => {
 		expect(await burst(B, 1)).toEqual([200]);
 	});
 
-	it("answers 400 without a sandbox and 404 off the price route, and counts neither as a 5xx", async () => {
-		expect((await SELF.fetch("https://checkout.internal/price?sku=sku-tee")).status).toBe(400);
+	it("answers 404 off the price route and 400 for an unknown sku, and counts neither as a 5xx", async () => {
 		const sandbox = "00000000-0000-4000-8000-000000000004";
 		const since = Date.now();
-		const response = await SELF.fetch(new Request("https://checkout.internal/admin", { headers: { "X-Triage-Sandbox": sandbox } }));
-		expect(response.status).toBe(404);
-		const bad = await SELF.fetch(new Request("https://checkout.internal/price?sku=sku-none", { headers: { "X-Triage-Sandbox": sandbox } }));
-		expect(bad.status).toBe(400);
+		expect((await api.handle(sandbox, new Request("https://checkout.internal/admin"))).status).toBe(404);
+		expect((await api.handle(sandbox, new Request("https://checkout.internal/price?sku=sku-none"))).status).toBe(400);
 		expect(await object(sandbox).stats(since)).toEqual({ requests: 2, errors5xx: 0 });
+	});
+
+	it("records each request with what a caller needs to match it: id, route, status, config version, source and stack", async () => {
+		const sandbox = "00000000-0000-4000-8000-000000000006";
+		const since = Date.now();
+		await object(sandbox).deploy(2);
+		const response = await api.handle(sandbox, priceRequest(0));
+		expect(await response.json()).toMatchObject({ error: "internal error", message: "TypeError: config.discount.toFixed is not a function" });
+		const [record] = await object(sandbox).recentRequests(since);
+		expect(record).toMatchObject({ requestId: response.headers.get(TARGET_HEADERS.requestId), route: "GET /price", status: 500, configVersion: 2, source: "triage" });
+		expect(record.stack).toContain("TypeError");
+	});
+
+	it("serves a sandbox on its public capability URL, and nothing else on the public address", async () => {
+		const sandbox = "00000000-0000-4000-8000-000000000007";
+		const token = await api.capabilityToken(sandbox);
+		expect(token).toMatch(/^[0-9a-f]{32}$/);
+		expect(await api.capabilityToken(sandbox)).toBe(token);
+
+		const ok = await SELF.fetch(`https://target.test/p/${token}/price?sku=sku-tee&qty=1`);
+		expect(ok.status).toBe(200);
+		expect(ok.headers.get("Access-Control-Allow-Origin")).toBe("*");
+		expect(ok.headers.get("Access-Control-Expose-Headers")).toContain(TARGET_HEADERS.requestId);
+		await object(sandbox).deploy(2);
+		const broken = await SELF.fetch(`https://target.test/p/${token}/price?sku=sku-tee&qty=1`);
+		expect(broken.status).toBe(500);
+		const [, record] = await object(sandbox).recentRequests(0);
+		expect(record).toMatchObject({ requestId: broken.headers.get(TARGET_HEADERS.requestId), source: "public" });
+
+		expect((await SELF.fetch(`https://target.test/p/${"0".repeat(32)}/price`)).status).toBe(404);
+		expect((await SELF.fetch("https://target.test/p/not-a-token/price")).status).toBe(404);
+		expect((await SELF.fetch("https://target.test/price?sku=sku-tee", { headers: { "X-Triage-Sandbox": sandbox } })).status).toBe(404);
+		expect((await SELF.fetch(`https://target.test/p/${token}/price`, { method: "POST" })).status).toBe(404);
+		const preflight = await SELF.fetch(`https://target.test/p/${token}/price`, { method: "OPTIONS" });
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers.get("Access-Control-Allow-Methods")).toContain("GET");
 	});
 
 	it("forgets a sandbox a day after its last call, and starts again on v1", async () => {

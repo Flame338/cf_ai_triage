@@ -1,13 +1,14 @@
 /**
  * The checkout API Triage remediates: a real Worker whose bug is real code throwing real errors.
- * It has no public URL; only Triage reaches it, through its TARGET service binding. Deploy it before Triage.
+ * Triage reaches it through its TARGET service binding. Its workers.dev URL serves only capability URLs,
+ * GET /p/<token>/price, so a visitor can call their own sandbox's API from their browser. Deploy it before Triage.
  */
 {
 	"$schema": "../node_modules/wrangler/config-schema.json",
 	"name": "cf-ai-triage-target",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-12-08",
-	"workers_dev": false,
+	"workers_dev": true,
 	"preview_urls": false,
 	"migrations": [
 		{
@@ -23,6 +24,10 @@
 			}
 		]
 	},
+	// The deployed version's id goes on every response and record, so a visitor can match what they saw to what Triage shows.
+	"version_metadata": { "binding": "CF_VERSION_METADATA" },
+	// Calls per capability token on the public URL.
+	"ratelimits": [{ "name": "PUBLIC_LIMITER", "namespace_id": "3001", "simple": { "limit": 30, "period": 60 } }],
 	"observability": {
 		"enabled": true
 	}
