@@ -15,6 +15,7 @@ import { realAppCapability, realAppRequests } from "./http/real-app";
 import { specFor } from "./core/effects";
 import { remediationTarget, resetEverything } from "./remediation/target";
 import { resolveSession, withSession } from "./http/session";
+import { isPrivate, LIVE_ACCESS, resolvePrivateSession, type AccessDeps } from "./http/access";
 
 import { RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
 
@@ -27,11 +28,18 @@ const POSTMORTEMS = "/api/postmortems/";
 const DOCUMENTS = "/api/documents/";
 const APPROVAL_SUFFIX = "/approval";
 
-/** The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream. */
-export function createHandler(chatRunner: (env: Env) => ModelRunner, streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL)) {
+/**
+ * The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream.
+ * `access` fetches Cloudflare Access signing keys in private mode; tests hand in their own.
+ */
+export function createHandler(
+	chatRunner: (env: Env) => ModelRunner,
+	streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL),
+	access: AccessDeps = LIVE_ACCESS,
+) {
 	return {
 		fetch: async (request: Request, env: Env): Promise<Response> => {
-			const resolved = await resolveSession(request, env);
+			const resolved = isPrivate(env) ? await resolvePrivateSession(request, env, access) : await resolveSession(request, env);
 			if (!resolved.ok) return resolved.response;
 			return withSession(withDate(await route(request, env, resolved.session.sid, chatRunner(env), streamModel)), resolved.session);
 		},

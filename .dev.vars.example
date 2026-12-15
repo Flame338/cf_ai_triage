@@ -2,3 +2,5 @@
 SESSION_SECRET=replace-with-a-long-random-string
 # The checkout API's address when you run it locally: npx wrangler dev -c target/wrangler.jsonc --port 8790
 TARGET_PUBLIC_ORIGIN=http://localhost:8790
+# Local dev runs the public demo; wrangler dev has no Access in front of it.
+PRIVATE_MODE=off

@@ -48,6 +48,8 @@ const args = [
 	"--var",
 	"SESSION_SECRET:e2e-session-secret",
 	"--var",
+	"PRIVATE_MODE:off",
+	"--var",
 	"VERIFY_STABILIZATION_SECONDS:1",
 	"--var",
 	`TARGET_PUBLIC_ORIGIN:http://localhost:${port}`,

@@ -49,8 +49,10 @@
 		{ "name": "WRITE_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
 		{ "name": "SANDBOX_LIMITER", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } }
 	],
+	// ACCESS_TEAM_DOMAIN and ACCESS_AUD are only read in private mode, but listing them here makes
+	// `wrangler deploy` refuse to ship private mode before they are set, rather than ship a site that answers 503.
 	"secrets": {
-		"required": ["SESSION_SECRET"]
+		"required": ["SESSION_SECRET", "ACCESS_TEAM_DOMAIN", "ACCESS_AUD"]
 	},
 	// The checkout API in target/. Deploy it first: Wrangler refuses a binding to a Worker that does not exist.
 	"services": [{ "binding": "TARGET", "service": "cf-ai-triage-target" }],
@@ -67,6 +69,9 @@
 		"remote": true
 	},
 	"vars": {
+		// "on": every request needs a Cloudflare Access JWT for this app (src/http/access.ts), and each Access
+		// user gets one sandbox on every device. "off": the public demo, one sandbox per browser cookie.
+		"PRIVATE_MODE": "on",
 		// How long verify-healing waits after a fix before it reads the logs logged since.
 		"VERIFY_STABILIZATION_SECONDS": "30",
 		// The Workers AI Free plan allows 10,000 neurons per day.
@@ -113,6 +118,7 @@
 			"binding": "AI"
 		},
 		"vars": {
+			"PRIVATE_MODE": "on",
 			"VERIFY_STABILIZATION_SECONDS": "30",
 			"AI_DAILY_NEURONS": "8000",
 			"TARGET_PUBLIC_ORIGIN": "https://cf-ai-triage-target.outkast.workers.dev"

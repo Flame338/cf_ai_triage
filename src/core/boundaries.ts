@@ -154,7 +154,7 @@ export interface RemediationParams extends RemediationRequest {
 }
 
 declare const sessionIdBrand: unique symbol;
-/** Only isSessionId mints one, and the router only calls it on a signed cookie or crypto.randomUUID(). */
+/** Only isSessionId mints one, and the router only calls it on a signed cookie, crypto.randomUUID() or, in private mode, a hash of the Access user (src/http/access.ts). */
 export type SessionId = string & { readonly [sessionIdBrand]: true };
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

@@ -80,6 +80,8 @@ All state is written through the visitor's Durable Object. The Workflow keeps on
 
 ## Sandboxes and abuse limits
 
+`PRIVATE_MODE` in `wrangler.jsonc` chooses between two deployments. `"on"` puts Triage behind Cloudflare Access for its owner, with one sandbox per signed-in person: see `docs/private-mode.md`. `"off"` is the public demo this section describes.
+
 The demo has no login. Each visitor gets a sandbox. The Worker defends the Workers Free allowance (100,000 requests, 100,000 SQLite row writes and 10,000 neurons a day) against:
 - **Sybil**: visitors minting sandboxes to multiply quota.
 - **Denial of Wallet**: someone draining the paid AI calls.

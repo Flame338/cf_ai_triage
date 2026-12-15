@@ -17,7 +17,7 @@ export default defineConfig({
 						remoteBindings: false,
 						wrangler: { configPath: "./wrangler.jsonc" },
 						miniflare: {
-							bindings: { SESSION_SECRET: "test-session-secret", AI_DAILY_NEURONS: "1000000", TARGET_PUBLIC_ORIGIN: "https://target.test" },
+							bindings: { SESSION_SECRET: "test-session-secret", PRIVATE_MODE: "off", ACCESS_TEAM_DOMAIN: "https://triage-test.cloudflareaccess.com", ACCESS_AUD: "a".repeat(64), AI_DAILY_NEURONS: "1000000", TARGET_PUBLIC_ORIGIN: "https://target.test" },
 							ratelimits: {
 								AI_LIMITER: { namespace_id: "1001", simple: { limit: 10_000, period: 60 } },
 								WRITE_LIMITER: { namespace_id: "1002", simple: { limit: 10_000, period: 60 } },
