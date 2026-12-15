@@ -185,6 +185,8 @@ Imports point down this table. `npm run check` fails on an upward import.
 - `test/workers/`: `workerd` via `@cloudflare/vitest-plugin`. Drives the real Durable Object, routes and Workflow, with the target running beside Triage through its service binding.
 - `target/test/`: the checkout API alone.
 
+`npm run test:e2e` drives the built console in Chrome through break, remediate, verify, the KEDB fast path, the kill switch, reset, search and chat. It starts `wrangler dev --local` with fresh state and swaps Workers AI for a stub Worker (`web/e2e/ai-stub.mjs`) that returns a fixed diagnosis, so it needs no Cloudflare account. It fails on any browser error, failed request or 5xx. CI runs it as a second job.
+
 Workers tests use `introspectWorkflowInstance` to skip sleeps and script or fail `llama-diagnose`, so the whole loop runs without calling Workers AI. `.github/workflows/ci.yml` runs the same command on every PR and push to `main`.
 
 ## Prompt history
