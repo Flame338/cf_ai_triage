@@ -15,6 +15,7 @@
     "lint:arch": "node scripts/check-architecture.mjs",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
+    "test:e2e": "npm --prefix web run test:e2e",
     "check": "node scripts/check.mjs",
     "repomap": "node scripts/repomap.mjs",
     "prepare": "git config core.hooksPath .githooks",

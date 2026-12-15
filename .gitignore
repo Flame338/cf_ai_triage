@@ -174,3 +174,7 @@ dist
 
 # Built by test/build-target.mjs for the workers tests
 target/dist
+
+# Console e2e runs (web/e2e)
+web/e2e/.results/
+web/e2e/.report/
