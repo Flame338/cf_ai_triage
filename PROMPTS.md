@@ -2258,3 +2258,38 @@ Session `81f1a3bd-ec61-4416-b630-f95eb3b8e518` · commit `b5b6806`
 ```text
 Open the PR
 ```
+
+## 2026-12-15 17:23:47 +05:30
+
+Session `2f9c991a-937b-4136-8ff5-fb617a6b5ed8` · commit `132a1b6`
+
+```text
+/pstack:reframe 
+
+<pasted_content id="7729">
+Audit this repo for agent-scale SDLC. Treat code as inherited memory, verification as senses, mechanical constraints over review.
+
+Push up the pyramid: APIs/architecture > lints/CI > rules > comments.
+
+Kill viral anti-patterns agents copy. Add concrete run-and-observe paths. Prune stale rules. Design one tight failure→constraint loop.
+
+Report top 3-5 high-leverage tasks with file paths.
+</pasted_content id="7729">
+
+```
+
+## 2026-12-15 17:29:32 +05:30
+
+Session `2f9c991a-937b-4136-8ff5-fb617a6b5ed8` · commit `132a1b6`
+
+```text
+Close lint holes (1)
+```
+
+## 2026-12-15 17:34:24 +05:30
+
+Session `2f9c991a-937b-4136-8ff5-fb617a6b5ed8` · commit `132a1b6`
+
+```text
+Commit the working tree changes with a sensible message.
+```

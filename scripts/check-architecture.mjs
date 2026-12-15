@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { LAYERS } from "./layers.mjs";
-import { MODULE_LINE_BUDGETS, RATCHET_FLOOR, RATCHET_SLACK, RETIRED_WORKFLOW_STEPS, WORKFLOW_STEPS } from "./ratchets.mjs";
+import { MODULE_LINE_BUDGETS, RATCHET_FLOOR, RATCHET_SLACK, RETIRED_WORKFLOW_STEPS, TRUST_BOUNDARIES, WORKFLOW_STEPS } from "./ratchets.mjs";
 import { parseTree, root } from "./ts-surface.mjs";
 
 const ALLOWED_ROOT_JSON = new Set(["package.json", "package-lock.json", "tsconfig.json", "tsconfig.test.json"]);
@@ -69,10 +69,6 @@ for (const mod of src) {
 		}
 		if (!mod.path.startsWith("src/luxcore/") && /luxcore\.(mjs|wasm)/.test(line)) {
 			fail("luxcore-boundary", mod.path, n, "Direct import of generated LuxCore artifact.", 'Import from "../luxcore" instead of referencing luxcore.mjs or luxcore.wasm directly.');
-		}
-		const stripped = line.replace(/\/\/.*$/, "").replace(/`[^`]*`/g, "").replace(/"[^"]*"/g, "").replace(/'[^']*'/g, "");
-		if (/\bas\s+(?!const\b)[A-Za-z_{\[]/.test(stripped)) {
-			fail("no-type-assertions", mod.path, n, "Type assertion (`as`) bypasses boundary parsing.", "Parse and narrow the value in src/core/boundaries.ts instead of casting with `as`.");
 		}
 		const named = line.match(/\b(SANDBOXES|AI_BUDGET)\.getByName\(\s*([^,)]*)/);
 		if (named && !(named[1] === "SANDBOXES" ? /^`sandbox:\$\{/.test(named[2]) : named[2] === "AI_BUDGET_NAME")) {
@@ -244,6 +240,52 @@ for (const file of walk(join(root, "web", "src")).filter((f) => /\.(ts|svelte)$/
 		if (line.includes("material-symbols-outlined") && rel !== ICON_COMPONENT) fail("icon-font", rel, idx + 1, "Renders an icon outside Icon.svelte, where no IconName type checks it against the font subset.", "Use <Icon name=\"...\" /> from #lib/components/Icon.svelte.");
 	});
 }
+const TYPE_ASSERTION = /\bas\s+(?!const\b)[A-Za-z_{\[]/;
+const JSON_READ = /\bJSON\.parse\(|(?<!\bResponse)\.json\(\)/;
+const JSON_SOURCE = String.raw`(?:await\s+)?(?:JSON\.parse\(|[\w.]+\.json\(\))`;
+const UNKNOWN_READ = new RegExp(String.raw`:\s*unknown\s*=\s*${JSON_SOURCE}`);
+const DECODED_READ = new RegExp(String.raw`\b(?:decode\w*|parse\w*|trustServer)(?:<[^>]*>)?\(${JSON_SOURCE}`);
+const blank = (s) => s.replace(/[^\r\n]/g, " ");
+function scriptOf(path, text) {
+	if (!path.endsWith(".svelte")) return text;
+	let out = "";
+	let last = 0;
+	for (const m of text.matchAll(/(<script\b[^>]*>)([\s\S]*?)<\/script>/g)) {
+		const start = m.index + m[1].length;
+		out += blank(text.slice(last, start)) + m[2];
+		last = start + m[2].length;
+	}
+	return out + blank(text.slice(last));
+}
+function uncheckedReads(path, text) {
+	const code = scriptOf(path, text).replace(/\/\*[\s\S]*?\*\//g, blank);
+	const reads = [];
+	code.split(/\r?\n/).forEach((line, idx) => {
+		const stripped = line.replace(/\/\/.*$/, "").replace(/`[^`]*`/g, "").replace(/"[^"]*"/g, "").replace(/'[^']*'/g, "");
+		if (TYPE_ASSERTION.test(stripped)) reads.push({ rule: "no-type-assertions", line: idx + 1, message: "Type assertion (`as`) bypasses boundary parsing.", fix: "Narrow instead of casting: a decoder in src/core/boundaries.ts for data, a typed constant for a fixed list." });
+		if (!JSON_READ.test(stripped) || UNKNOWN_READ.test(stripped) || DECODED_READ.test(stripped)) return;
+		const assigned = stripped.match(/^\s*(\w+)\s*=\s*JSON\.parse\(/);
+		if (assigned && new RegExp(String.raw`\b${assigned[1]}:\s*unknown\b`).test(code)) return;
+		reads.push({ rule: "unchecked-json", line: idx + 1, message: "Reads JSON straight into a type, which TypeScript takes on trust (`any`)." });
+	});
+	return reads;
+}
+const readFix = "Read it as `unknown` and narrow it with a decoder in src/core/boundaries.ts. For the console's own /api data, wrap it in trustServer from web/src/lib/api.ts.";
+const readSources = [...src, ...target.filter((m) => m.path.startsWith("target/src/"))].map((m) => ({ path: m.path, text: m.text }));
+for (const file of walk(join(root, "web", "src")).filter((f) => /\.(ts|svelte)$/.test(f))) readSources.push({ path: file.slice(root.length + 1).replaceAll("\\", "/"), text: readFileSync(file, "utf8") });
+for (const { path, text } of readSources) {
+	const reads = uncheckedReads(path, text);
+	const allowed = TRUST_BOUNDARIES[path];
+	if (allowed === undefined) {
+		for (const r of reads) fail(r.rule, path, r.line, r.message, r.fix ?? readFix);
+	} else if (reads.length !== allowed.reads) {
+		fail("trust-boundary", path, reads[0]?.line ?? null, `Holds ${reads.length} unchecked reads; TRUST_BOUNDARIES allows exactly ${allowed.reads} (${allowed.reason}).`, reads.length > allowed.reads ? readFix : `Lower TRUST_BOUNDARIES["${path}"].reads in scripts/ratchets.mjs to ${reads.length}, or remove the entry at 0.`);
+	}
+}
+for (const path of Object.keys(TRUST_BOUNDARIES)) {
+	if (!readSources.some((s) => s.path === path)) fail("trust-boundary", "scripts/ratchets.mjs", null, `TRUST_BOUNDARIES names ${path}, which is not a scanned source file.`, "Remove the entry or point it at the file's current path.");
+}
+
 const iconNames = [...readFileSync(join(root, "web/src/lib/icons.ts"), "utf8").matchAll(/^\t"([a-z_]+)",\r?$/gm)].map((m) => m[1]).sort();
 const requestedIcons = readFileSync(join(root, "web/src/app.html"), "utf8").match(/icon_names=([a-z_,]+)/)?.[1] ?? "";
 if (requestedIcons !== iconNames.join(",")) fail("icon-font", "web/src/app.html", null, "The Material Symbols link requests a different set of icons than ICON_NAMES in web/src/lib/icons.ts, so some icons would render as their names.", `Set icon_names=${iconNames.join(",")} in the link.`);

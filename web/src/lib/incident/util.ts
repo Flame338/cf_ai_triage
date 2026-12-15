@@ -1,5 +1,7 @@
 import type { RunPhase, RunView, Verdict } from "#lib/types.ts";
 
+export const PHASE_ORDER: readonly RunPhase[] = ["logs", "diagnosis", "approval", "apply", "verify"];
+
 export const PHASE_LABELS: Record<RunPhase, string> = {
 	logs: "Logs",
 	diagnosis: "Diagnose",

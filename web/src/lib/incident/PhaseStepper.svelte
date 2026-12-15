@@ -1,12 +1,12 @@
 <script lang="ts">
 	import Icon from "#lib/components/Icon.svelte";
-	import type { PhaseView, RunPhase, RunView, StageState } from "#lib/types.ts";
+	import type { PhaseView, RunView, StageState } from "#lib/types.ts";
 	import type { IconName } from "#lib/icons.ts";
-	import { PHASE_LABELS } from "./util.ts";
+	import { PHASE_LABELS, PHASE_ORDER } from "./util.ts";
 
 	let { run, now }: { run: RunView | null; now: number } = $props();
 
-	const IDLE: PhaseView[] = (Object.keys(PHASE_LABELS) as RunPhase[]).map((phase) => ({ phase, state: "pending", startMs: null, endMs: null }));
+	const IDLE: PhaseView[] = PHASE_ORDER.map((phase) => ({ phase, state: "pending", startMs: null, endMs: null }));
 	const ICON: Record<StageState, IconName> = { done: "check_circle", failed: "cancel", active: "progress_activity", pending: "radio_button_unchecked", skipped: "remove" };
 	const TONE: Record<StageState, string> = {
 		done: "text-tertiary",
