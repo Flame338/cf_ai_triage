@@ -56,6 +56,11 @@
 		].map((text) => ({ text, label: shortId(text) })),
 	);
 
+	function abandoned(message: ChatMessage, index: number): boolean {
+		const streaming = busy && index === chat.messages.length - 1;
+		return !streaming && !answersCommand(index) && groundingOf(message) === null && messageText(message).trim() === "";
+	}
+
 	function answersCommand(index: number): boolean {
 		const asked = chat.messages[index - 1];
 		return asked?.role === "user" && isChatCommand(messageText(asked).trim());
@@ -210,7 +215,7 @@
 						<span class="font-label text-label-sm text-on-surface-variant">You</span>
 						<p class="font-body text-body-md text-on-surface whitespace-pre-wrap">{messageText(message)}</p>
 					</div>
-				{:else}
+				{:else if !abandoned(message, index)}
 					<AssistantMessage {message} command={answersCommand(index)} streaming={busy && index === chat.messages.length - 1} onopen={(id) => (openDoc = id)} />
 				{/if}
 			{/each}

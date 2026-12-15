@@ -29,7 +29,7 @@
 	<div class="flex items-center justify-between gap-gutter-sm">
 		<span class="font-label text-label-sm text-tertiary">
 			{#if command}Triage · command
-			{:else if !grounding}Workers AI · drafting
+			{:else if !grounding}Workers AI · {streaming ? "drafting" : "interrupted"}
 			{:else if grounding.citedIds.length}Workers AI · grounded in {grounding.citedIds.length} source{grounding.citedIds.length === 1 ? "" : "s"}
 			{:else}Workers AI · no sources cited{/if}
 		</span>
