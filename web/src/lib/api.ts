@@ -1,3 +1,4 @@
+import { isRecord } from "../../../src/core/boundaries";
 import type { ChaosResult, Document, ConsoleState, DebugStats, FailureType, Kind, KnownError, PostActionScenario, RunView, SearchHit, TargetRequest } from "./types.ts";
 
 export class ApiError extends Error {
@@ -28,8 +29,15 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 	const sent = Date.now();
 	const resp = await fetch(path, init);
 	syncClock(sent, resp.headers.get("date"));
-	const data: Record<string, unknown> = await resp.json().catch(() => ({}));
-	if (!resp.ok) throw new ApiError(errorOf(resp.status, data), resp.status, data);
+	const data: unknown = await resp.json().catch(() => ({}));
+	if (!resp.ok) {
+		const body = isRecord(data) ? data : {};
+		throw new ApiError(errorOf(resp.status, body), resp.status, body);
+	}
+	return trustServer<T>(data);
+}
+
+export function trustServer<T>(data: unknown): T {
 	return data as T;
 }
 

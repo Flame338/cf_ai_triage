@@ -25,6 +25,10 @@ export const RELEASES: Record<number, object> = {
 	2: { currency: "USD", discount: "15%", prices: PRICES },
 };
 
+export function trustPushedConfig(raw: string): PricingConfig {
+	return JSON.parse(raw);
+}
+
 export function quote(config: PricingConfig, sku: string, qty: number): Quote | null {
 	const unit = config.prices[sku];
 	if (unit === undefined || !Number.isInteger(qty) || qty < 1) return null;

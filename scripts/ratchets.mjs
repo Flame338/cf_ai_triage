@@ -27,3 +27,8 @@ export const WORKFLOW_STEPS = [
 	"decide-unreachable",
 ];
 export const RETIRED_WORKFLOW_STEPS = [];
+
+export const TRUST_BOUNDARIES = {
+	"target/src/pricing.ts": { reads: 1, reason: "trustPushedConfig is the demo's fault: nothing checks a pushed config, so release v2's string discount reaches the pricing code." },
+	"web/src/lib/api.ts": { reads: 1, reason: "trustServer: the console reads only its own deploy's /api, whose types come from src/core." },
+};

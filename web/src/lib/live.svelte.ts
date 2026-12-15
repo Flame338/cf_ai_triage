@@ -1,4 +1,4 @@
-import { api, ApiError } from "./api.ts";
+import { api, ApiError, trustServer } from "./api.ts";
 import { shortId } from "./incident/util.ts";
 import type { ChatEntry, ConsoleEvent, ConsoleState, FailureType, Health, Kind, KnownError, LogLine, PostActionScenario, RunStatus, RunView } from "./types.ts";
 
@@ -256,7 +256,7 @@ class LiveConsole {
 		});
 		socket.addEventListener("message", (event) => {
 			if (this.#ws !== socket || event.data === "pong") return;
-			this.#applyEvent(JSON.parse(event.data));
+			this.#applyEvent(trustServer<ConsoleEvent>(JSON.parse(event.data)));
 		});
 		socket.addEventListener("close", () => {
 			if (keepalive !== null) clearInterval(keepalive);

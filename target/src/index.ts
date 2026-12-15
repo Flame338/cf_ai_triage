@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { CAPABILITY_TOKEN, TARGET_HEADERS, type RequestSource, type TargetApi, type TargetDeploy, type TargetError, type TargetRequest, type TargetRollback, type TargetStats } from "../../src/core/target-api";
-import { quote, type PricingConfig } from "./pricing";
+import { quote, trustPushedConfig } from "./pricing";
 
 import type { TargetObject } from "./object";
 
@@ -92,7 +92,7 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 			if (route !== "GET /price") return await finish(Response.json({ error: "not found" }, { status: 404 }), null);
 			const active = await target.activeConfig();
 			configVersion = active.version;
-			const config: PricingConfig = JSON.parse(active.config);
+			const config = trustPushedConfig(active.config);
 			const priced = quote(config, params.get("sku") ?? "", Number(params.get("qty") ?? "1"));
 			if (priced === null) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
 			return await finish(Response.json(priced), null);
