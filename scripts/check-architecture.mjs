@@ -18,7 +18,8 @@ const CHAOS_READERS = ["src/store/", "src/triage/"];
 const CORE_FORBIDDEN = /\b(SqlStorage|DurableObjectState|DurableObjectStorage|WorkflowStep|WorkflowEvent|Env)\b/;
 const WORKFLOW_STEP_METHODS = new Set(["do", "sleep", "sleepUntil", "waitForEvent"]);
 const DOC_FILES = ["AGENTS.md", "CLAUDE.md", "src/luxcore/README.md", ...readdirSync(join(root, "docs")).filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`)];
-const BUILD_OUTPUTS = ["web/build"];
+// Gitignored paths that exist only after a build or a test run, so docs may name them.
+const BUILD_OUTPUTS = ["web/build", "web/e2e/.results", "web/e2e/.report"];
 const ICON_COMPONENT = "web/src/lib/components/Icon.svelte";
 const REPO_PATH = /^(src|scripts|test|docs|web|\.github|\.githooks|\.claude)\/[\w./-]*$/;
 
