@@ -9,7 +9,14 @@
 	const KEYS = [
 		...SHORTCUT_TYPES.map((failureType, i) => ({
 			key: actionKeyLabel(String(i + 1)),
-			what: failureType === "bad_config_deploy" ? "Break the real app" : failureType === "corrupted_price_cache" ? "Poison real cache" : `Inject ${failureType}`,
+			what:
+				failureType === "bad_config_deploy"
+					? "Break the real app"
+					: failureType === "corrupted_price_cache"
+						? "Poison real cache"
+						: failureType === "upstream_discounts_outage"
+							? "Break upstream"
+							: `Inject ${failureType}`,
 		})),
 		{ key: actionKeyLabel("R"), what: "Reset Sandbox" },
 		{ key: SEARCH_KEY, what: "Search" },

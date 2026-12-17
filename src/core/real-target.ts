@@ -3,7 +3,7 @@ import { TARGET_SERVICE, type TargetError, type TargetRequest } from "./target-a
 
 export type RealFailureType = Exclude<FailureType, SimulatedFailureType>;
 
-export const REAL_FAILURE_TYPES: readonly RealFailureType[] = ["bad_config_deploy", "corrupted_price_cache"];
+export const REAL_FAILURE_TYPES: readonly RealFailureType[] = ["bad_config_deploy", "corrupted_price_cache", "upstream_discounts_outage"];
 
 export function isRealFailureType(value: unknown): value is RealFailureType {
 	return typeof value === "string" && REAL_FAILURE_TYPES.some((f) => f === value);
@@ -12,6 +12,7 @@ export function isRealFailureType(value: unknown): value is RealFailureType {
 export const REAL_FAILURE_LABELS: Record<RealFailureType, string> = {
 	bad_config_deploy: "bad config deploy on the checkout API",
 	corrupted_price_cache: "corrupted pricing cache on the checkout API",
+	upstream_discounts_outage: "upstream discounts outage cascading into the checkout API",
 };
 
 const REAL_RUNBOOKS: readonly Omit<Document, "kind" | "createdAtMs">[] = [
@@ -36,6 +37,17 @@ const REAL_RUNBOOKS: readonly Omit<Document, "kind" | "createdAtMs">[] = [
 			"rolling back the pricing config does not clear poisoned cache rows. " +
 			"Mitigate by purging the checkout API's materialized price cache (purge_price_cache) so subsequent requests recompute cold from the base pricing config, " +
 			"then confirm the 5xx rate returns to zero with a fresh burst of requests. Purging the cache is irreversible and requires human approval.",
+	},
+	{
+		id: "rb-upstream-discounts-outage",
+		failureType: "upstream_discounts_outage",
+		title: "Upstream discounts outage: checkout returns 502 cascading from discounts dependency",
+		body:
+			"Symptoms: the checkout API answers 502 Bad Gateway on GET /price while active config is still v1 and price_cache is healthy, and its error log shows " +
+			"'UpstreamError: upstream discounts returned 503 (upstream discounts store unavailable)'. The fault is inside the upstream discounts Worker called over " +
+			"the DISCOUNTS service binding, not in Checkout's own pricing config or cache; rolling back Checkout's config (rollback_config) or purging its cache will not stop the 502s. " +
+			"Mitigate by opening Checkout's discounts circuit breaker (enable_discounts_circuit_breaker) so GET /price skips the failing upstream and serves static fallback pricing " +
+			"(200 OK with fallback: true and x-pricing-mode: fallback), then confirm the 5xx rate returns to zero with a fresh burst of requests.",
 	},
 ];
 

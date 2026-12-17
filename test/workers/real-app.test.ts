@@ -41,10 +41,13 @@ async function run(id: string, { diagnosis, approval, sid = SID }: RunOptions): 
 function deployingThrough(deploy: TargetApi["deploy"], reset: TargetApi["reset"] = (sandboxId, fence) => env.TARGET.reset(sandboxId, fence)): TargetApi {
 	return {
 		handle: (sandboxId, request) => env.TARGET.handle(sandboxId, request),
+		runBurst: (sandboxId, count) => env.TARGET.runBurst(sandboxId, count),
 		deploy,
 		rollback: (sandboxId, key, fence) => env.TARGET.rollback(sandboxId, key, fence),
 		poisonCache: (sandboxId, fence) => env.TARGET.poisonCache(sandboxId, fence),
 		purgeCache: (sandboxId, key, fence) => env.TARGET.purgeCache(sandboxId, key, fence),
+		breakUpstream: (sandboxId, fence) => env.TARGET.breakUpstream(sandboxId, fence),
+		enableCircuitBreaker: (sandboxId, key, fence) => env.TARGET.enableCircuitBreaker(sandboxId, key, fence),
 		reset,
 		recentErrors: (sandboxId, sinceMs) => env.TARGET.recentErrors(sandboxId, sinceMs),
 		stats: (sandboxId, sinceMs) => env.TARGET.stats(sandboxId, sinceMs),
@@ -182,7 +185,7 @@ describe("the real app", () => {
 		const out = await run("real-wrong-action", { diagnosis: "rollback_last_deploy", approval: { approved: true, by: "oncall" } });
 		expect(out.verification).toMatchObject({ verdict: "inconclusive" });
 		const telemetry = (await sandbox().guardChecks("real-wrong-action")).find((c) => c.name === "post_action_telemetry");
-		expect(telemetry?.detail).toBe("the target did not carry out the fix: rollback_last_deploy has no effect on the checkout API; only rollback_config and purge_price_cache do");
+		expect(telemetry?.detail).toBe("the target did not carry out the fix: rollback_last_deploy has no effect on the checkout API; only rollback_config, purge_price_cache and enable_discounts_circuit_breaker do");
 		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
 	});
 
@@ -208,10 +211,13 @@ describe("the real app", () => {
 	it("answers 503 to the break button when the target does not answer, and opens no incident", async () => {
 		const down: TargetApi = {
 			handle: () => Promise.reject(new Error("unreachable")),
+			runBurst: () => Promise.reject(new Error("unreachable")),
 			deploy: () => Promise.reject(new Error("unreachable")),
 			rollback: () => Promise.reject(new Error("unreachable")),
 			poisonCache: () => Promise.reject(new Error("unreachable")),
 			purgeCache: () => Promise.reject(new Error("unreachable")),
+			breakUpstream: () => Promise.reject(new Error("unreachable")),
+			enableCircuitBreaker: () => Promise.reject(new Error("unreachable")),
 			reset: () => Promise.reject(new Error("unreachable")),
 			recentErrors: () => Promise.reject(new Error("unreachable")),
 			stats: () => Promise.reject(new Error("unreachable")),
@@ -302,10 +308,13 @@ describe("the real app", () => {
 		const seen: number[] = [];
 		const spy: TargetApi = {
 			handle: (id, req) => target.handle(id, req),
+			runBurst: (id, count) => target.runBurst(id, count),
 			deploy: (id, v, fence) => target.deploy(id, v, fence),
 			rollback: (id, k, fence) => target.rollback(id, k, fence),
 			poisonCache: (id, fence) => target.poisonCache(id, fence),
 			purgeCache: (id, k, fence) => target.purgeCache(id, k, fence),
+			breakUpstream: (id, fence) => target.breakUpstream(id, fence),
+			enableCircuitBreaker: (id, k, fence) => target.enableCircuitBreaker(id, k, fence),
 			reset: (id, fence) => target.reset(id, fence),
 			recentErrors: (id, since) => target.recentErrors(id, since),
 			stats: (id, since) => target.stats(id, since),
@@ -389,5 +398,79 @@ describe("the real app", () => {
 		// Reset clears the poisoned cache cleanly.
 		expect((await post("/api/reset")).status).toBe(200);
 		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+	});
+
+	it("upstream_discounts_outage cascades real 502s over the two-Worker chain, denies config rollback, recovers with fallback pricing, and learns in KEDB", async () => {
+		// Learn bad_config_deploy first so we prove KEDB keeps upstream_discounts_outage disjoint.
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		expect((await run("real-upstream-prior-config", { diagnosis: "rollback_config" })).verification).toMatchObject({ verdict: "verified" });
+
+		// Break the real upstream discounts Worker.
+		const broken = await post("/api/chaos/upstream_discounts_outage");
+		expect(broken.status).toBe(200);
+		expect(await broken.json()).toMatchObject({ ok: true, lines: 20 });
+		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "upstream_discounts_outage" });
+		expect(await probe()).toEqual([502, 502, 502, 502, 502]);
+		// Other sandbox remains unaffected (bulkhead isolation across both Workers).
+		expect(await probe(OTHER)).toEqual([200, 200, 200, 200, 200]);
+
+		// Public capability URL returns real 502 and records upstream metadata.
+		const url = await capability();
+		const pub502 = await env.TARGET.fetch(url);
+		expect(pub502.status).toBe(502);
+		expect(await pub502.json()).toMatchObject({ error: "bad gateway", upstream: "discounts", upstreamStatus: 503 });
+		const reqs502 = (await evidence()).filter((r) => r.status === 502);
+		expect(reqs502.length).toBeGreaterThanOrEqual(20);
+		expect(reqs502[0]).toMatchObject({ route: "GET /price", upstreamService: "discounts", upstreamStatus: 503 });
+		expect(typeof reqs502[0].upstreamLatencyMs).toBe("number");
+
+		// LuxCore ranks the upstream outage runbook first.
+		const searchRes = await visit(`${BASE}/api/search?q=UpstreamError+discounts+503+circuit+breaker&limit=10`);
+		expect(searchRes.status).toBe(200);
+		const search = (await searchRes.json()) as { results: { id: string; kind: string }[] };
+		expect(search.results[0]).toMatchObject({ id: "rb-upstream-discounts-outage", kind: "runbook" });
+
+		// Blindly proposing rollback_config is denied by policy and leaves Checkout returning 502s.
+		const wrong = await run("real-upstream-wrong", { diagnosis: "rollback_config" });
+		expect(wrong.decision.verdict).toBe("deny");
+		expect(wrong.applied).toBeNull();
+		expect(await probe()).toEqual([502, 502, 502, 502, 502]);
+
+		// Opening the circuit breaker recovers Checkout with 200 OK fallback responses and enters KEDB.
+		const healed = await run("real-upstream-heal", { diagnosis: "enable_discounts_circuit_breaker" });
+		expect(healed.proposal.source).toBe("llama");
+		expect(healed.decision.verdict).toBe("auto");
+		expect(healed.applied).toMatchObject({ status: "applied", actionId: "enable_discounts_circuit_breaker" });
+		expect(healed.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0, health: { status: "HEALTHY" } });
+
+		const pubFallback = await env.TARGET.fetch(url);
+		expect(pubFallback.status).toBe(200);
+		expect(pubFallback.headers.get(TARGET_HEADERS.pricingMode)).toBe("fallback");
+		expect(await pubFallback.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "0.00%", total: "24.00", fallback: true });
+
+		// Second upstream break hits the KEDB fast path even with Llama down.
+		expect((await post("/api/chaos/upstream_discounts_outage")).status).toBe(200);
+		const fast = await run("real-upstream-fast", { diagnosis: "down" });
+		expect(fast.proposal).toMatchObject({ source: "kedb", match: { hit: true, actionId: "enable_discounts_circuit_breaker" } });
+		expect(fast.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0 });
+
+		// Reset restores both Checkout (circuit closed) and Discounts (healthy) so live 15% pricing resumes.
+		expect((await post("/api/reset")).status).toBe(200);
+		const pubLive = await env.TARGET.fetch(url);
+		expect(pubLive.status).toBe(200);
+		expect(pubLive.headers.get(TARGET_HEADERS.pricingMode)).toBe("live");
+		expect(await pubLive.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "15.00%", total: "20.40" });
+	});
+
+	it("refuses a stale enable_discounts_circuit_breaker after a reset and a newer upstream break (fencing)", async () => {
+		expect((await post("/api/chaos/upstream_discounts_outage")).status).toBe(200);
+		const applied = await sandbox().applyRemediation("real-upstream-late", "enable_discounts_circuit_breaker", { kind: "policy" });
+		if (applied.status !== "applied") throw new Error(applied.reason);
+		expect((await post("/api/reset")).status).toBe(200);
+		expect((await post("/api/chaos/upstream_discounts_outage")).status).toBe(200);
+		const target = remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET);
+		const effect = { runId: "real-upstream-late", actionId: "enable_discounts_circuit_breaker" as const, appliedAtMs: applied.appliedAtMs, fence: applied.fence };
+		expect(await target.perform(effect)).toMatchObject({ status: "skipped" });
+		expect(await probe()).toEqual([502, 502, 502, 502, 502]);
 	});
 });

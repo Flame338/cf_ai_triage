@@ -18,7 +18,10 @@ export interface Quote {
 	subtotal: string;
 	discount: string;
 	total: string;
+	fallback?: true;
 }
+
+export const FALLBACK_DISCOUNT = 0;
 
 const PRICES = { "sku-tee": 24, "sku-mug": 14.5, "sku-cap": 19, "sku-pin": 4.25 };
 
@@ -66,29 +69,37 @@ export function serializeCachedPrice(config: PricingConfig, sku: string): string
 	return JSON.stringify({ currency: config.currency, discount: config.discount, unit });
 }
 
-export function quoteFromCache(cached: CachedPrice, sku: string, qty: number): Quote | null {
+export function quoteFromCache(cached: CachedPrice, sku: string, qty: number, discountOverride?: number, fallback = false): Quote | null {
 	if (!Number.isInteger(qty) || qty < 1) return null;
 	const subtotal = cached.unit * qty;
-	return {
+	const rate = discountOverride ?? cached.discount;
+	const result: Quote = {
 		sku,
 		qty,
 		currency: cached.currency,
 		subtotal: subtotal.toFixed(2),
-		discount: `${cached.discount.toFixed(2)}%`,
-		total: (subtotal * (1 - cached.discount / 100)).toFixed(2),
+		discount: `${rate.toFixed(2)}%`,
+		total: (subtotal * (1 - rate / 100)).toFixed(2),
 	};
+	if (fallback) result.fallback = true;
+	return result;
 }
 
-export function quote(config: PricingConfig, sku: string, qty: number): Quote | null {
+export function quote(config: PricingConfig, sku: string, qty: number, discountOverride?: number, fallback = false): Quote | null {
 	const unit = config.prices[sku];
 	if (unit === undefined || !Number.isInteger(qty) || qty < 1) return null;
 	const subtotal = unit * qty;
-	return {
+	// Evaluate config.discount.toFixed so a bad config push (string discount in v2) still fails deterministically.
+	const configured = config.discount.toFixed(2);
+	const rate = discountOverride ?? config.discount;
+	const result: Quote = {
 		sku,
 		qty,
 		currency: config.currency,
 		subtotal: subtotal.toFixed(2),
-		discount: `${config.discount.toFixed(2)}%`,
-		total: (subtotal * (1 - config.discount / 100)).toFixed(2),
+		discount: discountOverride === undefined ? `${configured}%` : `${rate.toFixed(2)}%`,
+		total: (subtotal * (1 - rate / 100)).toFixed(2),
 	};
+	if (fallback) result.fallback = true;
+	return result;
 }

@@ -36,6 +36,8 @@ const args = [
 	"-c",
 	"target/wrangler.jsonc",
 	"-c",
+	"upstream/wrangler.jsonc",
+	"-c",
 	`${dir}/ai-stub.json`,
 	"--local",
 	"--port",

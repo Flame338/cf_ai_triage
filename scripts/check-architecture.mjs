@@ -31,6 +31,7 @@ function fail(rule, file, line, message, fix) {
 const src = parseTree("src");
 const tests = parseTree("test");
 const target = parseTree("target");
+const upstream = parseTree("upstream");
 const layerOf = (path) => LAYERS.find((l) => path === l.path || path.startsWith(l.path));
 
 for (const entry of readdirSync(root)) {
@@ -122,6 +123,20 @@ for (const mod of target.filter((m) => m.path.startsWith("target/src/"))) {
 	}
 }
 
+// The upstream discounts API in upstream/ is a third Worker, bulkhead-isolated by the same sandbox name.
+for (const mod of upstream.filter((m) => m.path.startsWith("upstream/src/"))) {
+	mod.text.split(/\r?\n/).forEach((line, idx) => {
+		const named = line.match(/\bDISCOUNTS_OBJECTS\.getByName\(\s*([^,)]*)/);
+		if (named && !/^`sandbox:\$\{/.test(named[1])) {
+			fail("sandbox-naming", mod.path, idx + 1, `DISCOUNTS_OBJECTS.getByName(${named[1]}) reaches state outside the visitor's sandbox.`, "Name the object `sandbox:${sid}` so each visitor's upstream discounts state is isolated.");
+		}
+		if (/\bfrom\s+["']node:/.test(line)) fail("workers-only-imports", mod.path, idx + 1, "Node.js import in Worker source.", "Use Web Standard APIs in upstream/src/.");
+	});
+	for (const imp of mod.imports.filter((i) => i.path.startsWith("src/") && !i.path.startsWith("src/core/"))) {
+		fail("layer-direction", mod.path, imp.line, `The upstream Worker imports ${imp.path}.`, "upstream/ may share only src/core/, which is pure; it must not depend on Triage's shells.");
+	}
+}
+
 for (const mod of tests) {
 	if (!mod.path.startsWith("test/unit/")) continue;
 	for (const imp of mod.imports) {
@@ -130,7 +145,7 @@ for (const mod of tests) {
 	}
 }
 
-const imported = new Set(tests.concat(src, target).flatMap((m) => m.imports.flatMap((i) => i.names.map((n) => `${i.path}#${n}`))));
+const imported = new Set(tests.concat(src, target, upstream).flatMap((m) => m.imports.flatMap((i) => i.names.map((n) => `${i.path}#${n}`))));
 for (const mod of src) {
 	if (mod.path === "src/index.ts") continue;
 	for (const exp of mod.exports) {
@@ -272,7 +287,7 @@ function uncheckedReads(path, text) {
 	return reads;
 }
 const readFix = "Read it as `unknown` and narrow it with a decoder in src/core/boundaries.ts. For the console's own /api data, wrap it in trustServer from web/src/lib/api.ts.";
-const readSources = [...src, ...target.filter((m) => m.path.startsWith("target/src/"))].map((m) => ({ path: m.path, text: m.text }));
+const readSources = [...src, ...target.filter((m) => m.path.startsWith("target/src/")), ...upstream.filter((m) => m.path.startsWith("upstream/src/"))].map((m) => ({ path: m.path, text: m.text }));
 for (const file of walk(join(root, "web", "src")).filter((f) => /\.(ts|svelte)$/.test(f))) readSources.push({ path: file.slice(root.length + 1).replaceAll("\\", "/"), text: readFileSync(file, "utf8") });
 for (const { path, text } of readSources) {
 	const reads = uncheckedReads(path, text);

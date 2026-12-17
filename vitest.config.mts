@@ -25,11 +25,19 @@ export default defineConfig({
 							},
 							workers: [
 								{
+									name: "cf-ai-triage-discounts",
+									modules: true,
+									scriptPath: "./upstream/dist/index.js",
+									compatibilityDate: "2026-12-08",
+									durableObjects: { DISCOUNTS_OBJECTS: { className: "DiscountsObject", useSQLite: true } },
+								},
+								{
 									name: "cf-ai-triage-target",
 									modules: true,
 									scriptPath: "./target/dist/index.js",
 									compatibilityDate: "2026-12-08",
 									durableObjects: { TARGET_OBJECTS: { className: "TargetObject", useSQLite: true } },
+									serviceBindings: { DISCOUNTS: "cf-ai-triage-discounts" },
 									ratelimits: { PUBLIC_LIMITER: { namespace_id: "3001", simple: { limit: 10_000, period: 60 } } },
 								},
 							],
@@ -43,10 +51,34 @@ export default defineConfig({
 				},
 			},
 			{
-				plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./target/wrangler.jsonc" } })],
+				plugins: [
+					cloudflareTest({
+						remoteBindings: false,
+						wrangler: { configPath: "./target/wrangler.jsonc" },
+						miniflare: {
+							workers: [
+								{
+									name: "cf-ai-triage-discounts",
+									modules: true,
+									scriptPath: "./upstream/dist/index.js",
+									compatibilityDate: "2026-12-08",
+									durableObjects: { DISCOUNTS_OBJECTS: { className: "DiscountsObject", useSQLite: true } },
+								},
+							],
+						},
+					}),
+				],
 				test: {
 					name: "target",
 					include: ["target/test/**/*.test.ts"],
+					globalSetup: ["./test/build-target.mjs"],
+				},
+			},
+			{
+				plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./upstream/wrangler.jsonc" } })],
+				test: {
+					name: "upstream",
+					include: ["upstream/test/**/*.test.ts"],
 				},
 			},
 		],

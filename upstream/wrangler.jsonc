@@ -1,0 +1,29 @@
+/**
+ * The upstream discounts Worker called by cf-ai-triage-target over its DISCOUNTS service binding.
+ * Each visitor sandbox gets isolated fault state in DiscountsObject. Deploy before target/ and Triage.
+ */
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "cf-ai-triage-discounts",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-08",
+	"workers_dev": false,
+	"preview_urls": false,
+	"migrations": [
+		{
+			"new_sqlite_classes": ["DiscountsObject"],
+			"tag": "v1"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"class_name": "DiscountsObject",
+				"name": "DISCOUNTS_OBJECTS"
+			}
+		]
+	},
+	"observability": {
+		"enabled": true
+	}
+}

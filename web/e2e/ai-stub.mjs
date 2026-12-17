@@ -3,6 +3,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 const ACTION_FOR = {
 	bad_config_deploy: "rollback_config",
 	corrupted_price_cache: "purge_price_cache",
+	upstream_discounts_outage: "enable_discounts_circuit_breaker",
 	db_pool_exhaustion: "terminate_idle_transactions",
 	upstream_502_cascade: "enable_circuit_breaker",
 	oom_memory_leak: "scale_out_lower_concurrency",

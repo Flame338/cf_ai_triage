@@ -1,6 +1,25 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { CAPABILITY_TOKEN, TARGET_HEADERS, type RequestSource, type TargetApi, type TargetCachePoison, type TargetCachePurge, type TargetDeploy, type TargetError, type TargetRequest, type TargetReset, type TargetRollback, type TargetStats } from "../../src/core/target-api";
-import { parseCachedPrice, quote, quoteFromCache, serializeCachedPrice, trustPushedConfig } from "./pricing";
+import {
+	CAPABILITY_TOKEN,
+	priceRequest,
+	TARGET_HEADERS,
+	UPSTREAM_SERVICE,
+	type DiscountsApi,
+	type PricingMode,
+	type RequestSource,
+	type TargetApi,
+	type TargetCachePoison,
+	type TargetCachePurge,
+	type TargetCircuitBreaker,
+	type TargetDeploy,
+	type TargetError,
+	type TargetRequest,
+	type TargetReset,
+	type TargetRollback,
+	type TargetStats,
+	type TargetUpstreamBreak,
+} from "../../src/core/target-api";
+import { FALLBACK_DISCOUNT, parseCachedPrice, quote, quoteFromCache, serializeCachedPrice, trustPushedConfig } from "./pricing";
 
 import type { TargetObject } from "./object";
 
@@ -9,6 +28,7 @@ export { TargetObject } from "./object";
 /** Spelled out rather than taken from the generated Env, because Triage type-checks this class through its TARGET binding. */
 export interface TargetEnv {
 	TARGET_OBJECTS: DurableObjectNamespace<TargetObject>;
+	DISCOUNTS: DiscountsApi;
 	PUBLIC_LIMITER: RateLimit;
 	CF_VERSION_METADATA?: WorkerVersionMetadata;
 }
@@ -46,6 +66,17 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		return this.serve(sandbox, request.method, url.pathname, url.searchParams, "triage");
 	}
 
+	async runBurst(sandbox: string, count: number): Promise<void> {
+		await Promise.all(
+			Array.from({ length: count }, async (_, i) => {
+				const request = priceRequest(i);
+				const url = new URL(request.url);
+				const response = await this.serve(sandbox, request.method, url.pathname, url.searchParams, "triage");
+				await response.body?.cancel();
+			}),
+		);
+	}
+
 	async deploy(sandbox: string, version: number, fence: number): Promise<TargetDeploy> {
 		return this.object(sandbox).deploy(version, fence);
 	}
@@ -62,8 +93,21 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		return this.object(sandbox).purgeCache(key, fence);
 	}
 
+	async breakUpstream(sandbox: string, fence: number): Promise<TargetUpstreamBreak> {
+		const prepared = await this.object(sandbox).prepareUpstreamBreak(fence);
+		if (prepared.status === "superseded") return { status: "superseded" };
+		return this.env.DISCOUNTS.break(sandbox, fence);
+	}
+
+	async enableCircuitBreaker(sandbox: string, key: string, fence: number): Promise<TargetCircuitBreaker> {
+		return this.object(sandbox).enableCircuitBreaker(key, fence);
+	}
+
 	async reset(sandbox: string, fence: number): Promise<TargetReset> {
-		return this.object(sandbox).reset(fence);
+		const reset = await this.object(sandbox).reset(fence);
+		if (reset.status === "superseded") return reset;
+		await this.env.DISCOUNTS.reset(sandbox, fence);
+		return reset;
 	}
 
 	async recentErrors(sandbox: string, sinceMs: number): Promise<TargetError[]> {
@@ -93,11 +137,31 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		const route = `${method} ${path}`;
 		const started = Date.now();
 		let configVersion: number | null = null;
+		let upstreamService: string | null = null;
+		let upstreamStatus: number | null = null;
+		let upstreamLatencyMs: number | null = null;
+		let pricingMode: PricingMode | null = null;
 		const finish = async (response: Response, error: { message: string; stack: string | null } | null) => {
-			await target.record({ requestId, route, status: response.status, latencyMs: Date.now() - started, configVersion, source, error, workerVersion }).catch(() => undefined);
+			await target
+				.record({
+					requestId,
+					route,
+					status: response.status,
+					latencyMs: Date.now() - started,
+					configVersion,
+					source,
+					error,
+					workerVersion,
+					upstreamService,
+					upstreamStatus,
+					upstreamLatencyMs,
+					pricingMode,
+				})
+				.catch(() => undefined);
 			response.headers.set(TARGET_HEADERS.requestId, requestId);
 			if (configVersion !== null) response.headers.set(TARGET_HEADERS.configVersion, String(configVersion));
 			if (workerVersion !== null) response.headers.set(TARGET_HEADERS.workerVersion, workerVersion);
+			if (pricingMode !== null) response.headers.set(TARGET_HEADERS.pricingMode, pricingMode);
 			return response;
 		};
 		try {
@@ -106,16 +170,49 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 			const qty = Number(params.get("qty") ?? "1");
 			const state = await target.readPricingState(sku);
 			configVersion = state.version;
-			if (state.cachedPayload !== null) {
-				const priced = quoteFromCache(parseCachedPrice(sku, state.cachedPayload), sku, qty);
-				if (priced === null) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
-				return await finish(Response.json(priced), null);
+
+			// Validate local price_cache or pushed pricing config first so local faults fail deterministically before calling upstream.
+			const cached = state.cachedPayload !== null ? parseCachedPrice(sku, state.cachedPayload) : null;
+			const config = cached === null ? trustPushedConfig(state.config) : null;
+			const localPreview = cached !== null ? quoteFromCache(cached, sku, qty) : quote(config!, sku, qty);
+			if (localPreview === null) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
+
+			if (state.circuitBreakerOpen) {
+				pricingMode = "fallback";
+				const fallbackQuote = cached !== null ? quoteFromCache(cached, sku, qty, FALLBACK_DISCOUNT, true) : quote(config!, sku, qty, FALLBACK_DISCOUNT, true);
+				return await finish(Response.json(fallbackQuote), null);
 			}
-			const config = trustPushedConfig(state.config);
-			const priced = quote(config, sku, qty);
-			if (priced === null) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
-			const serialized = serializeCachedPrice(config, sku);
-			if (serialized !== null) await target.putCachedPrice(sku, state.version, serialized).catch(() => undefined);
+
+			const upstreamStarted = Date.now();
+			let upstream: Awaited<ReturnType<DiscountsApi["quote"]>>;
+			try {
+				upstream = await this.env.DISCOUNTS.quote(sandbox, sku);
+			} catch (error) {
+				upstreamService = UPSTREAM_SERVICE;
+				upstreamStatus = 503;
+				upstreamLatencyMs = Math.max(0, Date.now() - upstreamStarted);
+				const detail = error instanceof Error ? error.message : String(error);
+				const message = `UpstreamError: upstream ${UPSTREAM_SERVICE} returned 503 (${detail}) in ${upstreamLatencyMs}ms`;
+				const stack = error instanceof Error && error.stack ? error.stack.split("\n").slice(0, STACK_LINES).join("\n") : null;
+				return await finish(Response.json({ error: "bad gateway", upstream: UPSTREAM_SERVICE, upstreamStatus, upstreamLatencyMs, message, requestId }, { status: 502 }), { message, stack });
+			}
+			upstreamService = upstream.service;
+			upstreamStatus = upstream.status;
+			upstreamLatencyMs = Math.max(upstream.latencyMs, Date.now() - upstreamStarted);
+			if (!upstream.ok) {
+				const message = `UpstreamError: upstream ${upstream.service} returned ${upstream.status} (${upstream.error}) in ${upstreamLatencyMs}ms`;
+				return await finish(
+					Response.json({ error: "bad gateway", upstream: upstream.service, upstreamStatus: upstream.status, upstreamLatencyMs, message, requestId }, { status: 502 }),
+					{ message, stack: null },
+				);
+			}
+
+			pricingMode = "live";
+			const priced = cached !== null ? quoteFromCache(cached, sku, qty, upstream.discount) : quote(config!, sku, qty, upstream.discount);
+			if (config !== null) {
+				const serialized = serializeCachedPrice(config, sku);
+				if (serialized !== null) await target.putCachedPrice(sku, state.version, serialized).catch(() => undefined);
+			}
 			return await finish(Response.json(priced), null);
 		} catch (error) {
 			const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);

@@ -21,6 +21,7 @@
 		oom_memory_leak: "an OOM memory leak",
 		bad_config_deploy: "a bad config deploy",
 		corrupted_price_cache: "a corrupted price cache",
+		upstream_discounts_outage: "an upstream discounts outage",
 	};
 
 	const chat = new Chat<ChatMessage>({

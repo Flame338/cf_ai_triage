@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { Lease } from "../../src/core/lease";
-import { TARGET_SKUS, type RequestSource, type TargetCachePoison, type TargetCachePurge, type TargetDeploy, type TargetError, type TargetRequest, type TargetReset, type TargetRollback, type TargetStats } from "../../src/core/target-api";
+import { TARGET_SKUS, type PricingMode, type RequestSource, type TargetCachePoison, type TargetCachePurge, type TargetCircuitBreaker, type TargetDeploy, type TargetError, type TargetRequest, type TargetReset, type TargetRollback, type TargetStats } from "../../src/core/target-api";
 import { CORRUPT_CACHE_PAYLOAD, RELEASES } from "./pricing";
 
 const KEEP_ROWS = 500;
@@ -17,6 +17,10 @@ const REQUEST_COLUMNS: readonly [string, string][] = [
 	["error", "TEXT"],
 	["stack", "TEXT"],
 	["worker_version", "TEXT"],
+	["upstream_service", "TEXT"],
+	["upstream_status", "INTEGER"],
+	["upstream_latency_ms", "INTEGER"],
+	["pricing_mode", "TEXT"],
 ];
 
 const SCHEMA = `
@@ -39,7 +43,11 @@ CREATE TABLE IF NOT EXISTS requests (
 	source         TEXT,
 	error          TEXT,
 	stack          TEXT,
-	worker_version TEXT
+	worker_version TEXT,
+	upstream_service TEXT,
+	upstream_status INTEGER,
+	upstream_latency_ms INTEGER,
+	pricing_mode TEXT
 );
 CREATE TABLE IF NOT EXISTS meta (
 	key   TEXT PRIMARY KEY,
@@ -78,6 +86,10 @@ export interface RequestRecord {
 	source: RequestSource;
 	error: { message: string; stack: string | null } | null;
 	workerVersion: string | null;
+	upstreamService?: string | null;
+	upstreamStatus?: number | null;
+	upstreamLatencyMs?: number | null;
+	pricingMode?: PricingMode | null;
 }
 
 export interface ActiveConfig {
@@ -87,6 +99,7 @@ export interface ActiveConfig {
 
 export interface PricingState extends ActiveConfig {
 	cachedPayload: string | null;
+	circuitBreakerOpen: boolean;
 }
 
 function decodePurgeReceipt(raw: string): TargetCachePurge {
@@ -95,6 +108,13 @@ function decodePurgeReceipt(raw: string): TargetCachePurge {
 	const clearedRows = "clearedRows" in parsed && typeof parsed.clearedRows === "number" ? parsed.clearedRows : 0;
 	const atMs = "atMs" in parsed && typeof parsed.atMs === "number" ? parsed.atMs : 0;
 	return { status: "purged", clearedRows, atMs };
+}
+
+function decodeCircuitBreakerReceipt(raw: string): TargetCircuitBreaker {
+	const parsed: unknown = JSON.parse(raw);
+	if (typeof parsed !== "object" || parsed === null) throw new Error("corrupt circuit breaker receipt");
+	const atMs = "atMs" in parsed && typeof parsed.atMs === "number" ? parsed.atMs : 0;
+	return { status: "opened", mode: "fallback", atMs };
 }
 
 /**
@@ -127,7 +147,8 @@ export class TargetObject extends DurableObject<object> {
 		const sql = this.open();
 		const active = sql.exec<{ version: number; config: string }>("SELECT version, config FROM deploys WHERE rolled_back_at IS NULL ORDER BY id DESC LIMIT 1").one();
 		const cached = sql.exec<{ payload: string }>("SELECT payload FROM price_cache WHERE sku = ? AND config_version = ?", sku, active.version).toArray()[0]?.payload ?? null;
-		return { ...active, cachedPayload: cached };
+		const breaker = sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'circuit_breaker'").toArray()[0]?.value === "open";
+		return { ...active, cachedPayload: cached, circuitBreakerOpen: breaker };
 	}
 
 	putCachedPrice(sku: string, configVersion: number, payload: string): void {
@@ -181,7 +202,32 @@ export class TargetObject extends DurableObject<object> {
 		});
 	}
 
-	/** Atomically restores config v1 and clears `price_cache` under one fence so every fault domain resets together. */
+	/** Closes the circuit breaker under the monotonic fence before breaking the upstream dependency. */
+	prepareUpstreamBreak(fence: number): { status: "ready" } | { status: "superseded" } {
+		const sql = this.open();
+		return this.ctx.storage.transactionSync((): { status: "ready" } | { status: "superseded" } => {
+			if (!this.admits(sql, fence)) return { status: "superseded" };
+			sql.exec("INSERT INTO meta (key, value) VALUES ('circuit_breaker', 'closed') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+			return { status: "ready" };
+		});
+	}
+
+	/** Opens the discounts circuit breaker idempotently by effect key, gated by the monotonic fence. */
+	enableCircuitBreaker(key: string, fence: number): TargetCircuitBreaker {
+		const sql = this.open();
+		return this.ctx.storage.transactionSync((): TargetCircuitBreaker => {
+			const done = sql.exec<{ result: string }>("SELECT result FROM effects WHERE key = ?", key).toArray();
+			if (done.length > 0) return decodeCircuitBreakerReceipt(done[0].result);
+			if (!this.admits(sql, fence)) return { status: "superseded" };
+			const atMs = Date.now();
+			sql.exec("INSERT INTO meta (key, value) VALUES ('circuit_breaker', 'open') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+			const receipt: TargetCircuitBreaker = { status: "opened", mode: "fallback", atMs };
+			sql.exec("INSERT INTO effects (key, action, fence, result, applied_at) VALUES (?, 'enable_discounts_circuit_breaker', ?, ?, ?)", key, fence, JSON.stringify(receipt), atMs);
+			return receipt;
+		});
+	}
+
+	/** Atomically restores config v1, clears `price_cache`, and closes the circuit breaker under one fence. */
 	reset(fence: number): TargetReset {
 		const sql = this.open();
 		return this.ctx.storage.transactionSync((): TargetReset => {
@@ -189,6 +235,7 @@ export class TargetObject extends DurableObject<object> {
 			const atMs = Date.now();
 			const clearedCacheRows = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM price_cache").one().n;
 			sql.exec("DELETE FROM price_cache");
+			sql.exec("INSERT INTO meta (key, value) VALUES ('circuit_breaker', 'closed') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
 			sql.exec("INSERT INTO deploys (version, config, deployed_at) VALUES (?, ?, ?)", 1, JSON.stringify(RELEASES[1]), atMs);
 			return { status: "reset", version: 1, clearedCacheRows, atMs };
 		});
@@ -220,7 +267,7 @@ export class TargetObject extends DurableObject<object> {
 		const sql = this.open();
 		const at = Date.now();
 		sql.exec(
-			"INSERT INTO requests (at, status, request_id, route, latency_ms, config_version, source, error, stack, worker_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO requests (at, status, request_id, route, latency_ms, config_version, source, error, stack, worker_version, upstream_service, upstream_status, upstream_latency_ms, pricing_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			at,
 			request.status,
 			request.requestId,
@@ -231,6 +278,10 @@ export class TargetObject extends DurableObject<object> {
 			request.error?.message ?? null,
 			request.error?.stack ?? null,
 			request.workerVersion,
+			request.upstreamService ?? null,
+			request.upstreamStatus ?? null,
+			request.upstreamLatencyMs ?? null,
+			request.pricingMode ?? null,
 		);
 		sql.exec("DELETE FROM requests WHERE id <= (SELECT MAX(id) FROM requests) - ?", KEEP_ROWS);
 		if (request.error === null || request.status < 500) return;
@@ -239,10 +290,25 @@ export class TargetObject extends DurableObject<object> {
 	}
 
 	recentRequests(sinceMs: number): TargetRequest[] {
-		type Row = { at: number; status: number; request_id: string; route: string; latency_ms: number; config_version: number | null; source: string; error: string | null; stack: string | null; worker_version: string | null };
+		type Row = {
+			at: number;
+			status: number;
+			request_id: string;
+			route: string;
+			latency_ms: number;
+			config_version: number | null;
+			source: string;
+			error: string | null;
+			stack: string | null;
+			worker_version: string | null;
+			upstream_service: string | null;
+			upstream_status: number | null;
+			upstream_latency_ms: number | null;
+			pricing_mode: string | null;
+		};
 		return this.open()
 			.exec<Row>(
-				"SELECT at, status, request_id, route, latency_ms, config_version, source, error, stack, worker_version FROM requests WHERE at >= ? AND request_id IS NOT NULL ORDER BY id DESC LIMIT ?",
+				"SELECT at, status, request_id, route, latency_ms, config_version, source, error, stack, worker_version, upstream_service, upstream_status, upstream_latency_ms, pricing_mode FROM requests WHERE at >= ? AND request_id IS NOT NULL ORDER BY id DESC LIMIT ?",
 				sinceMs,
 				RECENT_REQUESTS,
 			)
@@ -259,6 +325,10 @@ export class TargetObject extends DurableObject<object> {
 				error: row.error,
 				stack: row.stack,
 				workerVersion: row.worker_version,
+				upstreamService: row.upstream_service,
+				upstreamStatus: row.upstream_status,
+				upstreamLatencyMs: row.upstream_latency_ms,
+				pricingMode: row.pricing_mode === "fallback" ? "fallback" : row.pricing_mode === "live" ? "live" : null,
 			}));
 	}
 

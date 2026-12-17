@@ -15,6 +15,7 @@
 		oom_memory_leak: "OOM leak",
 		bad_config_deploy: "Real app",
 		corrupted_price_cache: "Real cache",
+		upstream_discounts_outage: "Real upstream",
 	};
 	const INJECT: Record<FailureType, string> = {
 		db_pool_exhaustion: "Inject DB pool exhaustion",
@@ -22,6 +23,7 @@
 		oom_memory_leak: "Inject OOM memory leak",
 		bad_config_deploy: "Break the real app",
 		corrupted_price_cache: "Poison real cache",
+		upstream_discounts_outage: "Break upstream",
 	};
 	const SCENARIOS: { value: PostActionScenario; label: string; hint: string }[] = [
 		{ value: "heals", label: "the fix works", hint: "Clean logs after the fix; verify passes and the KEDB keeps it." },
@@ -54,6 +56,7 @@
 		if (status === "DEGRADED" && real) return "After the fix, Triage sends fresh requests to the real checkout API. Verify passes only if none of them fail.";
 		if (status === "DEGRADED") return "Remediate diagnoses the failure, picks a fix, applies it and checks it worked. A failure Triage has fixed before skips the diagnosis.";
 		if (shown === "corrupted_price_cache") return "Poisons the checkout API Worker's SQLite price cache so every request fails with a SyntaxError. Purging the cache is irreversible and requires human approval.";
+		if (shown === "upstream_discounts_outage") return "Breaks the upstream discounts Worker called over a Service Binding so checkout answers 502 Bad Gateway. Mitigated by opening Checkout's circuit breaker to serve static fallback pricing.";
 		if (real) return "Pushes a bad config to a real checkout API Worker, which then throws on every request.";
 		return "Simulated failures are log bursts. Pick one and inject it, then remediate.";
 	});

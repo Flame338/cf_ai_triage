@@ -104,4 +104,21 @@ describe("template-set matching over consecutive PCG32 bursts", () => {
 		expect(badCache).toHaveLength(1);
 		expect(overlap(badConfig, badCache)).toEqual({ jaccard: 0, containment: 0 });
 	});
+
+	it("collapses upstream_discounts_outage across latencies to one template disjoint from all other failures", () => {
+		const badConfig = templateSet(["2026-12-18T00:00:00.000Z ERROR GET /price failed: TypeError: config.discount.toFixed is not a function (config v2)"]);
+		const badCache = templateSet([
+			"2026-12-18T00:00:00.000Z ERROR GET /price failed: SyntaxError: corrupt price_cache entry for sku-tee: Expected property name or '}' in JSON at position 37 (config v1)",
+		]);
+		const upstreamOutage = templateSet([
+			"2026-12-18T00:00:00.000Z ERROR GET /price failed: UpstreamError: upstream discounts returned 503 (upstream discounts store unavailable) in 4ms (config v1)",
+			"2026-12-18T00:00:01.000Z ERROR GET /price failed: UpstreamError: upstream discounts returned 503 (upstream discounts store unavailable) in 29ms (config v1)",
+		]);
+		expect(upstreamOutage).toHaveLength(1);
+		expect(overlap(upstreamOutage, badConfig)).toEqual({ jaccard: 0, containment: 0 });
+		expect(overlap(upstreamOutage, badCache)).toEqual({ jaccard: 0, containment: 0 });
+		for (const sim of SIMULATED_FAILURE_TYPES) {
+			expect(overlap(upstreamOutage, burstTemplates(sim, 1))).toEqual({ jaccard: 0, containment: 0 });
+		}
+	});
 });

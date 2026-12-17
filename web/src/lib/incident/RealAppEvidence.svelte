@@ -12,7 +12,15 @@
 	let calling = $state(false);
 	let copied = $state(false);
 	let error = $state<string | null>(null);
-	let last = $state<{ status: number; ms: number; requestId: string | null; configVersion: string | null; workerVersion: string | null; body: string } | null>(null);
+	let last = $state<{
+		status: number;
+		ms: number;
+		requestId: string | null;
+		configVersion: string | null;
+		workerVersion: string | null;
+		pricingMode: string | null;
+		body: string;
+	} | null>(null);
 	let seq = 0;
 
 	async function load() {
@@ -48,6 +56,7 @@
 				requestId: response.headers.get(TARGET_HEADERS.requestId),
 				configVersion: response.headers.get(TARGET_HEADERS.configVersion),
 				workerVersion: response.headers.get(TARGET_HEADERS.workerVersion),
+				pricingMode: response.headers.get(TARGET_HEADERS.pricingMode),
 				body,
 			};
 			error = null;
@@ -114,7 +123,12 @@
 	<div role="status" aria-live="polite">
 		{#if last}
 			<div class="p-gutter-sm rounded border border-outline-variant bg-surface-container-low font-mono text-mono-sm flex flex-col gap-gutter-xs">
-				<span><span class="font-medium {tone(last.status)}">HTTP {last.status}</span> <span class="text-on-surface-variant">in {last.ms} ms · config v{last.configVersion ?? "?"} · request {last.requestId ? shortId(last.requestId) : "?"}</span></span>
+				<span>
+					<span class="font-medium {tone(last.status)}">HTTP {last.status}</span>
+					<span class="text-on-surface-variant">
+						in {last.ms} ms · config v{last.configVersion ?? "?"}{last.pricingMode ? ` · ${last.pricingMode}` : ""} · request {last.requestId ? shortId(last.requestId) : "?"}
+					</span>
+				</span>
 				{#if last.workerVersion}<span class="text-on-surface-variant">worker version {shortId(last.workerVersion)}</span>{/if}
 				<code class="text-on-surface break-all">{last.body}</code>
 			</div>
@@ -132,7 +146,9 @@
 							<Icon name="chevron_right" class="text-on-surface-variant transition-transform duration-state-change group-open:rotate-90" size={16} />
 							<span class="text-on-surface-variant tabular-nums">{clockMs(r.atMs)}</span>
 							<span class="max-md:hidden text-on-surface-variant" title={r.requestId}>{shortId(r.requestId)}</span>
-							<span class="text-on-surface truncate">{r.route}{r.configVersion !== null ? ` · v${r.configVersion}` : ""}</span>
+							<span class="text-on-surface truncate">
+								{r.route}{r.configVersion !== null ? ` · v${r.configVersion}` : ""}{r.pricingMode === "fallback" ? " · fallback" : ""}
+							</span>
 							<span class="max-md:hidden text-on-surface-variant tabular-nums text-right">{r.latencyMs} ms</span>
 							<span class="font-medium tabular-nums {tone(r.status)}">{r.status}</span>
 							<span class={["px-gutter-xs rounded-sm font-label text-label-sm", r.source === "public" ? "bg-tertiary-container text-on-tertiary-container" : "bg-surface-container-high text-on-surface-variant"]}>{r.source === "public" ? "You" : "Triage"}</span>
@@ -140,6 +156,8 @@
 						<div class="px-gutter-xs pb-gutter-sm flex flex-col gap-gutter-xs font-mono text-mono-sm text-on-surface-variant">
 							<span>request {r.requestId}</span>
 							{#if r.workerVersion}<span>worker version {r.workerVersion}</span>{/if}
+							{#if r.pricingMode}<span>pricing mode {r.pricingMode}</span>{/if}
+							{#if r.upstreamService}<span>upstream {r.upstreamService} · HTTP {r.upstreamStatus ?? "?"}{r.upstreamLatencyMs != null ? ` · ${r.upstreamLatencyMs} ms` : ""}</span>{/if}
 							{#if r.error}<span class="text-error">{r.error}</span>{/if}
 							{#if r.stack}<pre class="whitespace-pre-wrap break-all text-on-surface">{r.stack}</pre>{/if}
 						</div>
