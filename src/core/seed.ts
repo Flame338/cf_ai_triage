@@ -3,7 +3,7 @@ export type Kind = (typeof KINDS)[number];
 
 export const SIMULATED_FAILURE_TYPES = ["db_pool_exhaustion", "upstream_502_cascade", "oom_memory_leak"] as const;
 export type SimulatedFailureType = (typeof SIMULATED_FAILURE_TYPES)[number];
-export const FAILURE_TYPES = [...SIMULATED_FAILURE_TYPES, "bad_config_deploy"] as const;
+export const FAILURE_TYPES = [...SIMULATED_FAILURE_TYPES, "bad_config_deploy", "corrupted_price_cache"] as const;
 export type FailureType = (typeof FAILURE_TYPES)[number];
 
 export interface Document {

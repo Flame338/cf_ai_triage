@@ -2345,3 +2345,14 @@ Session `2f9c991a-937b-4136-8ff5-fb617a6b5ed8` · commit `c09949e`
 ```text
 Commit & push
 ```
+
+## 2026-12-18 00:09:06 +05:30
+
+Session `b0ecf1fc-82ec-4932-a405-da3fefd9c055` · commit `aef758a`
+
+```text
+/reframe start with PSE-345 e2e
+
+Reframed prompt (PSE-345):
+Generalize cf-ai-triage-target and serviceTarget from a single-fault actuator (bad_config_deploy) to a multi-fault control plane backed by one shared monotonic fencing token and an idempotency-key receipt table (effectKey) inside TargetObject.transactionSync. Add a second real data-plane fault on GET /price (poisoned persistent pricing cache rows causing real 500s) whose remediation is a pivot transaction (reversible: false), so the pure PDP (decideApproval) triggers require_approval organically while the global safety lever (kill switch) is off. Emit disjoint error log templates so KEDB never cross-matches bad_config_deploy, make reset() atomically restore all fault domains under one fence, and prove TOCTOU resistance, durable-execution replay safety, and the steady-state hypothesis across unit tests, workerd tests, and a new Playwright E2E flow in web/e2e/console.spec.ts (with web/e2e/ai-stub.mjs updated), staying under the 32 service-binding calls/request Free-plan budget.
+```

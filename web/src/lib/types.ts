@@ -8,10 +8,12 @@ export type { Document, FailureType, Kind } from "../../../src/core/seed";
 export type { ActionId } from "../../../src/core/actions";
 export type { TargetRequest } from "../../../src/core/target-api";
 export { TARGET_HEADERS } from "../../../src/core/target-api";
+export { isRealFailureType, REAL_FAILURE_TYPES } from "../../../src/core/real-target";
 export { isChatCommand } from "../../../src/core/command";
 export type { KnownErrorStatus } from "../../../src/core/templates";
 
 import type { ActionId } from "../../../src/core/actions";
+import { REAL_FAILURE_TYPES } from "../../../src/core/real-target";
 import type { FailureType } from "../../../src/core/seed";
 import type { KnownErrorStatus } from "../../../src/core/templates";
 
@@ -28,4 +30,4 @@ export interface KnownError {
 }
 
 export const FAILURE_TYPES: readonly FailureType[] = ["db_pool_exhaustion", "upstream_502_cascade", "oom_memory_leak"];
-export const SHORTCUT_TYPES: readonly FailureType[] = [...FAILURE_TYPES, "bad_config_deploy"];
+export const SHORTCUT_TYPES: readonly FailureType[] = [...FAILURE_TYPES, ...REAL_FAILURE_TYPES];

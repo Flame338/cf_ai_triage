@@ -4,23 +4,24 @@
 	import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control";
 	import { Toolbar, ToolbarButton } from "@ui-sdk/svelte/toolbar";
 	import { live } from "#lib/live.svelte.ts";
-	import { SHORTCUT_TYPES, type FailureType, type PostActionScenario } from "#lib/types.ts";
+	import { isRealFailureType, SHORTCUT_TYPES, type FailureType, type PostActionScenario } from "#lib/types.ts";
 	import { actionKeyLabel } from "#lib/shell/nav.ts";
 	import type { IconName } from "#lib/icons.ts";
 	import { APPROVAL_GATE_ID } from "./util.ts";
 
-	const REAL: FailureType = "bad_config_deploy";
 	const SHORT: Record<FailureType, string> = {
 		db_pool_exhaustion: "DB pool",
 		upstream_502_cascade: "502 cascade",
 		oom_memory_leak: "OOM leak",
 		bad_config_deploy: "Real app",
+		corrupted_price_cache: "Real cache",
 	};
 	const INJECT: Record<FailureType, string> = {
 		db_pool_exhaustion: "Inject DB pool exhaustion",
 		upstream_502_cascade: "Inject upstream 502 cascade",
 		oom_memory_leak: "Inject OOM memory leak",
 		bad_config_deploy: "Break the real app",
+		corrupted_price_cache: "Poison real cache",
 	};
 	const SCENARIOS: { value: PostActionScenario; label: string; hint: string }[] = [
 		{ value: "heals", label: "the fix works", hint: "Clean logs after the fix; verify passes and the KEDB keeps it." },
@@ -34,7 +35,7 @@
 	const status = $derived(live.health?.status);
 	const active = $derived(status && status !== "HEALTHY" ? (live.health?.failureType ?? null) : null);
 	const shown = $derived(active ?? selected);
-	const real = $derived(shown === REAL);
+	const real = $derived(isRealFailureType(shown));
 
 	type Primary = { label: string; icon: IconName; run: (() => void) | null };
 	const primary = $derived.by((): Primary => {
@@ -42,7 +43,7 @@
 		if (live.liveRun) return { label: "Running…", icon: "progress_activity", run: null };
 		if (status === "HEALING") return { label: "Verifying…", icon: "progress_activity", run: null };
 		if (status === "DEGRADED") return { label: "Remediate", icon: "bolt", run: () => void live.remediate(scenario) };
-		if (status === "HEALTHY") return { label: INJECT[selected], icon: selected === REAL ? "bolt" : "play_arrow", run: () => void live.inject(selected) };
+		if (status === "HEALTHY") return { label: INJECT[selected], icon: isRealFailureType(selected) ? "bolt" : "play_arrow", run: () => void live.inject(selected) };
 		return { label: "Loading…", icon: "progress_activity", run: null };
 	});
 
@@ -52,6 +53,7 @@
 		if (status === "HEALING") return "A fix is being verified.";
 		if (status === "DEGRADED" && real) return "After the fix, Triage sends fresh requests to the real checkout API. Verify passes only if none of them fail.";
 		if (status === "DEGRADED") return "Remediate diagnoses the failure, picks a fix, applies it and checks it worked. A failure Triage has fixed before skips the diagnosis.";
+		if (shown === "corrupted_price_cache") return "Poisons the checkout API Worker's SQLite price cache so every request fails with a SyntaxError. Purging the cache is irreversible and requires human approval.";
 		if (real) return "Pushes a bad config to a real checkout API Worker, which then throws on every request.";
 		return "Simulated failures are log bursts. Pick one and inject it, then remediate.";
 	});

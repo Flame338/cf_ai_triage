@@ -1,5 +1,5 @@
 import { burstIdPrefix, MAX_CHAOS_ROWS, type Health } from "../core/chaos";
-import { errorLines, requestLines } from "../core/real-target";
+import { errorLines, isRealFailureType, requestLines } from "../core/real-target";
 import type { Document, FailureType } from "../core/seed";
 import type { TargetError, TargetRequest } from "../core/target-api";
 import { deleteChatMessages } from "../store/chat";
@@ -41,19 +41,19 @@ export function openIncident(sql: SqlStorage, failureType: FailureType, startedA
 
 export function settleBreak(sql: SqlStorage, burst: number, errors: readonly TargetError[] | null, nowMs: number): Opened {
 	const health = readHealth(sql);
-	if (health.status === "HEALTHY" || health.failureType !== "bad_config_deploy" || readBurstNumber(sql) !== burst) return { ok: false, health };
+	if (health.status === "HEALTHY" || !isRealFailureType(health.failureType) || readBurstNumber(sql) !== burst) return { ok: false, health };
 	if (errors === null) {
 		resolveOpenIncidents(sql, nowMs);
 		writeHealth(sql, { status: "HEALTHY", failureType: null, startedAtMs: nowMs });
 		return { ok: true, burst, docs: [], trimmed: [] };
 	}
-	const docs = errorLines(errors, burstIdPrefix(burst));
+	const docs = errorLines(errors, burstIdPrefix(burst), health.failureType);
 	for (const doc of docs) writeDocument(sql, doc);
 	return { ok: true, burst, docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
 }
 
 export function recordVerifyRequests(sql: SqlStorage, requests: readonly TargetRequest[]): Written {
-	const docs = requestLines(requests, `${burstIdPrefix(readBurstNumber(sql))}verify-`);
+	const docs = requestLines(requests, `${burstIdPrefix(readBurstNumber(sql))}verify-`, readHealth(sql).failureType);
 	for (const doc of docs) writeDocument(sql, doc);
 	return { docs, trimmed: trimChaosLogs(sql, MAX_CHAOS_ROWS) };
 }

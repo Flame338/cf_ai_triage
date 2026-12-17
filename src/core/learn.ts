@@ -1,5 +1,5 @@
 import { ACTIONS, type ActionId } from "./actions";
-import { REAL_FAILURE_LABELS } from "./real-target";
+import { isRealFailureType, REAL_FAILURE_LABELS } from "./real-target";
 import { FAILURES, type Document, type FailureType } from "./seed";
 
 export const LEARNED_POSTMORTEM_PREFIX = "pm-learned-";
@@ -25,7 +25,7 @@ export function postmortemId(knownErrorId: string): string {
 }
 
 export function buildPostmortem(facts: PostmortemFacts): Document {
-	const label = facts.failureType === null ? "unknown failure" : facts.failureType === "bad_config_deploy" ? REAL_FAILURE_LABELS[facts.failureType] : FAILURES[facts.failureType].label;
+	const label = facts.failureType === null ? "unknown failure" : isRealFailureType(facts.failureType) ? REAL_FAILURE_LABELS[facts.failureType] : FAILURES[facts.failureType].label;
 	const date = new Date(facts.resolvedAtMs).toISOString().slice(0, 10);
 	const minutes = (facts.resolvedAtMs - facts.openedAtMs) / 60_000;
 	return {

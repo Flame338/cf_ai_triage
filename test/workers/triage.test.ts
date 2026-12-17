@@ -11,12 +11,12 @@ interface SearchResponse {
 }
 
 describe("triage worker HTTP and Durable Object contract", () => {
-	it("seeds 279 documents into SQLite and hydrates LuxCore", async () => {
+	it("seeds 280 documents into SQLite and hydrates LuxCore", async () => {
 		const res = await visit("https://triage.test/api/debug/stats");
 		expect(res.status).toBe(200);
 		const stats = (await res.json()) as DebugStats;
-		expect(stats.docCount).toBe(279);
-		expect(stats.byKind).toEqual({ runbook: 9, postmortem: 20, log: 250 });
+		expect(stats.docCount).toBe(280);
+		expect(stats.byKind).toEqual({ runbook: 10, postmortem: 20, log: 250 });
 		expect(stats.heapBytes).toBeGreaterThan(0);
 		expect(Number.isFinite(stats.hydrateMs)).toBe(true);
 		expect(Number.isNaN(Date.parse(stats.hydratedAt))).toBe(false);

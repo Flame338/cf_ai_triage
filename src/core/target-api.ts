@@ -48,6 +48,12 @@ export type TargetRollback =
 	| { status: "nothing_to_roll_back"; activeVersion: number }
 	| { status: "superseded" };
 
+export type TargetCachePoison = { status: "poisoned"; poisonedRows: number; atMs: number } | { status: "superseded" };
+
+export type TargetCachePurge = { status: "purged"; clearedRows: number; atMs: number } | { status: "superseded" };
+
+export type TargetReset = { status: "reset"; version: number; clearedCacheRows: number; atMs: number } | { status: "superseded" };
+
 /** The checkout API's RPC surface, as Triage reaches it through the TARGET service binding. */
 export interface TargetApi {
 	/** Serves one request for a sandbox. Triage's own calls come here; the public `fetch` takes only token URLs. */
@@ -55,6 +61,12 @@ export interface TargetApi {
 	deploy(sandbox: string, version: number, fence: number): Promise<TargetDeploy>;
 	/** Keyed, so a retried Workflow step rolls back once. */
 	rollback(sandbox: string, key: string, fence: number): Promise<TargetRollback>;
+	/** Writes corrupt entries into the sandbox's materialized price cache under the monotonic fence. */
+	poisonCache(sandbox: string, fence: number): Promise<TargetCachePoison>;
+	/** Irreversibly purges the sandbox's price cache; keyed so a retried Workflow step purges once. */
+	purgeCache(sandbox: string, key: string, fence: number): Promise<TargetCachePurge>;
+	/** Atomically restores config v1 and clears the price cache under one fence. */
+	reset(sandbox: string, fence: number): Promise<TargetReset>;
 	recentErrors(sandbox: string, sinceMs: number): Promise<TargetError[]>;
 	stats(sandbox: string, sinceMs: number): Promise<TargetStats>;
 	recentRequests(sandbox: string, sinceMs: number): Promise<TargetRequest[]>;
@@ -62,8 +74,8 @@ export interface TargetApi {
 	capabilityToken(sandbox: string): Promise<string>;
 }
 
-const SKUS = ["sku-tee", "sku-mug", "sku-cap", "sku-pin"] as const;
+export const TARGET_SKUS = ["sku-tee", "sku-mug", "sku-cap", "sku-pin"] as const;
 
 export function priceRequest(i: number): Request {
-	return new Request(`https://checkout.internal/price?sku=${SKUS[i % SKUS.length]}&qty=${(i % 3) + 1}`);
+	return new Request(`https://checkout.internal/price?sku=${TARGET_SKUS[i % TARGET_SKUS.length]}&qty=${(i % 3) + 1}`);
 }

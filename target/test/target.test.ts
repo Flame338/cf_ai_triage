@@ -118,4 +118,36 @@ describe("checkout API", () => {
 		expect(await object(sandbox).activeConfig()).toMatchObject({ version: 1 });
 		expect(await object(sandbox).recentErrors(0)).toEqual([]);
 	});
+
+	it("poisons price_cache for real 500s on v1, purges idempotently by effect key, and enforces fencing", async () => {
+		const sandbox = "00000000-0000-4000-8000-000000000008";
+		const since = Date.now();
+		expect(await burst(sandbox)).toEqual([200, 200, 200, 200]);
+
+		expect(await api.poisonCache(sandbox, 1)).toMatchObject({ status: "poisoned", poisonedRows: 4 });
+		expect(await burst(sandbox)).toEqual([500, 500, 500, 500]);
+		const errors = await api.recentErrors(sandbox, since);
+		expect(errors).toHaveLength(4);
+		expect(errors[0]).toMatchObject({ route: "GET /price", configVersion: 1 });
+		expect(errors[0].message).toContain("SyntaxError: corrupt price_cache entry for sku-");
+
+		// Pivot transaction: first purge clears the 4 poisoned rows and records an idempotency receipt.
+		const first = await api.purgeCache(sandbox, "run-1/purge_price_cache", 1);
+		expect(first).toMatchObject({ status: "purged", clearedRows: 4 });
+		// Fresh requests succeed and re-warm healthy cache rows.
+		expect(await burst(sandbox)).toEqual([200, 200, 200, 200]);
+		// Replaying the same effect key returns the stored receipt without deleting the newly warmed rows.
+		expect(await api.purgeCache(sandbox, "run-1/purge_price_cache", 1)).toEqual(first);
+		expect(await api.purgeCache(sandbox, "run-2/purge_price_cache", 1)).toMatchObject({ status: "purged", clearedRows: 4 });
+
+		// Fencing: a reset + newer poison advances the fence, so a stale purge is superseded.
+		expect(await api.reset(sandbox, 2)).toMatchObject({ status: "reset", version: 1 });
+		expect(await api.poisonCache(sandbox, 3)).toMatchObject({ status: "poisoned", poisonedRows: 4 });
+		expect(await api.purgeCache(sandbox, "run-stale/purge_price_cache", 1)).toEqual({ status: "superseded" });
+		expect(await burst(sandbox, 1)).toEqual([500]);
+
+		// Atomic reset clears both poisoned cache and bad config under one fence.
+		expect(await api.reset(sandbox, 4)).toMatchObject({ status: "reset", version: 1, clearedCacheRows: 4 });
+		expect(await burst(sandbox)).toEqual([200, 200, 200, 200]);
+	});
 });

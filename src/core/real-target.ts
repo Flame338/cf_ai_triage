@@ -3,7 +3,16 @@ import { TARGET_SERVICE, type TargetError, type TargetRequest } from "./target-a
 
 export type RealFailureType = Exclude<FailureType, SimulatedFailureType>;
 
-export const REAL_FAILURE_LABELS: Record<RealFailureType, string> = { bad_config_deploy: "bad config deploy on the checkout API" };
+export const REAL_FAILURE_TYPES: readonly RealFailureType[] = ["bad_config_deploy", "corrupted_price_cache"];
+
+export function isRealFailureType(value: unknown): value is RealFailureType {
+	return typeof value === "string" && REAL_FAILURE_TYPES.some((f) => f === value);
+}
+
+export const REAL_FAILURE_LABELS: Record<RealFailureType, string> = {
+	bad_config_deploy: "bad config deploy on the checkout API",
+	corrupted_price_cache: "corrupted pricing cache on the checkout API",
+};
 
 const REAL_RUNBOOKS: readonly Omit<Document, "kind" | "createdAtMs">[] = [
 	{
@@ -17,35 +26,46 @@ const REAL_RUNBOOKS: readonly Omit<Document, "kind" | "createdAtMs">[] = [
 			"Mitigate by rolling back the config to the previous version, then confirm the 5xx rate returns to zero with a fresh burst of requests. " +
 			"Fix forward by validating config fields at deploy time, not at request time.",
 	},
+	{
+		id: "rb-corrupted-price-cache",
+		failureType: "corrupted_price_cache",
+		title: "Corrupted price cache: deserialization fails on every price lookup",
+		body:
+			"Symptoms: the checkout API answers 500 on GET /price even though the active pricing config is still v1, and its error log shows a SyntaxError " +
+			"reading a cached SKU entry such as 'corrupt price_cache entry for sku-...'. A writer persisted malformed JSON into the materialized price_cache table; " +
+			"rolling back the pricing config does not clear poisoned cache rows. " +
+			"Mitigate by purging the checkout API's materialized price cache (purge_price_cache) so subsequent requests recompute cold from the base pricing config, " +
+			"then confirm the 5xx rate returns to zero with a fresh burst of requests. Purging the cache is irreversible and requires human approval.",
+	},
 ];
 
-/** The simulated corpus plus the real failure's runbook, dated after it so the seeded documents stay as they were. */
+/** The simulated corpus plus the real failures' runbooks, dated after it so the seeded documents stay as they were. */
 export function buildCorpus(): Document[] {
 	const seed = buildSeed();
 	const newest = Math.max(...seed.map((d) => d.createdAtMs));
-	return [...seed, ...REAL_RUNBOOKS.map((rb) => ({ ...rb, kind: "runbook" as const, createdAtMs: newest + 1 }))];
+	return [...seed, ...REAL_RUNBOOKS.map((rb, i) => ({ ...rb, kind: "runbook" as const, createdAtMs: newest + i + 1 }))];
 }
 
 /** Turns the target's error rows into log lines Triage can index, template and summarize like any burst. */
-export function errorLines(errors: readonly TargetError[], idPrefix: string): Document[] {
+export function errorLines(errors: readonly TargetError[], idPrefix: string, failureType: RealFailureType = "bad_config_deploy"): Document[] {
 	return errors.map((error, i) => ({
 		id: `${idPrefix}${String(i + 1).padStart(2, "0")}`,
 		kind: "log",
-		failureType: "bad_config_deploy",
+		failureType,
 		title: `${TARGET_SERVICE} ERROR`,
 		body: `${new Date(error.atMs).toISOString()} ERROR ${error.route} failed: ${error.message} (config v${error.configVersion})`,
 		createdAtMs: error.atMs,
 	}));
 }
 
-export function requestLines(requests: readonly TargetRequest[], idPrefix: string): Document[] {
+export function requestLines(requests: readonly TargetRequest[], idPrefix: string, failureType: FailureType | null = "bad_config_deploy"): Document[] {
 	return [...requests].sort((a, b) => a.atMs - b.atMs).map((request) => {
 		const level = request.status >= 500 ? "ERROR" : request.status >= 400 ? "WARN" : "INFO";
 		const config = request.configVersion === null ? "" : ` (config v${request.configVersion})`;
 		return {
 			id: `${idPrefix}${String(request.atMs).padStart(15, "0")}-${request.requestId}`,
 			kind: "log",
-			failureType: request.status >= 500 ? "bad_config_deploy" : null,
+			failureType: request.status >= 500 ? failureType : null,
 			title: `${TARGET_SERVICE} ${level}`,
 			body: `${new Date(request.atMs).toISOString()} ${level} ${request.route} ${request.status}${config}`,
 			createdAtMs: request.atMs,

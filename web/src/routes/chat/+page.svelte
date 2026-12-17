@@ -20,6 +20,7 @@
 		upstream_502_cascade: "a 502 cascade",
 		oom_memory_leak: "an OOM memory leak",
 		bad_config_deploy: "a bad config deploy",
+		corrupted_price_cache: "a corrupted price cache",
 	};
 
 	const chat = new Chat<ChatMessage>({

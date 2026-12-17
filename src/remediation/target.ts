@@ -16,7 +16,7 @@ export function remediationTarget(sandbox: SandboxStub, sandboxId: string, spec:
 			return serviceTarget(checkout, sandboxId, {
 				health: async () => (await sandbox.collectTelemetry()).health,
 				recordRequests: (requests) => sandbox.recordTargetRequests(requests),
-				open: () => sandbox.chaos("bad_config_deploy"),
+				open: (failureType) => sandbox.chaos(failureType),
 				reserveReset: () => sandbox.reserveReset(),
 				reset: (fence) => sandbox.reset(fence),
 				settle: (burst, errors) => sandbox.settleBreak(burst, errors),

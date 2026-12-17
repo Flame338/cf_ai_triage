@@ -10,7 +10,7 @@
 	import RunCard from "#lib/incident/RunCard.svelte";
 	import RealAppEvidence from "#lib/incident/RealAppEvidence.svelte";
 	import TriggerBar from "#lib/incident/TriggerBar.svelte";
-	import { SHORTCUT_TYPES, type FailureType } from "#lib/types.ts";
+	import { isRealFailureType, SHORTCUT_TYPES, type FailureType } from "#lib/types.ts";
 
 	const wide = new MediaQuery("min-width: 768px");
 	const roomy = "lg:grid lg:grid-cols-12 lg:gap-gutter-xl lg:items-start flex flex-col gap-gutter-lg";
@@ -19,7 +19,7 @@
 	let selectedId = $state<string | null>(null);
 	const FAILURE_KEY = "failure";
 	let failure = $state<FailureType>(SHORTCUT_TYPES.find((t) => t === localStorage.getItem(FAILURE_KEY)) ?? "bad_config_deploy");
-	const real = $derived(((live.health && live.health.status !== "HEALTHY" ? live.health.failureType : null) ?? failure) === "bad_config_deploy");
+	const real = $derived(isRealFailureType((live.health && live.health.status !== "HEALTHY" ? live.health.failureType : null) ?? failure));
 	let now = $state(serverNow());
 
 	const run = $derived(live.runs.find((r) => r.id === selectedId) ?? null);
