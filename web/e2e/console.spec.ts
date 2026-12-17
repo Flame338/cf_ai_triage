@@ -121,6 +121,25 @@ test("poisoning the real cache triggers approval organically with the kill switc
 	await expect(page.getByText("all (2)")).toBeVisible();
 });
 
+test("breaking the real upstream Worker cascades 502s, recovers via circuit breaker fallback, and enters KEDB", async () => {
+	await openIncident();
+	await page.getByRole("radio", { name: "Real upstream" }).click();
+	await page.getByRole("button", { name: "Break upstream" }).click();
+	await expect(page.getByText("DEGRADED").first()).toBeVisible();
+	await expect(logs()).toContainText("UpstreamError: upstream discounts returned 503");
+	await page.getByRole("button", { name: "Remediate" }).click();
+
+	await expect(page.getByText("LuxCore + Llama slow path")).toBeVisible();
+	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByText("enable_discounts_circuit_breaker").first()).toBeVisible();
+	await expect(page.getByText("HEALTHY").first()).toBeVisible();
+	await expect(page.getByText("· fallback").first()).toBeVisible();
+
+	await page.getByRole("link", { name: /KEDB/ }).first().click();
+	await expect(page).toHaveTitle("KEDB · Triage");
+	await expect(page.getByText("all (3)")).toBeVisible();
+});
+
 test("search finds the bad-config runbook", async () => {
 	await page.goto("/search");
 	await page.getByRole("searchbox", { name: "Search runbooks, postmortems and logs" }).fill("config discount toFixed");

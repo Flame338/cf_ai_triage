@@ -127,13 +127,14 @@ Needs Node 26 (the CI version) and a Cloudflare account. Workers AI has no local
 npm install
 cp .dev.vars.example .dev.vars   # set SESSION_SECRET to a long random string
 npm run dev              # console at the printed address
-npm run check            # the gate: typecheck, architecture, unit and workers tests
-npm run deploy:target    # checkout API in target/; deploy first
+npm run check            # the gate: typecheck, architecture, unit, workers, target and upstream tests
+npm run deploy:upstream  # upstream discounts Worker in upstream/; deploy first
+npm run deploy:target    # checkout API in target/; deploy second
 npm run deploy
 ```
 
-- **Order.** `cf-ai-triage-target` must deploy before Triage. Wrangler rejects a service binding to a Worker that does not exist.
-- **Workers Builds.** Add a second project on this repo, root `target/`, deploy command `npx wrangler deploy`.
+- **Order.** Deploy `cf-ai-triage-discounts` (`upstream/`), then `cf-ai-triage-target` (`target/`), then `cf-ai-triage`. Wrangler rejects a service binding to a Worker that does not exist.
+- **Workers Builds.** Add separate projects on this repo for `upstream/` and `target/` (deploy command `npx wrangler deploy`), deployed ahead of root Triage.
 - **Previews.** A Triage preview's `TARGET` binding calls the deployed target, never a preview of it.
 - **Other scripts.** `npm run test` (both vitest projects), `npm run test:unit` (Node only), `npm run cf-typegen` (after binding changes), `npm run repomap` (modules and exports).
 - **WASM rebuild.** `npm run build:luxcore` needs emsdk with Emscripten 4.0.0 and a LuxCore checkout, read from `EMSDK` and `LUXCORE_DIR`. Not needed to run or deploy: `luxcore.wasm` and its glue are committed.
@@ -174,7 +175,8 @@ Imports point down this table. `npm run check` fails on an upward import.
 | `src/triage/` | `MyDurableObject` (one per sandbox), the `SearchIndex` rebuilt from SQLite, the global `AiBudget` |
 | `src/http/` | Session cookies, rate limits, AI budget check, run lookups, chat commands, chat stream |
 | `src/index.ts` | HTTP router and the Worker's export surface |
-| `target/` | The checkout API Triage fixes. Imports only `src/core/` |
+| `target/` | The checkout API Triage fixes, calling `upstream/` over `DISCOUNTS`. Imports only `src/core/` |
+| `upstream/` | The upstream discounts Worker (`cf-ai-triage-discounts`). Imports only `src/core/` |
 
 `scripts/check-architecture.mjs` also rejects `node:` imports and `as` casts in `src/`, dead exports, unqueried tables, computed or duplicate Workflow step names, preview bindings that drift, and doc paths that no longer exist.
 

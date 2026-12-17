@@ -47,6 +47,14 @@ describe("decideApproval", () => {
 		expect(decision.checks.find((c) => c.name === "scope")?.passed).toBe(true);
 	});
 
+	it("auto-applies enable_discounts_circuit_breaker for upstream_discounts_outage and denies rollback_config", () => {
+		const allow = decideApproval("enable_discounts_circuit_breaker", context({ health: degraded("upstream_discounts_outage"), killSwitch: false }));
+		expect(allow.verdict).toBe("auto");
+		const deny = decideApproval("rollback_config", context({ health: degraded("upstream_discounts_outage"), killSwitch: false }));
+		expect(deny.verdict).toBe("deny");
+		expect(deny.checks.find((c) => c.name === "failure_type_match")?.passed).toBe(false);
+	});
+
 	it.each(FAILURE_TYPES)("requires approval for a service-wide action during %s", (failureType) => {
 		const decision = decideApproval("rollback_last_deploy", context({ health: degraded(failureType) }));
 		expect(decision.verdict).toBe("require_approval");

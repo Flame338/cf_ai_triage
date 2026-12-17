@@ -150,4 +150,52 @@ describe("checkout API", () => {
 		expect(await api.reset(sandbox, 4)).toMatchObject({ status: "reset", version: 1, clearedCacheRows: 4 });
 		expect(await burst(sandbox)).toEqual([200, 200, 200, 200]);
 	});
+
+	it("cascades 502s when upstream discounts breaks, mitigates idempotently with circuit breaker fallback, and resets both Workers under one fence", async () => {
+		const sandbox = "00000000-0000-4000-8000-000000000009";
+		// Warm the price cache first to verify warm cache rows never mask an upstream discounts outage.
+		const warm = await api.handle(sandbox, priceRequest(0));
+		expect(warm.status).toBe(200);
+		expect(warm.headers.get(TARGET_HEADERS.pricingMode)).toBe("live");
+		expect(await warm.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "15.00%", total: "20.40" });
+
+		const since = Date.now();
+		expect(await api.breakUpstream(sandbox, 1)).toMatchObject({ status: "broken" });
+		const failed = await api.handle(sandbox, priceRequest(0));
+		expect(failed.status).toBe(502);
+		expect(await failed.json()).toMatchObject({ error: "bad gateway", upstream: "discounts", upstreamStatus: 503 });
+
+		const errors = await api.recentErrors(sandbox, since);
+		expect(errors).toHaveLength(1);
+		expect(errors[0]).toMatchObject({ route: "GET /price", configVersion: 1 });
+		expect(errors[0].message).toContain("UpstreamError: upstream discounts returned 503 (upstream discounts store unavailable)");
+
+		const [reqRecord] = await api.recentRequests(sandbox, since);
+		expect(reqRecord).toMatchObject({ status: 502, upstreamService: "discounts", upstreamStatus: 503 });
+		expect(typeof reqRecord.upstreamLatencyMs).toBe("number");
+
+		// Open circuit breaker idempotently; Checkout serves fallback quotes while discounts stays broken.
+		const opened = await api.enableCircuitBreaker(sandbox, "run-1/enable_discounts_circuit_breaker", 1);
+		expect(opened).toMatchObject({ status: "opened", mode: "fallback" });
+		expect(await api.enableCircuitBreaker(sandbox, "run-1/enable_discounts_circuit_breaker", 1)).toEqual(opened);
+
+		const fallback = await api.handle(sandbox, priceRequest(0));
+		expect(fallback.status).toBe(200);
+		expect(fallback.headers.get(TARGET_HEADERS.pricingMode)).toBe("fallback");
+		expect(await fallback.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "0.00%", total: "24.00", fallback: true });
+		expect(await env.DISCOUNTS.health(sandbox)).toEqual({ service: "discounts", status: "outage" });
+
+		// Reset closes the circuit breaker and restores upstream discounts under one fence.
+		expect(await api.reset(sandbox, 2)).toMatchObject({ status: "reset", version: 1 });
+		expect(await env.DISCOUNTS.health(sandbox)).toEqual({ service: "discounts", status: "healthy" });
+		const live = await api.handle(sandbox, priceRequest(0));
+		expect(live.status).toBe(200);
+		expect(live.headers.get(TARGET_HEADERS.pricingMode)).toBe("live");
+		expect(await live.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "15.00%", total: "20.40" });
+
+		// Fencing rejects a stale breaker open after a newer upstream break.
+		expect(await api.breakUpstream(sandbox, 3)).toMatchObject({ status: "broken" });
+		expect(await api.enableCircuitBreaker(sandbox, "run-stale/enable_discounts_circuit_breaker", 1)).toEqual({ status: "superseded" });
+		expect(await burst(sandbox, 1)).toEqual([502]);
+	});
 });

@@ -52,6 +52,12 @@ export const ACTIONS = {
 		reversible: false,
 		scope: "component",
 	},
+	enable_discounts_circuit_breaker: {
+		failureType: "upstream_discounts_outage",
+		label: "Open the checkout API's discounts circuit breaker and serve static fallback pricing",
+		reversible: true,
+		scope: "component",
+	},
 	rollback_last_deploy: {
 		failureType: null,
 		label: "Redeploy the previous release artifact",
@@ -62,7 +68,17 @@ export const ACTIONS = {
 
 export type ActionId = keyof typeof ACTIONS;
 
-export const ACTION_IDS: readonly ActionId[] = ["terminate_idle_transactions", "reduce_worker_concurrency", "enable_circuit_breaker", "cap_retries", "scale_out_lower_concurrency", "rollback_config", "purge_price_cache", "rollback_last_deploy"];
+export const ACTION_IDS: readonly ActionId[] = [
+	"terminate_idle_transactions",
+	"reduce_worker_concurrency",
+	"enable_circuit_breaker",
+	"cap_retries",
+	"scale_out_lower_concurrency",
+	"rollback_config",
+	"purge_price_cache",
+	"enable_discounts_circuit_breaker",
+	"rollback_last_deploy",
+];
 
 export function isActionId(value: unknown): value is ActionId {
 	return typeof value === "string" && ACTION_IDS.some((id) => id === value);

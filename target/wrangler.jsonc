@@ -24,6 +24,8 @@
 			}
 		]
 	},
+	// The upstream discounts Worker in upstream/. Deploy it before target/.
+	"services": [{ "binding": "DISCOUNTS", "service": "cf-ai-triage-discounts" }],
 	// The deployed version's id goes on every response and record, so a visitor can match what they saw to what Triage shows.
 	"version_metadata": { "binding": "CF_VERSION_METADATA" },
 	// Calls per capability token on the public URL.
