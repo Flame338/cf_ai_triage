@@ -38,11 +38,14 @@ async function run(id: string, { diagnosis, approval, sid = SID }: RunOptions): 
 }
 
 /** Sends the checkout API a fresh burst straight through the binding and returns its statuses. */
-function deployingThrough(deploy: TargetApi["deploy"]): TargetApi {
+function deployingThrough(deploy: TargetApi["deploy"], reset: TargetApi["reset"] = (sandboxId, fence) => env.TARGET.reset(sandboxId, fence)): TargetApi {
 	return {
 		handle: (sandboxId, request) => env.TARGET.handle(sandboxId, request),
 		deploy,
 		rollback: (sandboxId, key, fence) => env.TARGET.rollback(sandboxId, key, fence),
+		poisonCache: (sandboxId, fence) => env.TARGET.poisonCache(sandboxId, fence),
+		purgeCache: (sandboxId, key, fence) => env.TARGET.purgeCache(sandboxId, key, fence),
+		reset,
 		recentErrors: (sandboxId, sinceMs) => env.TARGET.recentErrors(sandboxId, sinceMs),
 		stats: (sandboxId, sinceMs) => env.TARGET.stats(sandboxId, sinceMs),
 		recentRequests: (sandboxId, sinceMs) => env.TARGET.recentRequests(sandboxId, sinceMs),
@@ -179,7 +182,7 @@ describe("the real app", () => {
 		const out = await run("real-wrong-action", { diagnosis: "rollback_last_deploy", approval: { approved: true, by: "oncall" } });
 		expect(out.verification).toMatchObject({ verdict: "inconclusive" });
 		const telemetry = (await sandbox().guardChecks("real-wrong-action")).find((c) => c.name === "post_action_telemetry");
-		expect(telemetry?.detail).toBe("the target did not carry out the fix: rollback_last_deploy has no effect on the checkout API; only rollback_config does");
+		expect(telemetry?.detail).toBe("the target did not carry out the fix: rollback_last_deploy has no effect on the checkout API; only rollback_config and purge_price_cache do");
 		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
 	});
 
@@ -207,6 +210,9 @@ describe("the real app", () => {
 			handle: () => Promise.reject(new Error("unreachable")),
 			deploy: () => Promise.reject(new Error("unreachable")),
 			rollback: () => Promise.reject(new Error("unreachable")),
+			poisonCache: () => Promise.reject(new Error("unreachable")),
+			purgeCache: () => Promise.reject(new Error("unreachable")),
+			reset: () => Promise.reject(new Error("unreachable")),
 			recentErrors: () => Promise.reject(new Error("unreachable")),
 			stats: () => Promise.reject(new Error("unreachable")),
 			recentRequests: () => Promise.reject(new Error("unreachable")),
@@ -246,10 +252,13 @@ describe("the real app", () => {
 	});
 
 	it("leaves a break that opens inside a reset in place, incident and bad config together", async () => {
-		const midReset = deployingThrough(async (sandboxId, version, fence) => {
-			expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
-			return env.TARGET.deploy(sandboxId, version, fence);
-		});
+		const midReset = deployingThrough(
+			(sandboxId, version, fence) => env.TARGET.deploy(sandboxId, version, fence),
+			async (sandboxId, fence) => {
+				expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+				return env.TARGET.reset(sandboxId, fence);
+			},
+		);
 		await resetEverything(sandbox(), SID, midReset);
 		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "bad_config_deploy" });
 		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
@@ -295,6 +304,9 @@ describe("the real app", () => {
 			handle: (id, req) => target.handle(id, req),
 			deploy: (id, v, fence) => target.deploy(id, v, fence),
 			rollback: (id, k, fence) => target.rollback(id, k, fence),
+			poisonCache: (id, fence) => target.poisonCache(id, fence),
+			purgeCache: (id, k, fence) => target.purgeCache(id, k, fence),
+			reset: (id, fence) => target.reset(id, fence),
 			recentErrors: (id, since) => target.recentErrors(id, since),
 			stats: (id, since) => target.stats(id, since),
 			recentRequests: (id, since) => {
@@ -322,5 +334,60 @@ describe("the real app", () => {
 		expect(response.headers.get(TARGET_HEADERS.configVersion)).toBe("2");
 		expect((await evidence()).find((r) => r.requestId === requestId)).toMatchObject({ source: "public", status: 500 });
 		expect((await evidence(OTHER)).some((r) => r.requestId === requestId)).toBe(false);
+	});
+
+	it("corrupted_price_cache pauses for approval organically with kill switch off, heals via purge_price_cache, and stays disjoint from bad_config_deploy in KEDB", async () => {
+		// Learn bad_config_deploy first so we prove KEDB never cross-matches the new real failure.
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const configRun = await run("real-config-first", { diagnosis: "rollback_config" });
+		expect(configRun.verification).toMatchObject({ verdict: "verified" });
+
+		// Inject corrupted_price_cache with kill switch OFF.
+		const broken = await post("/api/chaos/corrupted_price_cache");
+		expect(broken.status).toBe(200);
+		expect(await broken.json()).toMatchObject({ ok: true, lines: 20 });
+		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "corrupted_price_cache" });
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+
+		// LuxCore finds rb-corrupted-price-cache.
+		const searchRes = await visit(`${BASE}/api/search?q=price_cache+corrupt+SyntaxError&limit=10`);
+		expect(searchRes.status).toBe(200);
+		const search = (await searchRes.json()) as { results: { id: string; kind: string }[] };
+		expect(search.results[0]).toMatchObject({ id: "rb-corrupted-price-cache", kind: "runbook" });
+
+		// Slow path proposes purge_price_cache; policy organically requires approval because reversible=false.
+		const out = await run("real-cache-heal", { diagnosis: "purge_price_cache", approval: { approved: true, by: "oncall" } });
+		expect(out.proposal.source).toBe("llama");
+		expect(out.decision.verdict).toBe("require_approval");
+		expect(out.decision.checks.find((c) => c.name === "reversible")?.passed).toBe(false);
+		expect(out.decision.checks.find((c) => c.name === "kill_switch")?.passed).toBe(true);
+		expect(out.approval).toEqual({ status: "approved", by: "oncall" });
+		expect(out.applied).toMatchObject({ status: "applied", actionId: "purge_price_cache" });
+		expect(out.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0, health: { status: "HEALTHY" } });
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+
+		// Second break hits KEDB fast path even with model down, and STILL requires human approval.
+		expect((await post("/api/chaos/corrupted_price_cache")).status).toBe(200);
+		const fast = await run("real-cache-fast", { diagnosis: "down", approval: { approved: true, by: "oncall" } });
+		expect(fast.proposal).toMatchObject({ source: "kedb", match: { hit: true, actionId: "purge_price_cache" } });
+		expect(fast.decision.verdict).toBe("require_approval");
+		expect(fast.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0 });
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+	});
+
+	it("refuses a stale purge_price_cache after a reset and a newer break (TOCTOU / fencing)", async () => {
+		expect((await post("/api/chaos/corrupted_price_cache")).status).toBe(200);
+		const applied = await sandbox().applyRemediation("real-cache-late", "purge_price_cache", { kind: "human", by: "oncall" });
+		if (applied.status !== "applied") throw new Error(applied.reason);
+		expect((await post("/api/reset")).status).toBe(200);
+		expect((await post("/api/chaos/corrupted_price_cache")).status).toBe(200);
+		const target = remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET);
+		const effect = { runId: "real-cache-late", actionId: "purge_price_cache" as const, appliedAtMs: applied.appliedAtMs, fence: applied.fence };
+		expect(await target.perform(effect)).toMatchObject({ status: "skipped" });
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+
+		// Reset clears the poisoned cache cleanly.
+		expect((await post("/api/reset")).status).toBe(200);
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
 	});
 });

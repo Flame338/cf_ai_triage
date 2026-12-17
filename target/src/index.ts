@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { CAPABILITY_TOKEN, TARGET_HEADERS, type RequestSource, type TargetApi, type TargetDeploy, type TargetError, type TargetRequest, type TargetRollback, type TargetStats } from "../../src/core/target-api";
-import { quote, trustPushedConfig } from "./pricing";
+import { CAPABILITY_TOKEN, TARGET_HEADERS, type RequestSource, type TargetApi, type TargetCachePoison, type TargetCachePurge, type TargetDeploy, type TargetError, type TargetRequest, type TargetReset, type TargetRollback, type TargetStats } from "../../src/core/target-api";
+import { parseCachedPrice, quote, quoteFromCache, serializeCachedPrice, trustPushedConfig } from "./pricing";
 
 import type { TargetObject } from "./object";
 
@@ -54,6 +54,18 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		return this.object(sandbox).rollback(key, fence);
 	}
 
+	async poisonCache(sandbox: string, fence: number): Promise<TargetCachePoison> {
+		return this.object(sandbox).poisonCache(fence);
+	}
+
+	async purgeCache(sandbox: string, key: string, fence: number): Promise<TargetCachePurge> {
+		return this.object(sandbox).purgeCache(key, fence);
+	}
+
+	async reset(sandbox: string, fence: number): Promise<TargetReset> {
+		return this.object(sandbox).reset(fence);
+	}
+
 	async recentErrors(sandbox: string, sinceMs: number): Promise<TargetError[]> {
 		return this.object(sandbox).recentErrors(sinceMs);
 	}
@@ -90,11 +102,20 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		};
 		try {
 			if (route !== "GET /price") return await finish(Response.json({ error: "not found" }, { status: 404 }), null);
-			const active = await target.activeConfig();
-			configVersion = active.version;
-			const config = trustPushedConfig(active.config);
-			const priced = quote(config, params.get("sku") ?? "", Number(params.get("qty") ?? "1"));
+			const sku = params.get("sku") ?? "";
+			const qty = Number(params.get("qty") ?? "1");
+			const state = await target.readPricingState(sku);
+			configVersion = state.version;
+			if (state.cachedPayload !== null) {
+				const priced = quoteFromCache(parseCachedPrice(sku, state.cachedPayload), sku, qty);
+				if (priced === null) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
+				return await finish(Response.json(priced), null);
+			}
+			const config = trustPushedConfig(state.config);
+			const priced = quote(config, sku, qty);
 			if (priced === null) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
+			const serialized = serializeCachedPrice(config, sku);
+			if (serialized !== null) await target.putCachedPrice(sku, state.version, serialized).catch(() => undefined);
 			return await finish(Response.json(priced), null);
 		} catch (error) {
 			const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);

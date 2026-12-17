@@ -93,4 +93,15 @@ describe("template-set matching over consecutive PCG32 bursts", () => {
 		]);
 		expect(match).toMatchObject({ hit: false, reason: "a and b tie for the top match" });
 	});
+
+	it("collapses corrupted_price_cache across SKUs to one template disjoint from bad_config_deploy", () => {
+		const badConfig = templateSet(["2026-12-18T00:00:00.000Z ERROR GET /price failed: TypeError: config.discount.toFixed is not a function (config v2)"]);
+		const badCache = templateSet(
+			["sku-tee", "sku-mug", "sku-cap", "sku-pin"].map(
+				(sku) => `2026-12-18T00:00:00.000Z ERROR GET /price failed: SyntaxError: corrupt price_cache entry for ${sku}: Expected property name or '}' in JSON at position 37 (config v1)`,
+			),
+		);
+		expect(badCache).toHaveLength(1);
+		expect(overlap(badConfig, badCache)).toEqual({ jaccard: 0, containment: 0 });
+	});
 });

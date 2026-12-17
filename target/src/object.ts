@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { Lease } from "../../src/core/lease";
-import type { RequestSource, TargetDeploy, TargetError, TargetRequest, TargetRollback, TargetStats } from "../../src/core/target-api";
-import { RELEASES } from "./pricing";
+import { TARGET_SKUS, type RequestSource, type TargetCachePoison, type TargetCachePurge, type TargetDeploy, type TargetError, type TargetRequest, type TargetReset, type TargetRollback, type TargetStats } from "../../src/core/target-api";
+import { CORRUPT_CACHE_PAYLOAD, RELEASES } from "./pricing";
 
 const KEEP_ROWS = 500;
 const RECENT_ERRORS = 50;
@@ -52,6 +52,20 @@ CREATE TABLE IF NOT EXISTS errors (
 	message        TEXT NOT NULL,
 	config_version INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS price_cache (
+	sku            TEXT NOT NULL,
+	config_version INTEGER NOT NULL,
+	payload        TEXT NOT NULL,
+	updated_at     INTEGER NOT NULL,
+	PRIMARY KEY (sku, config_version)
+);
+CREATE TABLE IF NOT EXISTS effects (
+	key        TEXT PRIMARY KEY,
+	action     TEXT NOT NULL,
+	fence      INTEGER NOT NULL,
+	result     TEXT NOT NULL,
+	applied_at INTEGER NOT NULL
+);
 `;
 
 /** What the checkout API knows about one request when it records it. */
@@ -69,6 +83,18 @@ export interface RequestRecord {
 export interface ActiveConfig {
 	version: number;
 	config: string;
+}
+
+export interface PricingState extends ActiveConfig {
+	cachedPayload: string | null;
+}
+
+function decodePurgeReceipt(raw: string): TargetCachePurge {
+	const parsed: unknown = JSON.parse(raw);
+	if (typeof parsed !== "object" || parsed === null) throw new Error("corrupt purge receipt");
+	const clearedRows = "clearedRows" in parsed && typeof parsed.clearedRows === "number" ? parsed.clearedRows : 0;
+	const atMs = "atMs" in parsed && typeof parsed.atMs === "number" ? parsed.atMs : 0;
+	return { status: "purged", clearedRows, atMs };
 }
 
 /**
@@ -97,6 +123,18 @@ export class TargetObject extends DurableObject<object> {
 		return sql.exec<{ version: number; config: string }>("SELECT version, config FROM deploys WHERE rolled_back_at IS NULL ORDER BY id DESC LIMIT 1").one();
 	}
 
+	readPricingState(sku: string): PricingState {
+		const sql = this.open();
+		const active = sql.exec<{ version: number; config: string }>("SELECT version, config FROM deploys WHERE rolled_back_at IS NULL ORDER BY id DESC LIMIT 1").one();
+		const cached = sql.exec<{ payload: string }>("SELECT payload FROM price_cache WHERE sku = ? AND config_version = ?", sku, active.version).toArray()[0]?.payload ?? null;
+		return { ...active, cachedPayload: cached };
+	}
+
+	putCachedPrice(sku: string, configVersion: number, payload: string): void {
+		const sql = this.open();
+		sql.exec("INSERT OR IGNORE INTO price_cache (sku, config_version, payload, updated_at) VALUES (?, ?, ?, ?)", sku, configVersion, payload, Date.now());
+	}
+
 	deploy(version: number, fence: number): TargetDeploy {
 		const release = RELEASES[version];
 		if (release === undefined) throw new RangeError(`no config release v${version}`);
@@ -105,6 +143,55 @@ export class TargetObject extends DurableObject<object> {
 		const atMs = Date.now();
 		sql.exec("INSERT INTO deploys (version, config, deployed_at) VALUES (?, ?, ?)", version, JSON.stringify(release), atMs);
 		return { status: "deployed", version, atMs };
+	}
+
+	/** Writes corrupt JSON into `price_cache` for the active config version so `GET /price` fails deserialization. */
+	poisonCache(fence: number): TargetCachePoison {
+		const sql = this.open();
+		return this.ctx.storage.transactionSync((): TargetCachePoison => {
+			if (!this.admits(sql, fence)) return { status: "superseded" };
+			const active = sql.exec<{ version: number }>("SELECT version FROM deploys WHERE rolled_back_at IS NULL ORDER BY id DESC LIMIT 1").one();
+			const atMs = Date.now();
+			for (const sku of TARGET_SKUS) {
+				sql.exec(
+					"INSERT INTO price_cache (sku, config_version, payload, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (sku, config_version) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at",
+					sku,
+					active.version,
+					CORRUPT_CACHE_PAYLOAD,
+					atMs,
+				);
+			}
+			return { status: "poisoned", poisonedRows: TARGET_SKUS.length, atMs };
+		});
+	}
+
+	/** Pivot transaction: irreversibly deletes every row in `price_cache`, keyed in `effects` so retries return the stored receipt without purging freshly warmed rows. */
+	purgeCache(key: string, fence: number): TargetCachePurge {
+		const sql = this.open();
+		return this.ctx.storage.transactionSync((): TargetCachePurge => {
+			const done = sql.exec<{ result: string }>("SELECT result FROM effects WHERE key = ?", key).toArray();
+			if (done.length > 0) return decodePurgeReceipt(done[0].result);
+			if (!this.admits(sql, fence)) return { status: "superseded" };
+			const clearedRows = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM price_cache").one().n;
+			sql.exec("DELETE FROM price_cache");
+			const atMs = Date.now();
+			const receipt: TargetCachePurge = { status: "purged", clearedRows, atMs };
+			sql.exec("INSERT INTO effects (key, action, fence, result, applied_at) VALUES (?, 'purge_price_cache', ?, ?, ?)", key, fence, JSON.stringify(receipt), atMs);
+			return receipt;
+		});
+	}
+
+	/** Atomically restores config v1 and clears `price_cache` under one fence so every fault domain resets together. */
+	reset(fence: number): TargetReset {
+		const sql = this.open();
+		return this.ctx.storage.transactionSync((): TargetReset => {
+			if (!this.admits(sql, fence)) return { status: "superseded" };
+			const atMs = Date.now();
+			const clearedCacheRows = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM price_cache").one().n;
+			sql.exec("DELETE FROM price_cache");
+			sql.exec("INSERT INTO deploys (version, config, deployed_at) VALUES (?, ?, ?)", 1, JSON.stringify(RELEASES[1]), atMs);
+			return { status: "reset", version: 1, clearedCacheRows, atMs };
+		});
 	}
 
 	/** Undoes the newest live deploy. The key makes a repeat return the first answer instead of undoing one more. */

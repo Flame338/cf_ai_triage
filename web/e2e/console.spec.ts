@@ -100,6 +100,27 @@ test("reset returns the sandbox to HEALTHY and empties the live log", async () =
 	await expect(logs()).not.toContainText("TypeError");
 });
 
+test("poisoning the real cache triggers approval organically with the kill switch off, heals, and enters KEDB", async () => {
+	await openIncident();
+	await page.getByRole("radio", { name: "Real cache" }).click();
+	await page.getByRole("button", { name: "Poison real cache" }).click();
+	await expect(page.getByText("DEGRADED").first()).toBeVisible();
+	await expect(logs()).toContainText("SyntaxError: corrupt price_cache entry for sku-");
+	await page.getByRole("button", { name: "Remediate" }).click();
+
+	const approver = page.getByRole("textbox", { name: "Approver name" });
+	await expect(approver).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByText("purge_price_cache").first()).toBeVisible();
+	await approver.fill("e2e");
+	await page.getByRole("button", { name: "Approve" }).click();
+	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByText("HEALTHY").first()).toBeVisible();
+
+	await page.getByRole("link", { name: /KEDB/ }).first().click();
+	await expect(page).toHaveTitle("KEDB · Triage");
+	await expect(page.getByText("all (2)")).toBeVisible();
+});
+
 test("search finds the bad-config runbook", async () => {
 	await page.goto("/search");
 	await page.getByRole("searchbox", { name: "Search runbooks, postmortems and logs" }).fill("config discount toFixed");

@@ -39,6 +39,14 @@ describe("decideApproval", () => {
 		expect(decision.reason).toContain("cannot be undone");
 	});
 
+	it("requires approval organically for purge_price_cache with the kill switch off", () => {
+		const decision = decideApproval("purge_price_cache", context({ health: degraded("corrupted_price_cache"), killSwitch: false }));
+		expect(decision.verdict).toBe("require_approval");
+		expect(decision.checks.find((c) => c.name === "reversible")).toMatchObject({ passed: false, onFail: "require_approval" });
+		expect(decision.checks.find((c) => c.name === "kill_switch")?.passed).toBe(true);
+		expect(decision.checks.find((c) => c.name === "scope")?.passed).toBe(true);
+	});
+
 	it.each(FAILURE_TYPES)("requires approval for a service-wide action during %s", (failureType) => {
 		const decision = decideApproval("rollback_last_deploy", context({ health: degraded(failureType) }));
 		expect(decision.verdict).toBe("require_approval");
