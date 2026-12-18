@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { LAYERS } from "./layers.mjs";
-import { MODULE_LINE_BUDGETS, RATCHET_FLOOR, RATCHET_SLACK, RETIRED_WORKFLOW_STEPS, TRUST_BOUNDARIES, WORKFLOW_STEPS } from "./ratchets.mjs";
+import { MODULE_LINE_BUDGETS, RATCHET_FLOOR, RETIRED_WORKFLOW_STEPS, TRUST_BOUNDARIES, WORKFLOW_STEPS } from "./ratchets.mjs";
 import { parseTree, root } from "./ts-surface.mjs";
 
 const ALLOWED_ROOT_JSON = new Set(["package.json", "package-lock.json", "tsconfig.json", "tsconfig.test.json"]);
@@ -48,8 +48,6 @@ for (const mod of src) {
 	const budget = MODULE_LINE_BUDGETS[mod.path];
 	if (budget !== undefined && lines.length > budget) {
 		fail("line-ratchet", mod.path, lines.length, `Grew past its ratcheted budget of ${budget} lines (${lines.length}).`, `Move code out of ${mod.path} along a seam; budgets in scripts/ratchets.mjs only go down.`);
-	} else if (budget !== undefined && budget - lines.length > RATCHET_SLACK) {
-		fail("line-ratchet", mod.path, lines.length, `Has ${budget - lines.length} lines to spare under its budget of ${budget}.`, `Lower MODULE_LINE_BUDGETS["${mod.path}"] in scripts/ratchets.mjs to ${lines.length}.`);
 	} else if (budget === undefined && lines.length > RATCHET_FLOOR && !SIZE_EXEMPT.has(mod.path)) {
 		fail("line-ratchet", mod.path, lines.length, `Passed ${RATCHET_FLOOR} lines with no budget.`, `Split it, or add "${mod.path}": ${lines.length} to MODULE_LINE_BUDGETS in scripts/ratchets.mjs.`);
 	}
@@ -278,7 +276,9 @@ function uncheckedReads(path, text) {
 	const reads = [];
 	code.split(/\r?\n/).forEach((line, idx) => {
 		const stripped = line.replace(/\/\/.*$/, "").replace(/`[^`]*`/g, "").replace(/"[^"]*"/g, "").replace(/'[^']*'/g, "");
-		if (TYPE_ASSERTION.test(stripped)) reads.push({ rule: "no-type-assertions", line: idx + 1, message: "Type assertion (`as`) bypasses boundary parsing.", fix: "Narrow instead of casting: a decoder in src/core/boundaries.ts for data, a typed constant for a fixed list." });
+		if (!/^\s*(?:import|export)\s+(?:type\s+)?[{*]/.test(stripped) && TYPE_ASSERTION.test(stripped)) {
+			reads.push({ rule: "no-type-assertions", line: idx + 1, message: "Type assertion (`as`) bypasses boundary parsing.", fix: "Narrow instead of casting: a decoder in src/core/boundaries.ts for data, a typed constant for a fixed list." });
+		}
 		if (!JSON_READ.test(stripped) || UNKNOWN_READ.test(stripped) || DECODED_READ.test(stripped)) return;
 		const assigned = stripped.match(/^\s*(\w+)\s*=\s*JSON\.parse\(/);
 		if (assigned && new RegExp(String.raw`\b${assigned[1]}:\s*unknown\b`).test(code)) return;

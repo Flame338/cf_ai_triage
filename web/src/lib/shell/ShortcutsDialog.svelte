@@ -6,19 +6,17 @@
 
 	let { open = $bindable(false) }: { open?: boolean } = $props();
 
+	const LABELS = {
+		bad_config_deploy: "Break the real app",
+		corrupted_price_cache: "Poison real cache",
+		upstream_discounts_outage: "Break upstream",
+		silent_pricing_bug: "Inject silent bug",
+	} as const;
+
 	const KEYS = [
 		...SHORTCUT_TYPES.map((failureType, i) => ({
 			key: actionKeyLabel(String(i + 1)),
-			what:
-				failureType === "bad_config_deploy"
-					? "Break the real app"
-					: failureType === "corrupted_price_cache"
-						? "Poison real cache"
-						: failureType === "upstream_discounts_outage"
-							? "Break upstream"
-							: failureType === "silent_pricing_bug"
-								? "Inject silent bug"
-								: `Inject ${failureType}`,
+			what: LABELS[failureType],
 		})),
 		{ key: actionKeyLabel("R"), what: "Reset Sandbox" },
 		{ key: SEARCH_KEY, what: "Search" },

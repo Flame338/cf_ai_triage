@@ -1,6 +1,6 @@
 import { api, ApiError, trustServer } from "./api.ts";
 import { shortId } from "./incident/util.ts";
-import { isRealFailureType, type ChatEntry, type ConsoleEvent, type ConsoleState, type FailureType, type Health, type Kind, type KnownError, type LogLine, type PostActionScenario, type RunStatus, type RunView } from "./types.ts";
+import { type ChatEntry, type ConsoleEvent, type ConsoleState, type FailureType, type Health, type Kind, type KnownError, type LogLine, type RunStatus, type RunView } from "./types.ts";
 
 const MAX_LINES = 300;
 const LIVE_STATUSES: ReadonlySet<RunStatus> = new Set(["queued", "running", "waiting", "paused", "waitingForPause", "rollingBack"]);
@@ -113,11 +113,11 @@ class LiveConsole {
 		});
 	}
 
-	remediate(scenario: PostActionScenario) {
+	remediate() {
 		return this.#act("Starting a remediation run", async () => {
-			const { id } = await api.remediate(scenario);
+			const { id } = await api.remediate();
 			await this.refreshRun(id);
-			return isRealFailureType(this.health?.failureType) ? `Run ${shortId(id)} started against the real checkout API.` : `Run ${shortId(id)} started; after the fix the simulator ${scenario === "heals" ? "logs clean lines" : scenario === "persists" ? "keeps logging errors" : "logs nothing"}.`;
+			return `Run ${shortId(id)} started against the checkout API.`;
 		});
 	}
 

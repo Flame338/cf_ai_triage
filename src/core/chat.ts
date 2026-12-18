@@ -1,7 +1,7 @@
-import { aiResponseField, MAX_QUERY_LENGTH } from "./boundaries";
+import { MAX_QUERY_LENGTH } from "./boundaries";
 import type { Health, Verdict } from "./chaos";
 import { abbreviateRunId, type PendingCommand, type WaitingRun } from "./command";
-import type { ChatMessage, Evidence, ModelRunner } from "./diagnosis";
+import type { ChatMessage, Evidence } from "./diagnosis";
 
 export const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const CHAT_MAX_TOKENS = 256;
@@ -143,8 +143,4 @@ export function verifyCitations(text: string, citable: readonly string[]): Verif
 		.replace(/\s+([.,;:!?])/g, "$1")
 		.trim();
 	return { reply: reply === "" ? ABSTAIN : reply, citedIds, droppedIds };
-}
-
-export function workersAiChatRunner(ai: Ai): ModelRunner {
-	return async (messages) => aiResponseField(await ai.run(CHAT_MODEL, { messages, max_tokens: CHAT_MAX_TOKENS, temperature: CHAT_TEMPERATURE }));
 }

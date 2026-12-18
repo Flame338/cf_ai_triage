@@ -1,5 +1,5 @@
 import { isRecord } from "../../../src/core/boundaries";
-import type { ChaosResult, Document, ConsoleState, DebugStats, FailureType, Kind, KnownError, PostActionScenario, RunView, SearchHit, TargetRequest } from "./types.ts";
+import type { ChaosResult, Document, ConsoleState, DebugStats, FailureType, Kind, KnownError, RunView, SearchHit, TargetRequest } from "./types.ts";
 
 export class ApiError extends Error {
 	constructor(
@@ -74,7 +74,7 @@ export const api = {
 	stats: () => call<DebugStats>("GET", "/api/debug/stats"),
 	runs: () => call<{ runs: RunView[] }>("GET", "/api/remediations"),
 	run: (id: string) => call<RunView>("GET", `/api/remediations/${encodeURIComponent(id)}`),
-	remediate: (scenario: PostActionScenario) => call<{ id: string; status: unknown }>("POST", "/api/remediations", { scenario }),
+	remediate: () => call<{ id: string; status: unknown }>("POST", "/api/remediations"),
 	answer: (id: string, approved: boolean, by: string) => call<{ id: string }>("POST", `/api/remediations/${encodeURIComponent(id)}/approval`, { approved, by }),
 	chaos: (failureType: FailureType) => call<Extract<ChaosResult, { ok: true }>>("POST", `/api/chaos/${failureType}`),
 	reset: () => call<ConsoleState>("POST", "/api/reset"),

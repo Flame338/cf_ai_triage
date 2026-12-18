@@ -1,198 +1,199 @@
 # Triage
 
-Triage is a Cloudflare Worker that takes a simulated production incident from alert to verified fix. It reads the logs, finds a runbook, asks a human before risky actions, applies the fix, then checks the telemetry to decide whether the fix worked and whether to remember it.
+Triage is a Cloudflare Workers incident-response demo backed by SQLite Durable Objects, a WebAssembly full-text search engine (LuxCore), Workers Workflows, and Workers AI. When an incident starts, it collects errors, matches them against saved known errors or searches runbooks and asks Llama 3.3 for a diagnosis, gates risky fixes behind human approval, applies the fix, and verifies that fresh traffic is clean before recording what worked.
 
-Live: https://cf-ai-triage.outkast.workers.dev
-Prompt history: [PROMPTS.md](PROMPTS.md)
+- Live demo: https://cf-ai-triage.outkast.workers.dev
+- Prompt history: [PROMPTS.md](PROMPTS.md)
 
-## Try it (3 minutes)
+## Quick walkthrough (3 minutes)
 
-1. Open the live link. **How it works** on the Incident page explains the loop.
-2. Keep **Real app** selected. Press **Break the real app**. 20 requests to a checkout API fail with a `TypeError`. The errors appear under Live logs.
-3. Press **Remediate**. The run goes Logs → Diagnose → Approve → Apply → Verify. Time per phase is shown.
-4. Break and remediate again. The run matches a saved known error and skips search and the model. Compare the Diagnose times.
-5. Turn on the **Kill switch** and repeat. The run stops at Approval. Approve it on the Incident page or type `approve <run id>` in Chat.
-6. Press **Reset Sandbox** (`Alt R`, or `⌥R` on a Mac) to start over. Known errors are kept. `Alt /` (`⌥/`) lists all shortcuts.
+1. Open the live demo and keep **Real app** selected. Click **Break the real app** to deploy a broken pricing config to the checkout API Worker (`target/`) and send 20 requests that fail with a `TypeError`.
+2. Click **Remediate**. The Workflow runs through Logs, Diagnose, Approve, Apply, and Verify, showing per-phase timing as it goes.
+3. Break and remediate **Real app** a second time. The error fingerprint matches the saved entry in the Known Error Database (KEDB), skipping LuxCore search and the LLM call.
+4. Try **Real cache** (**Poison real cache**). Purging the price cache is marked irreversible, so policy pauses the run for human approval even with the kill switch off. You can approve it on the Incident page or in Chat (`approve <run id>` followed by `confirm`).
+5. Try **Real upstream** (breaks the separate `upstream/` discounts Worker so checkout returns `502`, fixed by opening the circuit breaker for fallback pricing) and **Real silent** (deploys a 125% discount that returns HTTP `200` with negative totals, caught by payload invariant checks).
+6. Click **Reset Sandbox** (`Alt+R` / `⌥R`) to restore healthy state while keeping learned KEDB entries. Press `Alt+/` (`⌥/`) for the keyboard shortcut list.
 
-## Simulated and real failures
+## Real vs. simulated failures
 
-**Simulated (three buttons).** `db_pool_exhaustion`, `upstream_502_cascade` and `oom_memory_leak` repair nothing. They write log bursts into Durable Object SQLite and set health. "Applying" a fix writes a row and changes stored health. The `scenario` parameter (`heals`, `persists` or `silent`) decides which post-fix logs appear, and verification judges that. This shows the control loop, policy gates and audit trail. It does not show self-healing of a production system.
+### Real checkout API (`target/` + `upstream/`)
 
-**Real (Break the real app).** A second Worker, `cf-ai-triage-target` in `target/`, is a checkout API. `GET /price` computes a total from a config row in its own SQLite Durable Object. Breaking deploys config v2, which stores the discount as the string `"15%"`. `discount.toFixed(2)` then throws a real `TypeError` on every request. Nothing is faked: the target catches the error at its edge, returns 500, and logs each request (id, route, status, latency, config version, error, stack head, serving Worker version).
+Triage operates on a real checkout Worker (`cf-ai-triage-target` in `target/`) that serves `GET /price` using a SQLite Durable Object (`TargetObject`) and calls a separate discounts Worker (`cf-ai-triage-discounts` in `upstream/`, `DiscountsObject`) over the `DISCOUNTS` service binding. Each visitor gets isolated state keyed by `sandbox:<sid>`.
 
-- **Binding.** Triage calls the target's `handle` RPC through the `TARGET` service binding. State is keyed by `sandbox:<sid>`, so each visitor gets their own checkout API.
-- **Verify it yourself.** **Real checkout API** lists every recorded request. **Call it yourself** sends `GET /price` from your browser to the target's public `workers.dev` address at `/p/<token>/price`. The 128-bit token is a capability URL: knowing it is the permission. Responses carry `x-request-id`, `x-config-version` and `x-worker-version`, and the same id appears as *You*. **Copy curl** gives the terminal version. Triage never uses the public address.
-- **Loop.** Break deploys v2 and sends 20 requests through the binding. Triage opens a `bad_config_deploy` incident from the logged errors. The run reads them over the binding as telemetry. `rollback_config` rolls back, keyed by run id, so a retried step does not roll back twice. Verification sends a fresh burst and passes only if the target reports no 5xx after the fix. Those requests join the incident log, so Live logs shows the errors stop. A verified fix enters the Known Error Database, so a second break takes the fast path.
-- **Approval.** `rollback_config` is reversible and touches one component, so policy applies it without a human. Turn on the kill switch to see the approval step.
-- **Budget.** Free plan: max 32 service-binding calls per request. Break = 20 requests, a deploy and an error read. Verify = 20 requests, a stats read and a request read.
-- **Pull, not push.** Triage pulls the target's errors. On Workers Paid, a Tail Worker could push them.
-- **Target down.** Break answers 503 and opens no incident. A run whose telemetry call fails ends `needs_human`. A failed rollback or burst leaves verification inconclusive and escalated. Simulated buttons still work.
-- **Reset.** Also returns the checkout API to config v1. Target sandboxes delete themselves after 24 hours idle, as Triage's do.
+Four failure modes break and repair actual runtime behavior:
+
+| Mode | What breaks | How Triage fixes it | Approval |
+|---|---|---|---|
+| **Real app** (`bad_config_deploy`) | Deploys config v2 with discount `"15%"` (string), so `discount.toFixed(2)` throws a `TypeError` (`500`). | `rollback_config` restores v1, keyed by run ID and guarded by a monotonic fence. | Auto (unless kill switch is on) |
+| **Real cache** (`corrupted_price_cache`) | Writes malformed JSON into `price_cache`, causing `SyntaxError` (`500`) on `GET /price`. | `purge_price_cache` clears the cache so quotes recompute from config. | Human required (`reversible: false`) |
+| **Real upstream** (`upstream_discounts_outage`) | Puts `upstream/` into outage mode (`503`), cascading `502 Bad Gateway` responses from checkout. | `enable_discounts_circuit_breaker` switches checkout to static fallback pricing (`200`, `x-pricing-mode: fallback`). | Auto (unless kill switch is on) |
+| **Real silent** (`silent_pricing_bug`) | Deploys config v3 (125% discount) so checkout returns HTTP `200` with negative totals. | Payload invariant checks flag the bad totals; `rollback_config` restores v1. | Auto (unless kill switch is on) |
+
+To verify outside Triage, open **Real checkout API** on the Incident page and click **Call it yourself** (or **Copy curl**). Your browser calls the target Worker's public capability URL (`/p/<token>/price`) directly, and the request shows up in the table tagged **You** alongside `x-request-id`, `x-config-version`, `x-pricing-mode`, and `x-worker-version`. Triage itself always talks to `target/` over its `TARGET` service binding.
+
+- **Free-plan service-binding budget:** Triage batches traffic through `runBurst` on `TARGET` to stay under the Workers Free per-request subrequest cap.
+- **Target unavailable:** If `target/` cannot be reached during break, Triage returns `503` without opening an incident. During remediation, unreachable telemetry hands off to a human (`needs_human`), and a failed fix or verification burst ends `inconclusive`.
+- **Reset:** Restores checkout config to v1, clears `price_cache`, closes the discounts circuit breaker, and resets `upstream/` to healthy. Target and upstream sandboxes expire automatically after 24 hours idle.
+
+### Simulated failures (backend test harness)
+
+The console only exposes the four real failure modes above. Three deterministic PCG32 log-burst types (`db_pool_exhaustion`, `upstream_502_cascade`, `oom_memory_leak`) remain in the backend (`POST /api/chaos/:failureType` + optional `scenario`: `heals`, `persists`, `silent`) to back the 278-document seeded search corpus and exercise failed/inconclusive verification and KEDB demotion in automated tests.
 
 ## Assignment mapping
 
 | Requirement | Implementation | Where |
 |---|---|---|
-| LLM | Llama 3.3 70B on Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`), JSON mode, schema limits `actionId` to the action catalog | `src/core/diagnosis.ts`, `AI` binding |
-| Workflow and coordination | `RemediationWorkflow` runs named, replayable steps. `step.waitForEvent` for human approval, `step.sleep` for stabilization. One Durable Object holds state, served over RPC. | `src/remediation/workflow.ts`, `src/triage/durable-object.ts` |
-| User input | SvelteKit console (Incident, KEDB, Search, Chat) over HTTP, plus a hibernatable WebSocket for live updates. Chat streams from `POST /api/chat/stream` (AI SDK), cites documents and live state, and can approve or reject a waiting run behind a confirm step. No voice. | `web/`, `src/index.ts`, `src/http/` |
-| Memory and state | SQLite in the Durable Object: documents, incidents, guard checks, remediations, known errors, verifications, health. Workflow step results persist, so a crashed run resumes at its first unfinished step. | `src/store/schema.ts` |
+| LLM | Llama 3.3 70B on Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) with JSON schema mode constrained to `ACTION_IDS` | `src/core/diagnosis.ts`, `AI` binding |
+| Workflow & coordination | `RemediationWorkflow` runs named, replayable steps (`step.waitForEvent` for approval, `step.sleep` for stabilization) over Durable Object RPC | `src/remediation/workflow.ts`, `src/triage/durable-object.ts` |
+| User input | SvelteKit console (Incident, KEDB, Search, Chat) over HTTP + hibernatable WebSocket. Chat streams via `POST /api/chat/stream` (AI SDK), cites documents/state, and supports two-step approval commands. No voice input. | `web/`, `src/index.ts`, `src/http/` |
+| Memory & state | Durable Object SQLite tables for documents, incidents, guard checks, remediations, known errors, verifications, chat history, and health | `src/store/schema.ts` |
 
-## The loop
+## Remediation loop
 
-1. **Inject.** `POST /api/chaos/:failureType` writes a 30-row burst and sets health to `DEGRADED`. A seeded PCG32 generator makes each failure type and burst number reproducible.
-2. **Collect telemetry.** `collect-telemetry` summarizes level counts, services with WARN or ERROR lines, up to 12 samples, and the distinct **log templates**: WARN/ERROR lines with timestamps, IPs, service names and numbers replaced by `<*>`. That set is the **fingerprint**.
-3. **Fast path.** `kedb-lookup` scores the fingerprint against every active Known Error Database entry by Jaccard similarity and containment. One best match above Jaccard 0.4 and containment 0.6 proposes that entry's action. Search and the model are skipped. Misses and ties fall through.
-4. **Slow path.** `luxcore-search` fetches 3 runbooks and 2 postmortems using a keyword query built from the samples. `llama-diagnose` sends telemetry and documents to Llama 3.3 and asks for one JSON diagnosis. Invalid output is retried once with the error. A second failure proposes no action and asks a human.
-5. **Decide.** `decide-approval` runs six checks and records each under the `decide` phase. `outcome_proposed`, `failure_type_match` and `disruption_budget` deny on failure. `reversible`, `scope` and `kill_switch` require a human on failure. Verdict: `auto`, `require_approval` or `deny`.
-6. **Human approval.** `require_approval` parks the run at `step.waitForEvent` for 30 minutes. `POST /api/remediations/:id/approval` answers it. Chat uses the same code: `approve <run id prefix>` or `reject <run id prefix>` echoes the run, action and failed checks. Only an exact `confirm` next message sends it. `/approve` and `/reject` also work and may omit the id when one run waits. The model never sees these commands or any message starting with `/`. Timeout, rejection or an unreadable payload applies nothing.
-7. **Apply.** `apply-remediation` re-runs policy against live health, since health can change while waiting. It writes one `remediations` row keyed by run id, so a retry returns the stored result (**idempotent**), and sets health to `HEALING`.
-8. **Stabilize and verify.** `emit-post-action` writes the scenario's lines: 6 for `heals` and `persists`, none for `silent`, 1 ms apart after apply. The run sleeps `VERIFY_STABILIZATION_SECONDS` (default 30). `observe-healing` reads the target's logs after that watermark, waiting out the allowed lateness on "not yet". `verify-healing` returns `verified`, `failed` or `inconclusive`.
-9. **Keep or drop.**
-   - `verified`: `HEALING` → `HEALTHY`. Incident resolves. Fingerprint merges into a KEDB entry, `verified_count` rises, and postmortem `pm-learned-<runId>` is written to SQLite and the search index.
-   - `failed`: `HEALING` → `DEGRADED`. Incident stays open. The proposing entry is demoted, so later runs take the slow path.
-   - `inconclusive`: no change. Records `escalated_to_human` as a failed check.
+1. **Inject:** `POST /api/chaos/:failureType` opens an incident and either breaks the target/upstream Worker and runs a 20-request burst, or writes a 30-line simulated log burst.
+2. **Collect telemetry (`collect-telemetry`):** Summarizes log level counts, affected services, up to 12 sample lines, and normalized **log templates** (timestamps, IPs, pod/service names, and numbers replaced with `<*>`). The distinct template set is the incident fingerprint.
+3. **Fast path (`kedb-lookup`):** Compares the fingerprint against active KEDB entries using Jaccard similarity (≥ 0.4) and containment (≥ 0.6). A unique best match proposes that entry's action and skips search and the LLM; misses and ties fall through.
+4. **Slow path (`luxcore-search` + `llama-diagnose`):** Queries LuxCore for 3 runbooks and 2 postmortems, then asks Llama 3.3 for a structured JSON diagnosis. Invalid JSON or schema errors are retried once with the validation error; a second failure escalates to a human.
+5. **Policy check (`decide-approval`):** Evaluates and records six checks: `outcome_proposed`, `failure_type_match`, and `disruption_budget` deny on failure; `reversible`, `scope`, and `kill_switch` require human approval on failure.
+6. **Human approval (`await-approval`):** When approval is required, the workflow waits up to 30 minutes on `step.waitForEvent`. Operators can answer from the Incident page (`POST /api/remediations/:id/approval`) or in Chat (`approve` / `reject` followed by an exact `confirm` message; commands never reach the LLM).
+7. **Apply (`apply-remediation` + `emit-post-action`):** Re-evaluates policy against live health, writes an idempotent `remediations` row keyed by run ID (with a fence token), sets health to `HEALING`, and executes the target action.
+8. **Stabilize & verify (`stabilize`, `observe-healing`, `verify-healing`):** Waits `VERIFY_STABILIZATION_SECONDS` (default 30 s), sends a fresh traffic burst (or reads post-action simulated logs), checks both HTTP 5xx and pricing payload invariants, and records `verified`, `failed`, or `inconclusive`.
+9. **Learn or demote:**
+   - `verified`: resolves the incident (`HEALTHY`), merges templates into the KEDB entry, increments `verified_count`, and indexes a learned postmortem (`pm-learned-<runId>`).
+   - `failed`: returns health to `DEGRADED`, leaves the incident open, and demotes any KEDB entry that proposed the failed action so future runs take the slow path.
+   - `inconclusive`: leaves health unchanged and records an `escalated_to_human` check.
 
-[docs/kedb.md](docs/kedb.md) has the fingerprint rules and full verdict table.
+See [docs/kedb.md](docs/kedb.md) for fingerprint math and the full verdict table.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Browser["Console<br/>web/"]
-    Router["Worker router<br/>src/index.ts"]
-    DO["MyDurableObject per sandbox<br/>sandbox:&lt;sid&gt;<br/>SQLite, LuxCore WASM, WebSockets"]
-    Budget["AiBudget<br/>one global counter"]
-    WF["RemediationWorkflow<br/>named, replayable steps"]
-    AI["Workers AI<br/>Llama 3.3 70B"]
+    Browser["Console (web/)"]
+    Router["Triage Worker (src/index.ts)"]
+    DO["MyDurableObject (sandbox:&lt;sid&gt;)<br/>SQLite, LuxCore WASM, WebSockets"]
+    Budget["AiBudget (global counter)"]
+    WF["RemediationWorkflow"]
+    AI["Workers AI (Llama 3.3 70B)"]
+    Target["Checkout Worker (target/)<br/>TargetObject DO"]
+    Upstream["Discounts Worker (upstream/)<br/>DiscountsObject DO"]
 
-    Browser -->|"HTTP /api/*, WebSocket upgrade"| Router
-    Router -->|"RPC; object accepts the socket"| DO
+    Browser -->|"HTTP /api/*, WebSocket"| Router
+    Browser -.->|"Direct /p/&lt;token&gt;/price"| Target
+    Router -->|"RPC + WS upgrade"| DO
     Router -->|"create, get, sendEvent"| WF
-    WF -->|"RPC, one per step"| DO
+    Router -->|"TARGET binding"| Target
+    WF -->|"RPC per step"| DO
+    WF -->|"TARGET binding"| Target
     WF -->|"llama-diagnose"| AI
-    Router -->|"charge before chat call"| Budget
-    WF -->|"charge before diagnose call"| Budget
-    DO -->|"health, logs, run events"| Browser
+    Router -->|"charge before chat"| Budget
+    WF -->|"charge before diagnose"| Budget
+    Target -->|"DISCOUNTS binding"| Upstream
+    DO -->|"live state, logs, runs"| Browser
 ```
 
-All state is written through the visitor's Durable Object. The Workflow keeps only its step results. The router keeps nothing.
+Persistent state lives in the visitor's Durable Objects (`MyDurableObject`, `TargetObject`, `DiscountsObject`), while `RemediationWorkflow` holds step results and `src/index.ts` stays stateless.
 
 ## Sandboxes and abuse limits
 
-The demo has no login. Each visitor gets a sandbox. The Worker defends the Workers Free allowance (100,000 requests, 100,000 SQLite row writes and 10,000 neurons a day) against:
-- **Sybil**: visitors minting sandboxes to multiply quota.
-- **Denial of Wallet**: someone draining the paid AI calls.
+Because the demo has no login, each visitor gets an isolated sandbox while the Worker protects the Workers Free daily allowance (100k requests, 100k SQLite row writes, 10k AI neurons) from sandbox-minting and AI quota drain:
 
-- **Sessions.** The first `/api/*` request without a valid cookie gets `__Host-triage_sid`: `crypto.randomUUID()` plus its HMAC-SHA256 under `SESSION_SECRET`. The cookie is `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`. The id is read only after `crypto.subtle.verify`. A forged or unsigned value gets a fresh id. No header or query parameter can name a sandbox. Code: `src/http/session.ts`.
-- **Silos.** Every route, the WebSocket and the chat stream use `SANDBOXES.getByName("sandbox:<sid>")`. Workflow params carry the sandbox, and every step writes only to it.
-- **Run ownership.** `POST /api/remediations` records the run id in `sandbox_runs` before answering 202. Reads, HTTP approvals and chat approvals check that table. Another sandbox's run gets 404, the same as an unknown id.
-- **Expiry.** A 24-hour lease runs as the Durable Object alarm. The alarm moves only when under 23 hours remain, so a busy sandbox rewrites it at most hourly. On fire: `ctx.storage.deleteAll()` and sockets close. A returning visitor is re-seeded.
-- **Rate limits.** Three Workers rate limiters, 60-second windows. Over the limit: `429` with `Retry-After` and a JSON reason.
-
-| Limiter | Key | Routes | Limit |
-|---|---|---|---|
-| `AI_LIMITER` | sid | `POST /api/chat`, `POST /api/chat/stream`, `POST /api/remediations` | 10/min |
-| `WRITE_LIMITER` | sid | chaos, reset, kill switch, approval, both deletes | 30/min |
-| `SANDBOX_LIMITER` | `CF-Connecting-IP` | minting a sid | 5/min |
-
-Limits are approximate and per Cloudflare location. They slow abuse; they do not cap it.
-
-- **AI budget (the hard cap).** A single global **Durable Object** named `budget` (`AiBudget`) charges every Workers AI call before it runs: chat, chat stream, and each `llama-diagnose` attempt, retries included. Each charge is an upper estimate: prompt at 3 characters per token plus full `max_tokens`, at published rates. The limit is 8,000 neurons per UTC day, under the Free plan's 10,000. When spent, or if the budget object is unreachable, AI routes return `503` with `Retry-After` at the next UTC midnight. A run hands its diagnosis to a human. Fast-path, search, chaos and approvals keep working because they never call the model. Code: `src/core/budget.ts`.
-- **Target's public address.** `cf-ai-triage-target` answers only `GET` and `OPTIONS` on `/p/<token>/price`. Everything else, including malformed tokens and tokens that open no sandbox, gets 404. The token is 128 random bits, stored in the visitor's target sandbox and looked up via a `capability:<token>` object. Unknown tokens write nothing. `PUBLIC_LIMITER` allows 30 calls a minute per token. The route is read-only. The sandbox id never appears in the URL.
-- **Not stopped.** Rotating IPs mint unlimited sandboxes. Each writes about 280 seed rows, so a few hundred could exhaust the day's 100,000 row writes. The Free plan stops rather than bills, so this is a nuisance. The AI budget caps neurons regardless. Next steps: Turnstile on sandbox creation, or a global cap on new sandboxes. The production instance needs its secret set once: `npx wrangler secret put SESSION_SECRET`.
+- **Signed session cookies:** The first `/api/*` request without a valid `__Host-triage_sid` cookie receives a random UUIDv4 signed with HMAC-SHA256 (`SESSION_SECRET`, `HttpOnly; Secure; SameSite=Lax; Path=/`). Sandboxes are always addressed as `sandbox:<sid>` from the verified cookie—never from headers or query parameters (`src/http/session.ts`).
+- **Run ownership:** `POST /api/remediations` inserts `(run_id, started_at)` into `sandbox_runs` before returning `202`. Reads and approvals verify ownership against that table and return `404` for runs belonging to another sandbox.
+- **24-hour expiry:** Each sandbox Durable Object schedules a 24-hour alarm that refreshes at most once per hour; on expiry it calls `ctx.storage.deleteAll()` and closes WebSockets.
+- **Per-location rate limiters (60 s windows, `429` + `Retry-After`):**
+  - `AI_LIMITER` (per `sid`): 10/min across `/api/chat/stream` and `POST /api/remediations`
+  - `WRITE_LIMITER` (per `sid`): 30/min across chaos, reset, kill switch, approvals, and deletes
+  - `SANDBOX_LIMITER` (per `CF-Connecting-IP`): 5/min for minting new sessions
+  - `PUBLIC_LIMITER` on `target/` (per capability token): 30/min on `GET /p/<token>/price`
+- **Global AI budget (`AiBudget`):** A single global Durable Object charges an upper-bound neuron estimate before every Workers AI call (chat, stream, and each diagnosis attempt/retry), capped at 8,000 neurons per UTC day. When exhausted, AI endpoints return `503` with `Retry-After` until UTC midnight while KEDB fast-path runs, search, chaos, and approvals continue working (`src/core/budget.ts`).
+- **Capability URLs:** `target/` exposes only `GET`/`OPTIONS /p/<token>/price` publicly using a 128-bit random token mapped through a `capability:<token>` object. Unknown tokens write no state and return `404`.
+- **Known gap:** Rotating IPs can still mint new sandboxes (~280 seed rows each), which on Workers Free hits the daily row-write cap rather than incurring charges. Adding Turnstile or a global daily sandbox cap would close that. Set `SESSION_SECRET` once in production with `npx wrangler secret put SESSION_SECRET`.
 
 ## Design choices
 
-- **LuxCore as WebAssembly inside the Durable Object.** Search is my own C++20 engine, built as a WebAssembly reactor module and instantiated in the object. A lookup is a function call: no network hop, no embedding call, no second service. `src/luxcore/index.ts` copies strings in with `_malloc` and frees every allocation in a `finally`. `luxcore.wasm` is 290,220 bytes raw, 119,147 gzipped. The deployed upload is 318.14 KiB (126.82 KiB gzipped). Sources: [src/luxcore/README.md](src/luxcore/README.md), [docs/free-plan-fit.md](docs/free-plan-fit.md).
-  *Cost:* the index does not persist. A managed index such as Vectorize survives eviction and scales past one object, but adds a network call per search and an embedding model.
-- **SQLite is truth; the index is a cache.** The constructor rebuilds the index from `SELECT id, title, body FROM documents` inside `blockConcurrencyWhile`, on every cold start and wake from hibernation. Drift cannot persist. A failed incremental update rebuilds in place (`SearchIndex.apply`), which keeps WebSockets open where `ctx.abort()` would close them.
-  *Cost:* cold start grows with the corpus. On Workers Free, 278 seeded rows took 10 ms active CPU after eviction, against 1–2 ms for 8 runbooks (`$workers.cpuTimeMs`, [docs/free-plan-fit.md](docs/free-plan-fit.md)). The object keeps only the newest 200 chaos rows.
-- **Model confidence stays out of policy.** The model returns `confidence` and the decoder validates it, but `ApprovalContext` takes only the outcome's status. Confidence never reaches `decideApproval`, because the number is uncalibrated: 0.95 does not mean 95% correct. Risk comes from fixed action attributes. `terminate_idle_transactions` is irreversible and `rollback_last_deploy` is service-wide, so both always need a human.
-  *Cost:* a hedged diagnosis and a certain one get the same treatment.
-- **Template-set overlap, not an exact hash.** A 30-line burst can miss a template, and a hash of the whole set would then change completely, so an exact lookup misses a known failure. Matching compares sets: **containment** carries the match, since dropout removes templates from one side only, and **Jaccard** stops a one-template set matching a large entry.
-  *Cost:* two thresholds and a tie rule. `test/unit/templates.test.ts` checks 100 bursts per failure type for recall and cross-failure false matches.
+- **LuxCore compiled to WASM inside the Durable Object:** Search runs in-process via a C++20 engine (`luxcore.wasm`, ~290 KB raw / ~119 KB gzipped), avoiding network hops and embedding API calls. `src/luxcore/index.ts` frees all WASM allocations in `finally` blocks. The trade-off is that the in-memory index does not survive eviction; see [src/luxcore/README.md](src/luxcore/README.md) and [docs/free-plan-fit.md](docs/free-plan-fit.md).
+- **SQLite as source of truth, LuxCore as cache:** On every cold start or hibernation wake, the DO rebuilds the index from `documents` inside `blockConcurrencyWhile`. Failed incremental updates rebuild in place (`SearchIndex.apply`) instead of aborting the DO and dropping WebSockets. To bound cold-start CPU (10 ms measured at 278 seeded docs), chaos logs are capped at the newest 200 rows.
+- **Deterministic policy instead of LLM confidence:** Llama returns a `confidence` number for display, but `decideApproval` ignores it because LLM confidence scores are poorly calibrated. Approval requirements come strictly from static action properties (`reversible`, `scope`) plus the kill switch and disruption budget.
+- **Template-set overlap instead of exact hashes:** Individual log bursts occasionally drop a template, which breaks exact set hashing. Matching on containment (≥ 0.6) and Jaccard (≥ 0.4) tolerates dropout without letting a single noisy line match a large entry (`test/unit/templates.test.ts`).
 
-## Not built
+## Limitations
 
-- **Voice input.** Chat is typed only.
-- **No accounts.** Sandboxes are isolated, but users are not identified. The approval `by` field is any string of 1–64 characters, so the audit trail holds an unverified name. Chat answers record `chat`.
-- **Only diagnosis time is compared.** The run card puts a fast-path run's lookup-to-decision time beside the last slow-path run's, from guard check timestamps. Postmortems record end-to-end time, but nothing compares them.
+- No voice input (text chat only).
+- No user accounts: sandboxes are isolated, but approval `by` names are unverified free text (1–64 chars).
+- The UI compares diagnosis duration (fast path vs. last slow path), not full end-to-end time to recovery.
 
-## Run it
+## Local development and deployment
 
-Needs Node 26 (the CI version) and a Cloudflare account. Workers AI has no local emulator. `wrangler.jsonc` binds `AI` to `remote`, so `npm run dev` calls your account and needs `wrangler login`.
+Requires Node 26 and a Cloudflare account (`wrangler login`) because `AI` uses a remote binding (`wrangler.jsonc`).
 
 ```sh
 npm install
 cp .dev.vars.example .dev.vars   # set SESSION_SECRET to a long random string
-npm run dev              # console at the printed address
-npm run check            # the gate: typecheck, architecture, unit, workers, target and upstream tests
-npm run deploy:upstream  # upstream discounts Worker in upstream/; deploy first
-npm run deploy:target    # checkout API in target/; deploy second
-npm run deploy
+npm run dev                      # builds web/ and starts local Wrangler
+npm run check                    # typecheck, architecture checks, svelte-check, web build, all 4 vitest projects
+npm run deploy:upstream          # 1. deploy cf-ai-triage-discounts (upstream/)
+npm run deploy:target            # 2. deploy cf-ai-triage-target (target/)
+npm run deploy                   # 3. deploy cf-ai-triage
 ```
 
-- **Order.** Deploy `cf-ai-triage-discounts` (`upstream/`), then `cf-ai-triage-target` (`target/`), then `cf-ai-triage`. Wrangler rejects a service binding to a Worker that does not exist.
-- **Workers Builds.** Add separate projects on this repo for `upstream/` and `target/` (deploy command `npx wrangler deploy`), deployed ahead of root Triage.
-- **Previews.** A Triage preview's `TARGET` binding calls the deployed target, never a preview of it.
-- **Other scripts.** `npm run test` (both vitest projects), `npm run test:unit` (Node only), `npm run cf-typegen` (after binding changes), `npm run repomap` (modules and exports).
-- **WASM rebuild.** `npm run build:luxcore` needs emsdk with Emscripten 4.0.0 and a LuxCore checkout, read from `EMSDK` and `LUXCORE_DIR`. Not needed to run or deploy: `luxcore.wasm` and its glue are committed.
+- **Deploy order:** Deploy `upstream/`, then `target/`, then the root Worker so each service binding (`DISCOUNTS`, `TARGET`) resolves. For Workers Builds, configure separate projects for `upstream/` and `target/`.
+- **Previews:** Preview deployments bind `TARGET` to the deployed `cf-ai-triage-target` Worker.
+- **Useful scripts:** `npm run test:unit` (fast Node tests for `src/core/`), `npm run test:e2e` (Playwright console tests against local Wrangler + `web/e2e/ai-stub.mjs`, no Cloudflare account required), `npm run cf-typegen`, `npm run repomap`.
+- **Rebuilding LuxCore WASM:** `npm run build:luxcore` requires Emscripten 4.0.0 (`EMSDK`) and a local LuxCore checkout (`LUXCORE_DIR`). Not needed for normal dev/deploy because `src/luxcore/luxcore.wasm` and glue are committed.
 
 ## API
 
-Every route runs in the caller's sandbox, named by the `__Host-triage_sid` cookie.
+All routes operate on the caller's sandbox via the `__Host-triage_sid` cookie.
 
-| Method and path | Does |
+| Method and path | Description |
 |---|---|
-| `GET /api/ws` | Console WebSocket; sends a state snapshot on connect |
-| `GET /api/state` | Health, document counts, recent logs, kill switch, recent run ids, stored chat |
-| `GET /api/search?q=&limit=&kind=` | Ranked hits with snippets. `limit` 1–20. `kind`: `runbook`, `postmortem` or `log` |
-| `GET /api/debug/stats` | Index size, counts by kind, WASM heap bytes, last hydration |
-| `POST /api/chaos/:failureType` | Injects one burst. 409 unless health is `HEALTHY` |
-| `POST /api/reset` | Own sandbox only: deletes chaos rows, resolves the incident, returns to `HEALTHY`. Keeps KEDB and generated postmortems |
-| `GET /api/remediations` | Recent runs with stages and audit trail |
-| `POST /api/remediations` | Starts a run. Optional `{"scenario":"heals"\|"persists"\|"silent"}`. 202 |
-| `GET /api/remediations/:id` | One run: stages, guard checks, output, error |
-| `POST /api/remediations/:id/approval` | Body `{"approved":true,"by":"name"}`. 202 |
-| `POST /api/chat` | Answers from runbooks, postmortems and live state, or handles `approve`, `reject`, `confirm`. Body `{"message":"..."}`, plus `"approver"` to sign `confirm`. The newest `pm-learned-*` for the last incident's failure type always gets a postmortem slot |
-| `POST /api/chat/stream` | Same chat as an AI SDK UI message stream |
-| `GET /api/known-errors` | KEDB entries with templates and counts |
-| `DELETE /api/known-errors` | Empties KEDB; the next incident takes the slow path |
-| `GET`, `POST /api/kill-switch` | Read or set. While on, every action needs a human |
-| `DELETE /api/postmortems/:id` | Deletes one generated postmortem. Only `pm-learned-*` ids |
+| `GET /api/ws` | Console WebSocket; immediately sends a full state snapshot |
+| `GET /api/state` | Current health, document counts, recent logs, kill switch, recent run IDs, chat history |
+| `GET /api/search?q=&limit=&kind=` | Ranked LuxCore hits with snippets (`limit` 1–20; `kind`: `runbook`, `postmortem`, or `log`) |
+| `GET /api/debug/stats` | Index size, document counts by kind, WASM heap bytes, last hydration timing |
+| `POST /api/chaos/:failureType` | Triggers a real or simulated failure (`409` unless currently `HEALTHY`) |
+| `POST /api/reset` | Resets sandbox logs, incident state, checkout API config/cache/breaker, and upstream discounts while keeping KEDB and learned postmortems |
+| `GET /api/real-app/requests` | Recent requests recorded by the visitor's checkout API Worker |
+| `GET /api/real-app/capability` | Public `/p/<token>/price` capability URL for calling the visitor's checkout API directly |
+| `GET /api/remediations` | Recent remediation runs with stages and audit checks |
+| `POST /api/remediations` | Starts a remediation workflow (`202`); optional `{"scenario":"heals"\|"persists"\|"silent"}` for simulated failures |
+| `GET /api/remediations/:id` | Single run details: stages, guard checks, output, and error |
+| `POST /api/remediations/:id/approval` | Sends human approval or rejection (`{"approved":true,"by":"name"}`, `202`) |
+| `POST /api/chat/stream` | Streaming AI SDK UI message endpoint grounded in retrieved docs + live state, or approval commands |
+| `GET /api/known-errors` | Active and demoted KEDB entries with templates and verification counts |
+| `DELETE /api/known-errors` | Clears KEDB entries so future incidents take the slow path |
+| `GET`, `POST /api/kill-switch` | Reads or toggles the kill switch (when enabled, every action requires human approval) |
+| `DELETE /api/postmortems/:id` | Deletes a generated postmortem (`pm-learned-*` IDs only) |
 
-## Layout
+## Repository layout
 
-Imports point down this table. `npm run check` fails on an upward import.
+Imports flow strictly down the `src/` layers, enforced by `scripts/check-architecture.mjs`:
 
-| Layer | Role |
+| Path | Responsibility |
 |---|---|
-| `src/core/` | Functional core: action catalog, approval policy, chaos generators, diagnosis prompt and retry, log templates, postmortem builder, seed corpus, boundary parsers. Pure; runs on Node; never names `SqlStorage` or `Env` |
-| `src/luxcore/` | Wrapper over the LuxCore WASM build, plus generated `.mjs` and `.wasm` |
-| `src/store/` | SQLite schema, migrations, row queries |
-| `src/remediation/` | Workflow, approval guard, KEDB. Each a shell over `src/core/` |
-| `src/triage/` | `MyDurableObject` (one per sandbox), the `SearchIndex` rebuilt from SQLite, the global `AiBudget` |
-| `src/http/` | Session cookies, rate limits, AI budget check, run lookups, chat commands, chat stream |
-| `src/index.ts` | HTTP router and the Worker's export surface |
-| `target/` | The checkout API Triage fixes, calling `upstream/` over `DISCOUNTS`. Imports only `src/core/` |
-| `upstream/` | The upstream discounts Worker (`cf-ai-triage-discounts`). Imports only `src/core/` |
-
-`scripts/check-architecture.mjs` also rejects `node:` imports and `as` casts in `src/`, dead exports, unqueried tables, computed or duplicate Workflow step names, preview bindings that drift, and doc paths that no longer exist.
+| `src/core/` | Pure domain logic and wire types (actions, policy, chaos, diagnosis, chat, invariants, KEDB templates, boundary decoders, seed corpus). Runs on Node with no Cloudflare runtime types. |
+| `src/luxcore/` | Memory-safe wrapper around the compiled LuxCore WASM module |
+| `src/store/` | SQLite schema, migrations, and query helpers |
+| `src/remediation/` | `RemediationWorkflow`, approval guard, KEDB persistence, and `RemediationTarget` adapters |
+| `src/triage/` | `MyDurableObject`, `AiBudget`, LuxCore `SearchIndex`, write-path broadcaster, and incident/simulator helpers |
+| `src/http/` | Session cookies, rate limits, AI budget admission, run lookups, and chat handlers |
+| `src/index.ts` | HTTP router and Worker entrypoint exports |
+| `web/` | SvelteKit 5 console built to `web/build` and served as static Worker assets |
+| `target/` | Checkout API Worker (`cf-ai-triage-target`), sharing only `src/core/` |
+| `upstream/` | Upstream discounts Worker (`cf-ai-triage-discounts`), sharing only `src/core/` |
 
 ## Tests and CI
 
-`npm run check` is the only gate. It typechecks, runs the architecture rules, then runs three vitest projects:
-- `test/unit/`: Node. Imports only vitest and `src/core/`.
-- `test/workers/`: `workerd` via `@cloudflare/vitest-plugin`. Drives the real Durable Object, routes and Workflow, with the target running beside Triage through its service binding.
-- `target/test/`: the checkout API alone.
+`npm run check` runs on every PR and push via `.github/workflows/ci.yml`. It executes typechecks across all TypeScript configs, `scripts/check-architecture.mjs`, `svelte-check`, a production `web/` build, and four Vitest projects:
 
-`npm run test:e2e` drives the built console in Chrome through break, remediate, verify, the KEDB fast path, the kill switch, reset, search and chat. It starts `wrangler dev --local` with fresh state and swaps Workers AI for a stub Worker (`web/e2e/ai-stub.mjs`) that returns a fixed diagnosis, so it needs no Cloudflare account. It fails on any browser error, failed request or 5xx. CI runs it as a second job.
+- `test/unit/`: pure `src/core/` tests on Node
+- `test/workers/`: `workerd` integration tests via `@cloudflare/vitest-plugin` running Triage alongside `target/` and `upstream/` (using `introspectWorkflowInstance` to stub sleeps and LLM calls)
+- `target/test/`: checkout API tests
+- `upstream/test/`: upstream discounts Worker tests
 
-Workers tests use `introspectWorkflowInstance` to skip sleeps and script or fail `llama-diagnose`, so the whole loop runs without calling Workers AI. `.github/workflows/ci.yml` runs the same command on every PR and push to `main`.
+A separate CI job runs `npm run test:e2e`, driving the built console in Chrome through all four real failure modes, KEDB fast-path reuse, human approval, kill switch, reset, search, and chat error handling.
 
 ## Prompt history
 
-[PROMPTS.md](PROMPTS.md) holds the prompts as typed. The `UserPromptSubmit` hook (`.claude/hooks/log-prompt.mjs`) appends them. They are then trimmed by hand to drop confirmations and setup. Every AI-assisted commit ends with a `Prompt: Mn` trailer and a `Co-Authored-By` trailer. `.githooks/commit-msg` rejects commits without them. Example: `git log --grep "Prompt: M5"`.
-
-This README was drafted with Claude.
+Prompts are captured in [PROMPTS.md](PROMPTS.md) via `.claude/hooks/log-prompt.mjs` and lightly trimmed to remove routine confirmations. Non-`chore:` commits include `Prompt: M<n>` and `Co-Authored-By` trailers validated by `.githooks/commit-msg`.

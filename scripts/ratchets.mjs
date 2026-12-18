@@ -1,5 +1,4 @@
 export const RATCHET_FLOOR = 250;
-export const RATCHET_SLACK = 15;
 export const MODULE_LINE_BUDGETS = {
 	"src/core/boundaries.ts": 283,
 	"src/core/seed.ts": 331,

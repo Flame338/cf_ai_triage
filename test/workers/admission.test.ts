@@ -10,7 +10,7 @@ function refusing() {
 	return { keys, limit: async ({ key }: { key: string }) => (keys.push(key), { success: false }) };
 }
 
-const handler = createHandler(() => async () => {
+const handler = createHandler(() => {
 	throw new Error("the model must not be called");
 });
 
@@ -24,7 +24,6 @@ async function expect429(res: Response) {
 
 describe("local rate limits", () => {
 	it.each([
-		["/api/chat", { method: "POST", body: JSON.stringify({ message: "why?" }) }],
 		["/api/chat/stream", { method: "POST", body: JSON.stringify({ messages: [] }) }],
 		["/api/remediations", { method: "POST" }],
 	])("AI_LIMITER refuses %s by sid", async (path, init) => {

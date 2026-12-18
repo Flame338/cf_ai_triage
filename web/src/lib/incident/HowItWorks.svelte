@@ -3,9 +3,9 @@
 	import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@ui-sdk/svelte/popover";
 
 	const STEPS = [
-		{ title: "1 · Inject a failure", text: "Three failures are simulated log bursts. Real app pushes a bad config to a real checkout API Worker, which then throws on every request." },
-		{ title: "2 · Remediate", text: "Triage reads the errors, searches its runbooks, asks Llama 3.3 for a diagnosis and checks the fix against its policy. A risky fix, or any fix while the kill switch is on, waits for your approval." },
-		{ title: "3 · Verify and remember", text: "Triage waits 30 s, then checks for new errors. A fix that holds becomes a known error. On the real app a new failure takes about 40 s to fix, 10 s of it diagnosis by the model. The same failure again skips search and the model: diagnosed in under 30 ms, fixed in about 30 s, almost all of it the check." },
+		{ title: "1 · Inject a failure", text: "Pick one of four live failure modes on the checkout API Worker: bad config, poisoned cache, upstream discounts outage, or silent negative totals." },
+		{ title: "2 · Remediate", text: "Triage reads the errors, checks its Known Error Database, or searches runbooks and asks Llama 3.3 for a diagnosis. Risky fixes—or anything while the kill switch is on—wait for your approval." },
+		{ title: "3 · Verify and remember", text: "Triage waits 30 s, then sends fresh traffic and checks both HTTP status and pricing invariants. A verified fix becomes a known error, so the same failure skips search and the model next time." },
 	];
 </script>
 

@@ -105,17 +105,18 @@ export interface PricingState extends ActiveConfig {
 
 function decodePurgeReceipt(raw: string): TargetCachePurge {
 	const parsed: unknown = JSON.parse(raw);
-	if (typeof parsed !== "object" || parsed === null) throw new Error("corrupt purge receipt");
-	const clearedRows = "clearedRows" in parsed && typeof parsed.clearedRows === "number" ? parsed.clearedRows : 0;
-	const atMs = "atMs" in parsed && typeof parsed.atMs === "number" ? parsed.atMs : 0;
-	return { status: "purged", clearedRows, atMs };
+	if (typeof parsed !== "object" || parsed === null || !("clearedRows" in parsed) || typeof parsed.clearedRows !== "number" || !("atMs" in parsed) || typeof parsed.atMs !== "number") {
+		throw new Error("corrupt purge receipt");
+	}
+	return { status: "purged", clearedRows: parsed.clearedRows, atMs: parsed.atMs };
 }
 
 function decodeCircuitBreakerReceipt(raw: string): TargetCircuitBreaker {
 	const parsed: unknown = JSON.parse(raw);
-	if (typeof parsed !== "object" || parsed === null) throw new Error("corrupt circuit breaker receipt");
-	const atMs = "atMs" in parsed && typeof parsed.atMs === "number" ? parsed.atMs : 0;
-	return { status: "opened", mode: "fallback", atMs };
+	if (typeof parsed !== "object" || parsed === null || !("atMs" in parsed) || typeof parsed.atMs !== "number") {
+		throw new Error("corrupt circuit breaker receipt");
+	}
+	return { status: "opened", mode: "fallback", atMs: parsed.atMs };
 }
 
 export class TargetObject extends DurableObject<object> {
@@ -183,17 +184,10 @@ export class TargetObject extends DurableObject<object> {
 	}
 
 	purgeCache(key: string, fence: number): TargetCachePurge {
-		const sql = this.open();
-		return this.ctx.storage.transactionSync((): TargetCachePurge => {
-			const done = sql.exec<{ result: string }>("SELECT result FROM effects WHERE key = ?", key).toArray();
-			if (done.length > 0) return decodePurgeReceipt(done[0].result);
-			if (!this.admits(sql, fence)) return { status: "superseded" };
+		return this.runEffect(key, fence, "purge_price_cache", decodePurgeReceipt, (sql, atMs) => {
 			const clearedRows = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM price_cache").one().n;
 			sql.exec("DELETE FROM price_cache");
-			const atMs = Date.now();
-			const receipt: TargetCachePurge = { status: "purged", clearedRows, atMs };
-			sql.exec("INSERT INTO effects (key, action, fence, result, applied_at) VALUES (?, 'purge_price_cache', ?, ?, ?)", key, fence, JSON.stringify(receipt), atMs);
-			return receipt;
+			return { status: "purged", clearedRows, atMs };
 		});
 	}
 
@@ -207,15 +201,21 @@ export class TargetObject extends DurableObject<object> {
 	}
 
 	enableCircuitBreaker(key: string, fence: number): TargetCircuitBreaker {
+		return this.runEffect(key, fence, "enable_discounts_circuit_breaker", decodeCircuitBreakerReceipt, (sql, atMs) => {
+			sql.exec("INSERT INTO meta (key, value) VALUES ('circuit_breaker', 'open') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+			return { status: "opened", mode: "fallback", atMs };
+		});
+	}
+
+	private runEffect<T>(key: string, fence: number, action: string, decode: (raw: string) => T, apply: (sql: SqlStorage, atMs: number) => T): T | { status: "superseded" } {
 		const sql = this.open();
-		return this.ctx.storage.transactionSync((): TargetCircuitBreaker => {
+		return this.ctx.storage.transactionSync((): T | { status: "superseded" } => {
 			const done = sql.exec<{ result: string }>("SELECT result FROM effects WHERE key = ?", key).toArray();
-			if (done.length > 0) return decodeCircuitBreakerReceipt(done[0].result);
+			if (done.length > 0) return decode(done[0].result);
 			if (!this.admits(sql, fence)) return { status: "superseded" };
 			const atMs = Date.now();
-			sql.exec("INSERT INTO meta (key, value) VALUES ('circuit_breaker', 'open') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
-			const receipt: TargetCircuitBreaker = { status: "opened", mode: "fallback", atMs };
-			sql.exec("INSERT INTO effects (key, action, fence, result, applied_at) VALUES (?, 'enable_discounts_circuit_breaker', ?, ?, ?)", key, fence, JSON.stringify(receipt), atMs);
+			const receipt = apply(sql, atMs);
+			sql.exec("INSERT INTO effects (key, action, fence, result, applied_at) VALUES (?, ?, ?, ?, ?)", key, action, fence, JSON.stringify(receipt), atMs);
 			return receipt;
 		});
 	}
