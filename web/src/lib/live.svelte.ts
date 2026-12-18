@@ -1,6 +1,6 @@
 import { api, ApiError, trustServer } from "./api.ts";
 import { shortId } from "./incident/util.ts";
-import { type ChatEntry, type ConsoleEvent, type ConsoleState, type FailureType, type Health, type Kind, type KnownError, type LogLine, type RunStatus, type RunView } from "./types.ts";
+import { type AutoTriageView, type ChatEntry, type ConsoleEvent, type ConsoleState, type FailureType, type Health, type Kind, type KnownError, type LogLine, type RunStatus, type RunView } from "./types.ts";
 
 const MAX_LINES = 300;
 const LIVE_STATUSES: ReadonlySet<RunStatus> = new Set(["queued", "running", "waiting", "paused", "waitingForPause", "rollingBack"]);
@@ -19,6 +19,7 @@ class LiveConsole {
 	byKind = $state<Record<Kind, number>>({ runbook: 0, postmortem: 0, log: 0 });
 	logs = $state<LogLine[]>([]);
 	killSwitch = $state(false);
+	autoTriage = $state<AutoTriageView>({ enabled: false, lastRun: null });
 	chat = $state<ChatEntry[]>([]);
 	runs = $state<RunView[]>([]);
 	knownErrors = $state<KnownError[]>([]);
@@ -113,6 +114,13 @@ class LiveConsole {
 		});
 	}
 
+	setAutoTriage(enabled: boolean) {
+		return this.#act(enabled ? "Turning auto-triage on" : "Turning auto-triage off", async () => {
+			this.autoTriage = await api.autoTriage(enabled);
+			return this.autoTriage.enabled ? "Auto-triage on: a firing SLO burn-rate alert starts a run by itself." : "Auto-triage off.";
+		});
+	}
+
 	remediate() {
 		return this.#act("Starting a remediation run", async () => {
 			const { id } = await api.remediate();
@@ -193,6 +201,7 @@ class LiveConsole {
 		this.docCount = state.docCount;
 		this.byKind = state.byKind;
 		this.killSwitch = state.killSwitch;
+		this.autoTriage = state.autoTriage;
 		this.logs = state.logs.slice(-MAX_LINES);
 		this.chat = state.chat;
 		this.chatVersion++;
@@ -219,6 +228,9 @@ class LiveConsole {
 			}
 			case "killSwitch":
 				this.killSwitch = event.enabled;
+				break;
+			case "autoTriage":
+				this.autoTriage = event.autoTriage;
 				break;
 			case "run":
 				this.realAppVersion++;

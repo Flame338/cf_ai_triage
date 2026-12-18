@@ -109,6 +109,10 @@ const ADDED_COLUMNS = [
 	["chat_messages", "held_run_id", "TEXT"],
 	["chat_messages", "held_approved", "INTEGER CHECK (held_approved IN (0, 1))"],
 	["remediations", "fence", "INTEGER NOT NULL DEFAULT 0"],
+	["controls", "auto_triage", "INTEGER NOT NULL DEFAULT 0 CHECK (auto_triage IN (0, 1))"],
+	["controls", "auto_burst", "INTEGER"],
+	["controls", "auto_run_id", "TEXT"],
+	["controls", "auto_at", "INTEGER"],
 ] as const;
 
 // Columns go before tables: SQLite fails every later insert into a table whose foreign key names a dropped table, with "no such table".

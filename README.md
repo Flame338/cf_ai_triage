@@ -65,6 +65,15 @@ The console only exposes the four real failure modes above. Three deterministic 
 
 See [docs/kedb.md](docs/kedb.md) for fingerprint math and the full verdict table.
 
+### Live traffic and SLO burn-rate auto-triage
+
+The Incident page can drive the loop with no clicks after the break. With **Traffic** on, the console calls `POST /api/traffic` every 3 s. Each tick sends one real request through the checkout API's public capability route (the service binding reaches `/p/<token>/price`, so `PUBLIC_LIMITER` and the capability lookup run for real), then evaluates the SLO over everything the API served in the last minute: probes, bursts, verify traffic and anyone's `curl`.
+
+- **SLI:** a `GET /price` is good unless it answers 5xx, or answers 2xx with a payload that fails a pricing invariant, so the silent 200 OK bug burns budget too. Client errors and rate-limited probes do not count.
+- **Alert:** SLO 99%; the alert fires while both the 15 s and the 60 s window burn budget at ≥ 14.4× (at least 4 events in the short window), so it stops within one short window of recovery (`src/core/slo.ts`).
+- **Auto-triage:** with **Auto-triage** on, a firing alert on an open real incident starts `RemediationWorkflow` exactly as Remediate would. The sandbox claims the incident in one transaction, so it starts at most one automatic run per incident and none while a run started since the incident opened, and a failed fix waits for a human instead of looping on the AI budget. `AI_LIMITER`, the AI budget, the approval policy and the kill switch apply unchanged.
+- **Quotas:** traffic pauses while the tab is hidden and stops itself after 5 minutes (at most 100 requests).
+
 ## Architecture
 
 ```mermaid
@@ -105,6 +114,7 @@ Because the demo has no login, each visitor gets an isolated sandbox while the W
   - `AI_LIMITER` (per `sid`): 10/min across `/api/chat/stream` and `POST /api/remediations`
   - `WRITE_LIMITER` (per `sid`): 30/min across chaos, reset, kill switch, approvals, and deletes
   - `SANDBOX_LIMITER` (per `CF-Connecting-IP`): 5/min for minting new sessions
+  - `TRAFFIC_LIMITER` (per `sid`): 30/min on `POST /api/traffic`; an auto-triage run it starts also takes an `AI_LIMITER` slot
   - `PUBLIC_LIMITER` on `target/` (per capability token): 30/min on `GET /p/<token>/price`
 - **Global AI budget (`AiBudget`):** A single global Durable Object charges an upper-bound neuron estimate before every Workers AI call (chat, stream, and each diagnosis attempt/retry), capped at 8,000 neurons per UTC day. When exhausted, AI endpoints return `503` with `Retry-After` until UTC midnight while KEDB fast-path runs, search, chaos, and approvals continue working (`src/core/budget.ts`).
 - **Capability URLs:** `target/` exposes only `GET`/`OPTIONS /p/<token>/price` publicly using a 128-bit random token mapped through a `capability:<token>` object. Unknown tokens write no state and return `404`.
@@ -149,7 +159,7 @@ All routes operate on the caller's sandbox via the `__Host-triage_sid` cookie.
 | Method and path | Description |
 |---|---|
 | `GET /api/ws` | Console WebSocket; immediately sends a full state snapshot |
-| `GET /api/state` | Current health, document counts, recent logs, kill switch, recent run IDs, chat history |
+| `GET /api/state` | Current health, document counts, recent logs, kill switch, auto-triage, recent run IDs, chat history |
 | `GET /api/search?q=&limit=&kind=` | Ranked LuxCore hits with snippets (`limit` 1–20; `kind`: `runbook`, `postmortem`, or `log`) |
 | `GET /api/debug/stats` | Index size, document counts by kind, WASM heap bytes, last hydration timing |
 | `POST /api/chaos/:failureType` | Triggers a real or simulated failure (`409` unless currently `HEALTHY`) |
@@ -164,6 +174,8 @@ All routes operate on the caller's sandbox via the `__Host-triage_sid` cookie.
 | `GET /api/known-errors` | Active and demoted KEDB entries with templates and verification counts |
 | `DELETE /api/known-errors` | Clears KEDB entries so future incidents take the slow path |
 | `GET`, `POST /api/kill-switch` | Reads or toggles the kill switch (when enabled, every action requires human approval) |
+| `GET`, `POST /api/auto-triage` | Reads or toggles auto-triage (`{"enabled":true}`); returns it with the last run it started |
+| `POST /api/traffic` | One live traffic tick: a probe through the public capability route, the SLO burn rate, and the auto-triage outcome |
 | `DELETE /api/postmortems/:id` | Deletes a generated postmortem (`pm-learned-*` IDs only) |
 
 ## Repository layout

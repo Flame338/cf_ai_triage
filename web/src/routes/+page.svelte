@@ -10,6 +10,7 @@
 	import RunCard from "#lib/incident/RunCard.svelte";
 	import RealAppEvidence from "#lib/incident/RealAppEvidence.svelte";
 	import TriggerBar from "#lib/incident/TriggerBar.svelte";
+	import LiveTraffic from "#lib/incident/LiveTraffic.svelte";
 	import { SHORTCUT_TYPES, type RealFailureType } from "#lib/types.ts";
 
 	const wide = new MediaQuery("min-width: 768px");
@@ -55,6 +56,7 @@
 	<h1 class="sr-only">Incident</h1>
 	<HowItWorks />
 	<TriggerBar bind:selected={failure} />
+	{#if live.loaded}<LiveTraffic />{/if}
 	{#if live.waitingRun}<ApprovalGate run={live.waitingRun} />{/if}
 	{#if !live.loaded}
 		<p class="font-body text-body-md text-on-surface-variant">Loading your sandbox…</p>

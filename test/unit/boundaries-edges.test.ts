@@ -5,7 +5,7 @@ import {
 	decodeChatRequest,
 	decodeCitedIds,
 	decodeDiagnosis,
-	decodeKillSwitch,
+	decodeToggle,
 	decodeModelText,
 	decodeRemediationParams,
 	decodeRemediationRequest,
@@ -111,10 +111,10 @@ describe("small decoders", () => {
 		expect(aiResponseField("x")).toBeUndefined();
 	});
 
-	it("decodeKillSwitch needs a boolean", () => {
-		expect(decodeKillSwitch({ enabled: false })).toEqual({ ok: true, value: { enabled: false } });
-		expect(decodeKillSwitch({ enabled: "true" }).ok).toBe(false);
-		expect(decodeKillSwitch(null).ok).toBe(false);
+	it("decodeToggle needs a boolean", () => {
+		expect(decodeToggle({ enabled: false })).toEqual({ ok: true, value: { enabled: false } });
+		expect(decodeToggle({ enabled: "true" }).ok).toBe(false);
+		expect(decodeToggle(null).ok).toBe(false);
 	});
 
 	it("decodeRemediationRequest defaults to heals and rejects other scenarios", () => {

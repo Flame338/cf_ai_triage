@@ -1,5 +1,6 @@
 import { isFailureType, isHealthStatus } from "../core/boundaries";
 import type { Health } from "../core/chaos";
+import type { AutoTriageView } from "../core/console";
 import type { FailureType } from "../core/seed";
 
 export function readHealth(sql: SqlStorage): Health {
@@ -52,4 +53,29 @@ export function readKillSwitch(sql: SqlStorage): boolean {
 
 export function writeKillSwitch(sql: SqlStorage, on: boolean): void {
 	sql.exec("UPDATE controls SET kill_switch = ? WHERE id = 1", on ? 1 : 0);
+}
+
+export function readAutoTriage(sql: SqlStorage): AutoTriageView & { claimedBurst: number | null } {
+	const row = sql
+		.exec<{ auto_triage: number; auto_burst: number | null; auto_run_id: string | null; auto_at: number | null }>("SELECT auto_triage, auto_burst, auto_run_id, auto_at FROM controls WHERE id = 1")
+		.one();
+	const lastRun = row.auto_burst !== null && row.auto_run_id !== null && row.auto_at !== null ? { runId: row.auto_run_id, burst: row.auto_burst, atMs: row.auto_at } : null;
+	return { enabled: row.auto_triage === 1, lastRun, claimedBurst: row.auto_burst };
+}
+
+export function writeAutoTriage(sql: SqlStorage, on: boolean): void {
+	sql.exec("UPDATE controls SET auto_triage = ? WHERE id = 1", on ? 1 : 0);
+}
+
+/** Claims an incident for one automatic run; the run id follows once the Workflow exists. */
+export function claimAutoRun(sql: SqlStorage, burst: number, nowMs: number): void {
+	sql.exec("UPDATE controls SET auto_burst = ?, auto_run_id = NULL, auto_at = ? WHERE id = 1", burst, nowMs);
+}
+
+export function confirmAutoRun(sql: SqlStorage, burst: number, runId: string): boolean {
+	return sql.exec("UPDATE controls SET auto_run_id = ? WHERE id = 1 AND auto_burst = ?", runId, burst).rowsWritten > 0;
+}
+
+export function releaseAutoRun(sql: SqlStorage, burst: number): void {
+	sql.exec("UPDATE controls SET auto_burst = NULL, auto_run_id = NULL, auto_at = NULL WHERE id = 1 AND auto_burst = ? AND auto_run_id IS NULL", burst);
 }

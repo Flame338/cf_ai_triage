@@ -159,6 +159,34 @@ test("injecting the silent pricing bug returns 200 OK with bad totals, fails inv
 	await expect(page.getByText("all (4)")).toBeVisible();
 });
 
+test("with live traffic and auto-triage on, a break burns the error budget and heals with no Remediate click", async () => {
+	await openIncident();
+	const traffic = page.getByRole("switch", { name: "Live traffic" });
+	const autoTriage = page.getByRole("switch", { name: "Auto-triage" });
+	const lastStatus = page.getByLabel("Last request status");
+	await autoTriage.click();
+	await expect(autoTriage).toHaveAttribute("aria-checked", "true");
+	await traffic.click();
+	await expect(lastStatus).toHaveText("HTTP 200");
+	// The previous test's break may still sit in the 15 s window: the alert is right to burn until it ages out.
+	await expect(page.getByText("Within SLO")).toBeVisible({ timeout: 30_000 });
+
+	await page.getByRole("radio", { name: "Real app" }).click();
+	await page.getByRole("button", { name: "Break the real app" }).click();
+	await expect(page.getByText("DEGRADED").first()).toBeVisible();
+	await expect(lastStatus).toHaveText("HTTP 500");
+	await expect(page.getByText("Burning error budget")).toBeVisible();
+	await expect(page.getByText(/auto-triage started run/)).toBeVisible();
+
+	await expect(page.getByText("HEALTHY").first()).toBeVisible({ timeout: 30_000 });
+	await expect(lastStatus).toHaveText("HTTP 200");
+	await expect(page.getByText("Within SLO")).toBeVisible({ timeout: 30_000 });
+
+	await traffic.click();
+	await autoTriage.click();
+	await expect(autoTriage).toHaveAttribute("aria-checked", "false");
+});
+
 test("search finds the bad-config runbook", async () => {
 	await page.goto("/search");
 	await page.getByRole("searchbox", { name: "Search runbooks, postmortems and logs" }).fill("config discount toFixed");

@@ -136,7 +136,7 @@ export function decodeApprovalAnswer(value: unknown): ParseResult<ApprovalAnswer
 	return { ok: true, value: { approved: value.approved, by } };
 }
 
-export function decodeKillSwitch(value: unknown): ParseResult<{ enabled: boolean }> {
+export function decodeToggle(value: unknown): ParseResult<{ enabled: boolean }> {
 	if (!isRecord(value) || typeof value.enabled !== "boolean") {
 		return { ok: false, error: "expected { \"enabled\": true | false }" };
 	}
@@ -163,10 +163,13 @@ export function isSessionId(value: unknown): value is SessionId {
 	return typeof value === "string" && SESSION_ID.test(value);
 }
 
+/** What POST /api/remediations with no body asks for; auto-triage asks for the same. */
+export const DEFAULT_REMEDIATION_REQUEST: RemediationRequest = { scenario: "heals" };
+
 export function decodeRemediationRequest(value: unknown): ParseResult<RemediationRequest> {
-	if (value === undefined || value === null) return { ok: true, value: { scenario: "heals" } };
+	if (value === undefined || value === null) return { ok: true, value: DEFAULT_REMEDIATION_REQUEST };
 	if (!isRecord(value)) return { ok: false, error: "expected a JSON object" };
-	if (value.scenario === undefined) return { ok: true, value: { scenario: "heals" } };
+	if (value.scenario === undefined) return { ok: true, value: DEFAULT_REMEDIATION_REQUEST };
 	const scenario = POST_ACTION_SCENARIOS.find((s) => s === value.scenario);
 	if (scenario === undefined) return { ok: false, error: `scenario must be one of ${POST_ACTION_SCENARIOS.join(", ")}` };
 	return { ok: true, value: { scenario } };

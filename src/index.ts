@@ -1,7 +1,7 @@
 import { createAI } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
 import { CHAT_MODEL } from "./core/chat";
-import { decodeKillSwitch, decodeRemediationRequest, isFailureType, parseSearchQuery, type SessionId } from "./core/boundaries";
+import { decodeToggle, decodeRemediationRequest, isFailureType, parseSearchQuery, type SessionId } from "./core/boundaries";
 import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 import { AiBudget } from "./triage/budget";
@@ -10,6 +10,7 @@ import { readJson } from "./http/body";
 import { streamChat } from "./http/chat-stream";
 import { listRuns, sendApproval, startRun, triage, viewRun } from "./http/runs";
 import { realAppCapability, realAppRequests } from "./http/real-app";
+import { trafficTick } from "./http/traffic";
 import { specFor } from "./core/effects";
 import { remediationTarget, resetEverything } from "./remediation/target";
 import { resolveSession, withSession } from "./http/session";
@@ -128,9 +129,26 @@ async function route(request: Request, env: Env, sid: SessionId, streamModel: (e
 		if (method !== "POST") return methodNotAllowed("GET, POST");
 		const limited = await writes();
 		if (!limited.admitted) return limited.response;
-		const body = await readJson(request, decodeKillSwitch);
+		const body = await readJson(request, decodeToggle);
 		if (!body.ok) return json({ error: body.error }, 400);
 		return json({ enabled: await sandbox.setKillSwitch(body.value.enabled) });
+	}
+	if (pathname === "/api/auto-triage") {
+		if (method === "GET") return json((await sandbox.state()).autoTriage);
+		if (method !== "POST") return methodNotAllowed("GET, POST");
+		const limited = await writes();
+		if (!limited.admitted) return limited.response;
+		const body = await readJson(request, decodeToggle);
+		if (!body.ok) return json({ error: body.error }, 400);
+		return json((await sandbox.autoTriage({ type: "set", enabled: body.value.enabled })).view);
+	}
+	if (pathname === "/api/traffic") {
+		if (method !== "POST") return methodNotAllowed("POST");
+		const limited = await admit(env.TRAFFIC_LIMITER, sid, "traffic ticks");
+		if (!limited.admitted) return limited.response;
+		const result = await trafficTick(env, sid);
+		if (!result.ok) return json({ error: result.unavailable }, 503);
+		return json(result.tick, 200, { "Cache-Control": "no-store" });
 	}
 	if (pathname.startsWith(`${REMEDIATIONS}/`) && pathname.endsWith(APPROVAL_SUFFIX)) {
 		if (method !== "POST") return methodNotAllowed("POST");
