@@ -22,6 +22,7 @@ export default defineConfig({
 								AI_LIMITER: { namespace_id: "1001", simple: { limit: 10_000, period: 60 } },
 								WRITE_LIMITER: { namespace_id: "1002", simple: { limit: 10_000, period: 60 } },
 								SANDBOX_LIMITER: { namespace_id: "1003", simple: { limit: 10_000, period: 60 } },
+								TRAFFIC_LIMITER: { namespace_id: "1004", simple: { limit: 10_000, period: 60 } },
 							},
 							workers: [
 								{

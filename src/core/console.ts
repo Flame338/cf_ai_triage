@@ -34,8 +34,15 @@ export interface ConsoleState {
 	byKind: Record<Kind, number>;
 	logs: LogLine[];
 	killSwitch: boolean;
+	autoTriage: AutoTriageView;
 	runIds: string[];
 	chat: ChatEntry[];
+}
+
+/** Whether a firing SLO burn-rate alert starts a remediation run by itself, and the last run it started. */
+export interface AutoTriageView {
+	enabled: boolean;
+	lastRun: { runId: string; burst: number; atMs: number } | null;
 }
 
 export type ConsoleEvent =
@@ -43,6 +50,7 @@ export type ConsoleEvent =
 	| { type: "health"; health: Health; docCount: number; byKind: Record<Kind, number> }
 	| { type: "logs"; replace: boolean; lines: LogLine[] }
 	| { type: "killSwitch"; enabled: boolean }
+	| { type: "autoTriage"; autoTriage: AutoTriageView }
 	| { type: "run"; runId: string }
 	| { type: "knownErrors" }
 	| { type: "chat"; replace: boolean; messages: ChatEntry[] };

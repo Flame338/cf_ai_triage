@@ -13,6 +13,7 @@ import { SearchIndex } from "./search-index";
 import { runEvent, touchedByWrite, WritePath } from "./write-path";
 import { Lease } from "../core/lease";
 import { chatContextOf, closeQuietly, seedSandbox } from "./sandbox";
+import { controlsView, runAutoTriage, type AutoTriageCommand, type AutoTriageReply } from "./auto-triage";
 import { nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, writeKillSwitch } from "../store/state";
 import { insertSandboxRun, selectGuardChecks, selectRecentRunIds, selectSandboxRunStart, selectRunProposal, writeRunProposal } from "../store/audit";
 import { insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
@@ -151,7 +152,7 @@ export class MyDurableObject extends DurableObject<Env> {
 			docCount: this.index.size(),
 			byKind: countDocumentsByKind(sql),
 			logs: selectRecentChaosLogs(sql, SNAPSHOT_LOG_LINES),
-			killSwitch: readKillSwitch(sql),
+			...controlsView(sql),
 			runIds: selectRecentRunIds(sql, RECENT_RUNS),
 			chat: selectChatHistory(sql, CHAT_HISTORY_ROWS),
 		}));
@@ -260,6 +261,10 @@ export class MyDurableObject extends DurableObject<Env> {
 			},
 			() => ({ events: [{ type: "killSwitch", enabled: on }] }),
 		);
+	}
+
+	autoTriage(command: AutoTriageCommand): AutoTriageReply {
+		return runAutoTriage(this.writes, command, Date.now());
 	}
 
 	chatContext(message: string): ChatContext {

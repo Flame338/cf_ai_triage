@@ -1,4 +1,4 @@
-export type { ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, PhaseView, ProposalView, RunPhase, RunStage, RunStatus, RunView, SearchHit, StageState } from "../../../src/core/console";
+export type { AutoTriageView, ChaosResult, ConsoleEvent, ConsoleState, DebugStats, GuardCheck, PhaseView, ProposalView, RunPhase, RunStage, RunStatus, RunView, SearchHit, StageState } from "../../../src/core/console";
 export type { Health, HealthStatus, LogLine, Verdict } from "../../../src/core/chaos";
 export { CHAT_MODEL, type ChatEntry, type Grounding } from "../../../src/core/chat";
 export type { PendingCommand } from "../../../src/core/command";
@@ -8,6 +8,7 @@ export type { ActionId } from "../../../src/core/actions";
 export type { TargetRequest } from "../../../src/core/target-api";
 export { TARGET_HEADERS } from "../../../src/core/target-api";
 export { checkPricePayload } from "../../../src/core/invariants";
+export { TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_MS, type Probe, type SloStatus, type TrafficTick } from "../../../src/core/slo";
 export { isRealFailureType, REAL_FAILURE_TYPES as SHORTCUT_TYPES, type RealFailureType } from "../../../src/core/real-target";
 export { isChatCommand } from "../../../src/core/command";
 export type { KnownErrorStatus } from "../../../src/core/templates";

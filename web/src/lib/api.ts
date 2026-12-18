@@ -1,5 +1,5 @@
 import { isRecord } from "../../../src/core/boundaries";
-import type { ChaosResult, Document, ConsoleState, DebugStats, FailureType, Kind, KnownError, RunView, SearchHit, TargetRequest } from "./types.ts";
+import type { AutoTriageView, ChaosResult, TrafficTick, Document, ConsoleState, DebugStats, FailureType, Kind, KnownError, RunView, SearchHit, TargetRequest } from "./types.ts";
 
 export class ApiError extends Error {
 	constructor(
@@ -79,6 +79,8 @@ export const api = {
 	chaos: (failureType: FailureType) => call<Extract<ChaosResult, { ok: true }>>("POST", `/api/chaos/${failureType}`),
 	reset: () => call<ConsoleState>("POST", "/api/reset"),
 	killSwitch: (enabled: boolean) => call<{ enabled: boolean }>("POST", "/api/kill-switch", { enabled }),
+	autoTriage: (enabled: boolean) => call<AutoTriageView>("POST", "/api/auto-triage", { enabled }),
+	traffic: () => call<TrafficTick>("POST", "/api/traffic"),
 	realAppRequests: () => call<{ requests: TargetRequest[] }>("GET", "/api/real-app/requests"),
 	realAppCapability: () => call<{ url: string }>("GET", "/api/real-app/capability"),
 	knownErrors: () => call<{ knownErrors: KnownError[] }>("GET", "/api/known-errors"),
