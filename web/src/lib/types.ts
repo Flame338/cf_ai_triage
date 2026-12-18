@@ -5,7 +5,17 @@ export type { Health, HealthStatus, LogLine, Verdict } from "../../../src/core/c
 export { CHAT_MODEL, type ChatEntry, type Grounding } from "../../../src/core/chat";
 export type { PendingCommand } from "../../../src/core/command";
 export type { Evidence } from "../../../src/core/diagnosis";
-export type { Document, FailureType, Kind } from "../../../src/core/seed";
+export { FAILURE_TYPES, type Document, type FailureType, type Kind } from "../../../src/core/seed";
+export {
+	CUSTOM_RUNBOOK_PREFIX,
+	MAX_CUSTOM_BURST_LINES,
+	MAX_CUSTOM_RUNBOOKS,
+	MAX_RUNBOOK_BODY,
+	MAX_RUNBOOK_TITLE,
+	type CustomBurstInput,
+	type RunbookInput,
+	type TemplatePreview,
+} from "../../../src/core/playground";
 export type { ActionId } from "../../../src/core/actions";
 export type { TargetRequest } from "../../../src/core/target-api";
 export { TARGET_HEADERS } from "../../../src/core/target-api";

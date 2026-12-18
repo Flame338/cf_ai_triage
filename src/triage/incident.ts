@@ -26,7 +26,7 @@ export function touchedByReset(cleared: boolean): Touched {
 	};
 }
 
-export function openIncident(sql: SqlStorage, failureType: FailureType, startedAtMs: number, linesOf: (burst: number) => Document[]): Opened {
+export function openIncident(sql: SqlStorage, failureType: FailureType | null, startedAtMs: number, linesOf: (burst: number) => Document[]): Opened {
 	const health = readHealth(sql);
 	if (health.status !== "HEALTHY") return { ok: false, health };
 	const burst = nextBurstNumber(sql);
