@@ -2378,36 +2378,10 @@ Session `2321ec60-a48d-49d4-8caf-58ae0cf63695` · commit `ae74909`
 Add a real gray/value-failure mode (`silent_pricing_bug`, config release v3 with stacked `promoDiscountPct: 110` on top of upstream's 15% discount, preserved across `price_cache`) to `cf-ai-triage-target` (`target/`) so `GET /price` and `/p/<token>/price` return HTTP `200 OK` with visibly corrupted pricing payloads (`discount: "125.00%"`, negative `total`, `errors5xx: 0`) without throwing. Build a pure, target-independent pricing invariant oracle in `src/core/invariants.ts` (checking quote JSON schema, finite amounts, positive `subtotal`, `0 <= discount <= 100`, `0 <= total <= subtotal`, and `|total - subtotal * (1 - discount/100)| <= 0.01`) and record `responseBody` on `TargetObject`'s `requests` rows so Triage acts as an independent black-box prober. Extend `Observation` and `judge()` in `src/core/effects.ts` with a correctness-SLI `InvariantSummary` so `verify-healing` fails whenever any `200 OK` response violates a payload invariant (even with zero 5xx) and succeeds only when both 5xx and invariant violations are zero. Update `serviceTarget` (`src/remediation/service-target.ts`) to synthesize structured `InvariantError` telemetry from probed responses for `settle`, `collectTelemetry`, and `observe` (marking violated 200 OK responses as `ERROR` in `requestLines`), generalize `ActionSpec` in `src/core/actions.ts` and `decideApproval` in `src/core/policy.ts` so `rollback_config` treats both `bad_config_deploy` and `silent_pricing_bug`, and add runbook `rb-silent-pricing-bug` in `src/core/real-target.ts` with disjoint KEDB templates. Surface the fault and payload-invariant violations in the console UI (`TriggerBar.svelte`, `RealAppEvidence.svelte`, `ShortcutsDialog.svelte`, `chat/+page.svelte`) and prove detection, failed verification when a rollback lands on a still-corrupt v3, recovery via `rollback_config`, KEDB separation, and zero-violation steady state across unit, target, workerd, and Playwright E2E tests (`web/e2e/console.spec.ts` and `web/e2e/ai-stub.mjs`).
 ```
 
-## 2026-12-18 14:08:56 +00:00
-
-Session `29380d68-f1f7-53c6-b418-2c946c59f7b3` · commit `32fe1e5`
-
-```text
-Hey Claude, can you pick up the next task from Linear for this application? And then use reframe, the reframe skill on that task, uh, and implement it end to end.
-```
-
-## 2026-12-18 14:08:56 +00:00
-
-Session `29380d68-f1f7-53c6-b418-2c946c59f7b3` · commit `32fe1e5`
-
-```text
-[Latest talk, last line 2026-12-18 14:08 UTC, less than a minute before the next message]
-[2026-12-18 14:08 UTC] Speaker not verified: task for this application. Uh, excuse me.
-```
-
 ## 2026-12-18 14:23:22 +00:00
 
 Session `29380d68-f1f7-53c6-b418-2c946c59f7b3` · commit `3a23585`
 
 ```text
-/pstack:reframe reframe pse 348 and implement it e2e
-```
-
-## 2026-12-18 14:23:22 +00:00
-
-Session `29380d68-f1f7-53c6-b418-2c946c59f7b3` · commit `3a23585`
-
-```text
-[Latest talk, last line 2026-12-18 14:08 UTC, 1 minute before the next message]
-[2026-12-18 14:08 UTC] Voice assistant: On it, I'll pick up the next task and get started.
+Add black-box probing of each sandbox's checkout API through its public capability route, at a fixed 3 s rate that stays under `PUBLIC_LIMITER`. Define a request-based SLI: good means no 5xx and a payload that passes every pricing invariant. Set the SLO at 99%, and join each probe's own verdict to the API's log so a gray failure can't hide. Page on a multiwindow, multi-burn-rate alert (15 s and 60 s windows, both at least 14.4×). When the alert fires on an open real incident and auto-triage is on, the alert starts `RemediationWorkflow` through a per-incident dedup claim: at most one automatic run per incident, which also stops the automation from piling up runs against the AI budget. The existing rate limits, AI budget, approval policy and kill switch stay in force. Show the live request strip, the burn rate for both windows, and the auto-triage state on the Incident page. Done when traffic goes 200 → 5xx or bad payload → 200 with no human action unless the policy requires approval, and `npm run check` and `npm run test:e2e` pass.
 ```
