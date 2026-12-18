@@ -15,6 +15,7 @@ import { runEvent, touchedByWrite, WritePath } from "./write-path";
 import { Lease } from "../core/lease";
 import { chatContextOf, closeQuietly, consoleStateOf, seedSandbox } from "./sandbox";
 import { runAutoTriage, type AutoTriageCommand, type AutoTriageReply } from "./auto-triage";
+import { runPlayground, type PlaygroundCommand, type PlaygroundReply } from "./playground";
 import { nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, writeKillSwitch } from "../store/state";
 import { insertSandboxRun, selectGuardChecks, selectSandboxRunStart, selectRunProposal, writeRunProposal } from "../store/audit";
 import { insertChatTurn, type AssistantTurn, takePendingCommand, writePendingCommand } from "../store/chat";
@@ -262,9 +263,9 @@ export class MyDurableObject extends DurableObject<Env> {
 		);
 	}
 
-	autoTriage(command: AutoTriageCommand): AutoTriageReply {
-		return runAutoTriage(this.writes, command, Date.now());
-	}
+	autoTriage(command: AutoTriageCommand): AutoTriageReply { return runAutoTriage(this.writes, command, Date.now()); }
+
+	playground(command: PlaygroundCommand): PlaygroundReply { return runPlayground(this.writes, (q) => this.read(q), command, Date.now()); }
 
 	chatContext(message: string): ChatContext {
 		return this.read((sql) => chatContextOf(sql, this.index, message));

@@ -1,5 +1,21 @@
 import { isRecord } from "../../../src/core/boundaries";
-import type { AutoTriageView, ChaosResult, TrafficTick, Document, ConsoleState, DebugStats, FailureType, Kind, KnownError, RunView, SearchHit, TargetRequest } from "./types.ts";
+import type {
+	AutoTriageView,
+	ChaosResult,
+	ConsoleState,
+	CustomBurstInput,
+	DebugStats,
+	Document,
+	FailureType,
+	Kind,
+	KnownError,
+	RunbookInput,
+	RunView,
+	SearchHit,
+	TargetRequest,
+	TemplatePreview,
+	TrafficTick,
+} from "./types.ts";
 
 export class ApiError extends Error {
 	constructor(
@@ -88,6 +104,13 @@ export const api = {
 	poisonKnownError: (id: string) => call<{ poisoned: string; actionId: string }>("POST", `/api/known-errors/${encodeURIComponent(id)}/poison`),
 	document: (id: string) => call<Document>("GET", `/api/documents/${encodeURIComponent(id)}`),
 	forgetPostmortem: (id: string) => call<{ deleted: string }>("DELETE", `/api/postmortems/${encodeURIComponent(id)}`),
+	runbooks: () => call<{ runbooks: Document[] }>("GET", "/api/runbooks"),
+	createRunbook: (input: RunbookInput) => call<{ runbook: Document }>("POST", "/api/runbooks", input),
+	updateRunbook: (id: string, input: RunbookInput) => call<{ runbook: Document }>("PUT", `/api/runbooks/${encodeURIComponent(id)}`, input),
+	deleteRunbook: (id: string) => call<{ deleted: string }>("DELETE", `/api/runbooks/${encodeURIComponent(id)}`),
+	clearRunbooks: () => call<{ deleted: number }>("DELETE", "/api/runbooks"),
+	previewBurst: (input: CustomBurstInput) => call<TemplatePreview>("POST", "/api/playground/preview", input),
+	injectCustomBurst: (input: CustomBurstInput) => call<Extract<ChaosResult, { ok: true }>>("POST", "/api/playground/burst", input),
 	search: (q: string, kind: Kind | null, limit = 10) => {
 		const params = new URLSearchParams({ q, limit: String(limit) });
 		if (kind !== null) params.set("kind", kind);
