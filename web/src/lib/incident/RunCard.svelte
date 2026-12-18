@@ -25,9 +25,11 @@
 	let failedOnly = $state(false);
 
 	const outcome = $derived(run ? outcomeText(run.output, run.error, run.proposal?.source === "kedb") : null);
+	const fallback = $derived(run?.fallback ?? null);
+	const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 	const memory = $derived.by(() => {
 		const ms = run ? diagnoseMs(run) : null;
-		if (!run || ms === null || !run.path) return null;
+		if (!run || ms === null || !run.path || run.fallback) return null;
 		if (run.path === "llama") return { lead: "New incident. ", text: `LuxCore found the runbooks and Llama diagnosed it in ${seconds(ms)}. If the fix verifies, Triage remembers it and a repeat skips both.`, kind: "llama" as const };
 		const slow = live.runs.find((r) => r.path === "llama" && diagnoseMs(r) !== null);
 		const slowMs = slow ? diagnoseMs(slow) : null;
@@ -76,7 +78,7 @@
 		</div>
 		<div class="flex flex-wrap items-center gap-gutter-xs">
 			{#if run?.path}
-				<span class="{chip} bg-surface-container-high text-on-surface">{run.path === "kedb" ? "KEDB fast path" : "LuxCore + Llama slow path"}</span>
+				<span class="{chip} bg-surface-container-high text-on-surface">{run.fallback ? "KEDB fast path → LuxCore + Llama slow path" : run.path === "kedb" ? "KEDB fast path" : "LuxCore + Llama slow path"}</span>
 			{/if}
 			{#if kedb}
 				<span class="{chip} bg-tertiary-container text-on-tertiary-container tabular-nums" title="Jaccard {kedb.overlap.jaccard.toFixed(2)}, containment {kedb.overlap.containment.toFixed(2)}">{percent(kedb.overlap.jaccard)} match · {shortId(kedb.knownErrorId)}</span>
@@ -90,6 +92,16 @@
 	</div>
 
 	<PhaseStepper {run} {now} />
+
+	{#if fallback}
+		<section aria-label="Fast-path fallback" class="p-gutter-md rounded border bg-error-container border-error flex flex-col gap-gutter-xs font-body text-body-md text-on-error-container text-pretty">
+			<p><strong class="font-semibold">Fast path failed.</strong>{" "}{sentence(fallback.demoted)}</p>
+			{#if fallback.compensation}
+				<p><strong class="font-semibold">{fallback.compensation.passed ? "Rolled back." : "Not rolled back."}</strong>{" "}{sentence(fallback.compensation.detail)}</p>
+			{/if}
+			<p><strong class="font-semibold">{fallback.state === "retrying" ? "Fell back to the LuxCore + Llama slow path." : "Escalated to a human."}</strong>{" "}{sentence(fallback.detail)}</p>
+		</section>
+	{/if}
 
 	{#if memory}
 		<p class="p-gutter-md rounded border font-body text-body-md text-on-surface text-pretty {memory.kind === 'kedb' ? 'bg-tertiary-container border-tertiary' : 'bg-surface-container-low border-outline-variant'}">

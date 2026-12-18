@@ -1,4 +1,5 @@
 import { ACTIONS, type ActionId } from "./actions";
+import type { Verdict } from "./chaos";
 import { isRealFailureType, REAL_FAILURE_LABELS } from "./real-target";
 import { FAILURES, type Document, type FailureType } from "./seed";
 
@@ -42,4 +43,15 @@ export function buildPostmortem(facts: PostmortemFacts): Document {
 			`Known error ${facts.knownErrorId}: ${facts.templates.join(" | ")}`,
 		createdAtMs: facts.resolvedAtMs,
 	};
+}
+
+export function describeKedbUpdate(verdict: Verdict, actionId: ActionId, proposedBy: string | null, knownErrorId: string | null): string {
+	switch (verdict) {
+		case "verified":
+			return `retained ${actionId} as ${knownErrorId}`;
+		case "failed":
+			return proposedBy === null ? `not retained: ${actionId} did not heal the system` : `demoted ${proposedBy}: its fix did not heal the system`;
+		case "inconclusive":
+			return "unchanged: nothing to judge the fix by";
+	}
 }

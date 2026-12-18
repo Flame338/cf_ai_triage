@@ -85,6 +85,7 @@ export const api = {
 	realAppCapability: () => call<{ url: string }>("GET", "/api/real-app/capability"),
 	knownErrors: () => call<{ knownErrors: KnownError[] }>("GET", "/api/known-errors"),
 	forgetKnownErrors: () => call<{ deleted: number }>("DELETE", "/api/known-errors"),
+	poisonKnownError: (id: string) => call<{ poisoned: string; actionId: string }>("POST", `/api/known-errors/${encodeURIComponent(id)}/poison`),
 	document: (id: string) => call<Document>("GET", `/api/documents/${encodeURIComponent(id)}`),
 	forgetPostmortem: (id: string) => call<{ deleted: string }>("DELETE", `/api/postmortems/${encodeURIComponent(id)}`),
 	search: (q: string, kind: Kind | null, limit = 10) => {

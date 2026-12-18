@@ -62,7 +62,7 @@ export function isChatCommand(message: string): boolean {
 export function waitingRunOf(run: RunView): WaitingRun | null {
 	const actionId = run.proposal === null ? null : proposedActionOf(run.proposal);
 	if (!run.awaitingApproval || actionId === null) return null;
-	return { id: run.id, actionId, failedChecks: run.guardChecks.filter((c) => c.phase === "decide" && !c.passed) };
+	return { id: run.id, actionId, failedChecks: run.decision.filter((c) => !c.passed) };
 }
 
 export function holdChatCommand(command: Extract<ChatCommand, { kind: "command" }>, waiting: readonly WaitingRun[]): HeldCommand {

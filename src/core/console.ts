@@ -2,6 +2,7 @@ import type { ActionId } from "./actions";
 import type { Health, LogLine } from "./chaos";
 import type { ChatEntry } from "./chat";
 import type { Evidence } from "./diagnosis";
+import { FALLBACK_PHASE, isFallbackPhase, unprefixedPhase } from "./fallback";
 import type { FailureType, Kind } from "./seed";
 
 export interface SearchHit {
@@ -105,10 +106,19 @@ export function proposedActionOf(proposal: ProposalView): ActionId | null {
 	return proposal.outcome.status === "proposed" ? proposal.outcome.actionId : null;
 }
 
+export interface FallbackView {
+	demoted: string;
+	compensation: { passed: boolean; detail: string } | null;
+	state: "retrying" | "escalated";
+	detail: string;
+}
+
 export interface RunView {
 	id: string;
 	status: RunStatus;
 	path: "kedb" | "llama" | null;
+	fallback: FallbackView | null;
+	decision: GuardCheck[];
 	stages: { stage: RunStage; state: StageState }[];
 	phases: PhaseView[];
 	/** When this sandbox started the run; null for a run recorded before start times were kept. */
@@ -144,7 +154,30 @@ function projectPhases(stages: RunView["stages"], guardChecks: GuardCheck[], sta
 	});
 }
 
-export function projectRun(id: string, status: RunStatus, guardChecks: GuardCheck[], proposal: ProposalView | null, stabilizationSeconds: number, output: unknown = null, error: string | null = null, startedAtMs: number | null = null): RunView {
+function fallbackOf(guardChecks: GuardCheck[]): FallbackView | null {
+	const rows = guardChecks.filter((c) => c.phase === FALLBACK_PHASE);
+	const demoted = rows.find((c) => c.name === "kedb_demoted");
+	const plan = rows.find((c) => c.name === "slow_path_fallback");
+	if (demoted === undefined || plan === undefined) return null;
+	const compensation = rows.find((c) => c.name === "compensation");
+	const escalation = rows.find((c) => c.name === "escalated_to_human");
+	return {
+		demoted: demoted.detail,
+		compensation: compensation === undefined ? null : { passed: compensation.passed, detail: compensation.detail },
+		state: plan.passed && escalation === undefined ? "retrying" : "escalated",
+		detail: escalation?.detail ?? plan.detail,
+	};
+}
+
+function attemptChecks(guardChecks: GuardCheck[], retrying: boolean): GuardCheck[] {
+	if (!retrying) return guardChecks.filter((c) => !isFallbackPhase(c.phase));
+	return guardChecks.filter((c) => c.phase === "kedb" || (isFallbackPhase(c.phase) && c.phase !== FALLBACK_PHASE)).map((c) => ({ ...c, phase: unprefixedPhase(c.phase) }));
+}
+
+export function projectRun(id: string, status: RunStatus, allChecks: GuardCheck[], proposal: ProposalView | null, stabilizationSeconds: number, output: unknown = null, error: string | null = null, startedAtMs: number | null = null): RunView {
+	const fallback = fallbackOf(allChecks);
+	const retrying = fallback !== null && allChecks.some((c) => c.phase === FALLBACK_PHASE && c.name === "slow_path_fallback" && c.passed);
+	const guardChecks = attemptChecks(allChecks, retrying);
 	const phase = (name: string) => guardChecks.filter((c) => c.phase === name);
 	const kedb = phase("kedb");
 	const decide = phase("decide");
@@ -152,7 +185,7 @@ export function projectRun(id: string, status: RunStatus, guardChecks: GuardChec
 	const apply = phase("apply");
 	const verify = phase("verify");
 	const source = kedb.find((c) => c.name === "source")?.detail;
-	const path = source === "kedb" || source === "llama" ? source : null;
+	const path = retrying ? "llama" : source === "kedb" || source === "llama" ? source : null;
 	const applied = apply.find((c) => c.name === "permission");
 
 	const settled: Partial<Record<RunStage, StageState>> = {};
@@ -178,6 +211,8 @@ export function projectRun(id: string, status: RunStatus, guardChecks: GuardChec
 		id,
 		status,
 		path,
+		fallback,
+		decision: decide,
 		stages,
 		phases: projectPhases(stages, guardChecks, startedAtMs),
 		startedAtMs,
@@ -185,7 +220,7 @@ export function projectRun(id: string, status: RunStatus, guardChecks: GuardChec
 		awaitingApproval: current === "approval" && decide.some((c) => !c.passed),
 		proposal,
 		stabilizeEndsAtMs: stabilizing ? applied.createdAtMs + stabilizationSeconds * 1000 : null,
-		guardChecks,
+		guardChecks: allChecks,
 		output,
 		error,
 	};

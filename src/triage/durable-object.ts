@@ -4,25 +4,24 @@ import { applyNow, decideNow, recordApproval, type Approval, type ApplyResult, t
 import { buildBurst, isSimulatedFailureType, type PostActionScenario } from "../core/chaos";
 import { LEARNED_POSTMORTEM_PREFIX } from "../core/learn";
 import { deleteKnownErrors, lookupNow, selectKnownErrors, verifyNow, type KedbLookup, type KnownErrorRow, type Verification, type VerifyRequest } from "../remediation/kedb";
+import { fallbackNow, poisonKnownError, type Attempt, type FallbackCommand, type FallbackPlan } from "../remediation/fallback";
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
-import { countDocumentsByKind, deleteDocument, selectBurstLogs, selectRecentChaosLogs, writeDocument, selectDocument } from "../store/documents";
+import { countDocumentsByKind, deleteDocument, selectBurstLogs, writeDocument, selectDocument } from "../store/documents";
 import { observePostActionLines, writePostActionLines } from "./simulator";
 import { clearIncidents, openIncident, recordVerifyRequests, settleBreak, touchedByOpened, touchedByReset, type Opened } from "./incident";
 import type { TargetError, TargetRequest } from "../core/target-api";
 import { SearchIndex } from "./search-index";
 import { runEvent, touchedByWrite, WritePath } from "./write-path";
 import { Lease } from "../core/lease";
-import { chatContextOf, closeQuietly, seedSandbox } from "./sandbox";
-import { controlsView, runAutoTriage, type AutoTriageCommand, type AutoTriageReply } from "./auto-triage";
+import { chatContextOf, closeQuietly, consoleStateOf, seedSandbox } from "./sandbox";
+import { runAutoTriage, type AutoTriageCommand, type AutoTriageReply } from "./auto-triage";
 import { nextBurstNumber, readBurstNumber, readHealth, readKillSwitch, writeKillSwitch } from "../store/state";
-import { insertSandboxRun, selectGuardChecks, selectRecentRunIds, selectSandboxRunStart, selectRunProposal, writeRunProposal } from "../store/audit";
-import { insertChatTurn, type AssistantTurn, selectChatHistory, takePendingCommand, writePendingCommand } from "../store/chat";
+import { insertSandboxRun, selectGuardChecks, selectSandboxRunStart, selectRunProposal, writeRunProposal } from "../store/audit";
+import { insertChatTurn, type AssistantTurn, takePendingCommand, writePendingCommand } from "../store/chat";
 import type { PendingCommand } from "../core/command";
 import { CHAT_HISTORY_ROWS, type ChatContext, type ChatEntry } from "../core/chat";
 import { proposedActionOf, type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type GuardCheck, type ProposalView, type SearchHit } from "../core/console";
 import { type Document, type FailureType, type Kind } from "../core/seed";
-const SNAPSHOT_LOG_LINES = 60;
-const RECENT_RUNS = 8;
 
 export class MyDurableObject extends DurableObject<Env> {
 	private index!: SearchIndex;
@@ -147,15 +146,7 @@ export class MyDurableObject extends DurableObject<Env> {
 	}
 
 	state(): ConsoleState {
-		return this.read((sql) => ({
-			health: readHealth(sql),
-			docCount: this.index.size(),
-			byKind: countDocumentsByKind(sql),
-			logs: selectRecentChaosLogs(sql, SNAPSHOT_LOG_LINES),
-			...controlsView(sql),
-			runIds: selectRecentRunIds(sql, RECENT_RUNS),
-			chat: selectChatHistory(sql, CHAT_HISTORY_ROWS),
-		}));
+		return this.read((sql) => consoleStateOf(sql, this.index));
 	}
 
 	/** Health plus a summary of every log line of the open incident, for the remediation workflow. */
@@ -171,15 +162,23 @@ export class MyDurableObject extends DurableObject<Env> {
 		);
 	}
 
-	verifyHealing(runId: string, request: VerifyRequest): Verification {
+	verifyHealing(runId: string, request: VerifyRequest, attempt: Attempt = 1): Verification {
 		return this.writes.mutate(
-			(sql) => verifyNow(sql, runId, request, Date.now()),
+			(sql) => verifyNow(sql, runId, request, Date.now(), attempt),
 			({ verification, postmortem }) => ({
 				index: postmortem === null ? undefined : { upsert: [postmortem], remove: [] },
 				announce: verification.replayed ? undefined : [],
 				events: [runEvent(runId), { type: "knownErrors" }],
 			}),
 		).verification;
+	}
+
+	fallback(runId: string, command: FallbackCommand): FallbackPlan | null {
+		return this.writes.mutate((sql) => fallbackNow(sql, runId, command, Date.now()), () => ({ events: [runEvent(runId)] }));
+	}
+
+	poisonKnownError(id: string): ReturnType<typeof poisonKnownError> {
+		return this.writes.mutate((sql) => poisonKnownError(sql, id, Date.now()), (outcome) => (outcome === "poisoned" ? { events: [{ type: "knownErrors" }] } : {}));
 	}
 
 	knownErrors(): KnownErrorRow[] {
@@ -212,30 +211,30 @@ export class MyDurableObject extends DurableObject<Env> {
 	 * Runs the approval policy against live state and records every check under the run's "decide" phase.
 	 * The proposal is stored in the same transaction, so a run waiting for approval can show why it proposed its action.
 	 */
-	decideApproval(runId: string, proposal: ProposalView): RecordedDecision {
+	decideApproval(runId: string, proposal: ProposalView, attempt: Attempt = 1): RecordedDecision {
 		const action = proposedActionOf(proposal);
 		const outcome = action === null ? "needs_human" : "proposed";
 		return this.writes.mutate(
 			(sql) => {
 				const now = Date.now();
 				writeRunProposal(sql, runId, proposal, now);
-				return decideNow(sql, runId, action, outcome, now);
+				return decideNow(sql, runId, action, outcome, now, attempt);
 			},
 			() => ({ events: [runEvent(runId)] }),
 		);
 	}
 
-	recordApproval(runId: string, record: ApprovalRecord): void {
+	recordApproval(runId: string, record: ApprovalRecord, attempt: Attempt = 1): void {
 		this.writes.mutate(
-			(sql) => recordApproval(sql, runId, record, Date.now()),
+			(sql) => recordApproval(sql, runId, record, Date.now(), attempt),
 			() => ({ events: [runEvent(runId)] }),
 		);
 	}
 
 	/** Re-checks the policy against live health and applies the action at most once per run. */
-	applyRemediation(runId: string, action: ActionId, approval: Approval): ApplyResult {
+	applyRemediation(runId: string, action: ActionId, approval: Approval, attempt: Attempt = 1): ApplyResult {
 		return this.writes.mutate(
-			(sql) => applyNow(sql, runId, action, approval, Date.now()),
+			(sql) => applyNow(sql, runId, action, approval, Date.now(), attempt),
 			(result) => ({ announce: result.status === "applied" && !result.replayed ? [] : undefined, events: [runEvent(runId)] }),
 		);
 	}

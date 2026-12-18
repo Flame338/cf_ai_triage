@@ -1,4 +1,5 @@
 import { createAI } from "agents/models/ai-sdk";
+import { POISONED_ACTION } from "./core/fallback";
 import type { LanguageModel } from "ai";
 import { CHAT_MODEL } from "./core/chat";
 import { decodeToggle, decodeRemediationRequest, isFailureType, parseSearchQuery, type SessionId } from "./core/boundaries";
@@ -23,6 +24,8 @@ const CHAT_STREAM = "/api/chat/stream";
 const CHAOS_PREFIX = "/api/chaos/";
 const REMEDIATIONS = "/api/remediations";
 const POSTMORTEMS = "/api/postmortems/";
+const KNOWN_ERRORS = "/api/known-errors/";
+const POISON = "/poison";
 const DOCUMENTS = "/api/documents/";
 const APPROVAL_SUFFIX = "/approval";
 
@@ -116,6 +119,16 @@ async function route(request: Request, env: Env, sid: SessionId, streamModel: (e
 		if (outcome === "not_found") return json({ error: `unknown postmortem: ${id}` }, 404);
 		if (outcome === "not_generated") return json({ error: `${id} is not a generated postmortem; only pm-learned-* can be deleted` }, 400);
 		return json({ deleted: id });
+	}
+	if (pathname.startsWith(KNOWN_ERRORS) && pathname.endsWith(POISON)) {
+		if (method !== "POST") return methodNotAllowed("POST");
+		const limited = await writes();
+		if (!limited.admitted) return limited.response;
+		const id = decodeURIComponent(pathname.slice(KNOWN_ERRORS.length, -POISON.length));
+		const outcome = await sandbox.poisonKnownError(id);
+		if (outcome === "not_found") return json({ error: `unknown known error: ${id}` }, 404);
+		if (outcome !== "poisoned") return json({ error: `${id} is ${outcome === "not_active" ? "demoted" : "already poisoned"}` }, 409);
+		return json({ poisoned: id, actionId: POISONED_ACTION });
 	}
 	if (pathname === "/api/known-errors") {
 		if (method === "GET") return json({ knownErrors: await sandbox.knownErrors() });

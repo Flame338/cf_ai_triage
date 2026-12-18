@@ -30,8 +30,8 @@
 	} = $props();
 
 	const verb = $derived(card.approved ? "Approve" : "Reject");
-	const proposed = $derived(run?.guardChecks.find((check) => check.phase === "decide" && check.name === "outcome_proposed"));
-	const holds = $derived(run?.guardChecks.filter((check) => check.phase === "decide" && !check.passed) ?? []);
+	const proposed = $derived(run?.decision.find((check) => check.name === "outcome_proposed"));
+	const holds = $derived(run?.decision.filter((check) => !check.passed) ?? []);
 	const actionable = $derived(card.state === "open");
 	const status = $derived(
 		{

@@ -1,0 +1,47 @@
+---
+title: "A run whose fast-path fix fails"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: fast
+    lg1: fallback
+    lg2: slow
+    lg3: end
+  }
+  class lg0 teal
+  class lg1 orange
+  class lg2 blue
+  class lg3 tan
+  s0: Applying the known error's fix
+  s1: Verifying the known error's fix
+  s2: Healed
+  s3: Fast path failed: entry demoted
+  s4: Undoing the failed fix
+  s5: Escalated to a human
+  s6: LuxCore search and Llama diagnosis
+  s7: Applying the diagnosed fix
+  s8: Verifying the diagnosed fix
+  [*] --> s0
+  s0 --> s1: the policy allows the known error's fix
+  s1 --> s0: the engine replays the apply step after a crash
+  s1 --> s2: no errors after the fix
+  s1 --> s3: errors continue after the fix
+  s3 --> s6: the budget has room [the fix cannot be undone]
+  s3 --> s4: the budget has room [the fix can be undone]
+  s3 --> s5: the disruption budget is spent
+  s4 --> s6: the target undoes the fix
+  s6 --> s5: Workers AI or its budget gives no answer
+  s6 --> s7: Llama proposes a fix
+  s7 --> s8: the policy allows the diagnosed fix
+  s8 --> s5: errors continue after the fix
+  s8 --> s2: no errors after the fix
+  s8 --> s7: the engine replays the apply step after a crash
+  class s0 teal
+  class s1 teal
+  class s2 tan
+  class s3 orange
+  class s4 orange
+  class s5 tan
+  class s6 blue
+  class s7 blue
+  class s8 blue

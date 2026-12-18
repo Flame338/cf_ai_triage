@@ -145,6 +145,14 @@ class LiveConsole {
 		});
 	}
 
+	poisonKnownError(id: string) {
+		return this.#act(`Poisoning ${id}`, async () => {
+			const { actionId } = await api.poisonKnownError(id);
+			await this.loadKnownErrors();
+			return `${id} now proposes ${actionId}; its next fast-path fix will fail verification.`;
+		});
+	}
+
 	forgetPostmortem(id: string) {
 		return this.#act(`Deleting ${id}`, async () => {
 			await api.forgetPostmortem(id);

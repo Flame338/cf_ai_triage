@@ -2,6 +2,7 @@ import { env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionId } from "../../src/core/actions";
 import { searchQueryFor } from "../../src/core/diagnosis";
+import { projectRun } from "../../src/core/console";
 import { priceRequest, TARGET_HEADERS, type TargetApi, type TargetRequest } from "../../src/core/target-api";
 import { remediationTarget, resetEverything } from "../../src/remediation/target";
 import type { RemediationResult } from "../../src/index";
@@ -15,17 +16,22 @@ type Diagnosed = Extract<RemediationResult, { status: "diagnosed" }>;
 
 interface RunOptions {
 	diagnosis: ActionId | "down";
+	fallback?: ActionId | "down";
 	approval?: { approved: boolean; by: string };
 	sid?: typeof SID;
 }
 
-async function run(id: string, { diagnosis, approval, sid = SID }: RunOptions): Promise<Diagnosed> {
+const proposed = (actionId: ActionId) => ({ status: "proposed", diagnosis: { actionId, confidence: 0.9, summary: "Checkout answers 500.", rootCause: "Config v2 stores the discount as a string.", rationale: "The errors began with the config push." }, attempts: 1 });
+
+async function run(id: string, { diagnosis, fallback = "down", approval, sid = SID }: RunOptions): Promise<Diagnosed> {
 	await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, id);
 	await instance.modify(async (m) => {
 		await m.disableRetryDelays();
 		await m.disableSleeps();
 		if (diagnosis === "down") await m.mockStepError({ name: "llama-diagnose" }, new Error("Workers AI unavailable"));
-		else await m.mockStepResult({ name: "llama-diagnose" }, { status: "proposed", diagnosis: { actionId: diagnosis, confidence: 0.9, summary: "Checkout answers 500.", rootCause: "Config v2 stores the discount as a string.", rationale: "The errors began with the config push." }, attempts: 1 });
+		else await m.mockStepResult({ name: "llama-diagnose" }, proposed(diagnosis));
+		if (fallback === "down") await m.mockStepError({ name: "llama-diagnose-fallback" }, new Error("Workers AI unavailable"));
+		else await m.mockStepResult({ name: "llama-diagnose-fallback" }, proposed(fallback));
 		if (approval !== undefined) await m.mockEvent({ type: "approval", payload: approval });
 	});
 	await createRun({ id, params: { target: "service" } }, sid);
@@ -176,13 +182,60 @@ describe("the real app", () => {
 		expect(out.verification).toMatchObject({ verdict: "failed", lines: 20, failing: 20, health: { status: "DEGRADED" } });
 	});
 
-	it("does nothing to the target for an action that is not a config rollback", async () => {
+	it("fails a redeploy of the same artifact: the bad config stays live", async () => {
 		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
 		const out = await run("real-wrong-action", { diagnosis: "rollback_last_deploy", approval: { approved: true, by: "oncall" } });
-		expect(out.verification).toMatchObject({ verdict: "inconclusive" });
-		const telemetry = (await sandbox().guardChecks("real-wrong-action")).find((c) => c.name === "post_action_telemetry");
-		expect(telemetry?.detail).toBe("the target did not carry out the fix: rollback_last_deploy has no effect on the checkout API; only rollback_config, purge_price_cache and enable_discounts_circuit_breaker do");
+		expect(out.verification).toMatchObject({ verdict: "failed", knownErrorId: null, health: { status: "DEGRADED" } });
+		expect(out.fallback).toBeUndefined();
 		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+	});
+
+	it("does nothing to the target for an action the checkout API cannot carry out", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const target = remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET);
+		const receipt = await target.perform({ runId: "real-noop", actionId: "cap_retries", appliedAtMs: Date.now(), fence: 0 });
+		expect(receipt).toEqual({
+			key: "real-noop/cap_retries",
+			status: "skipped",
+			reason: "cap_retries has no effect on the checkout API; only rollback_config, purge_price_cache, enable_discounts_circuit_breaker and rollback_last_deploy do",
+		});
+		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
+	});
+
+	it("falls back from a poisoned known error to the slow path in the same run and heals", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const learned = await run("real-poison-learn", { diagnosis: "rollback_config" });
+		const knownErrorId = learned.verification?.knownErrorId ?? "";
+		expect(await (await post(`/api/known-errors/${knownErrorId}/poison`)).json()).toEqual({ poisoned: knownErrorId, actionId: "rollback_last_deploy" });
+		expect((await post(`/api/known-errors/${knownErrorId}/poison`)).status).toBe(409);
+		expect((await post("/api/known-errors/ke-nope/poison")).status).toBe(404);
+
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		const out = await run("real-poison", { diagnosis: "down", fallback: "rollback_config", approval: { approved: true, by: "oncall" } });
+
+		expect(out.proposal).toMatchObject({ source: "kedb", match: { knownErrorId, actionId: "rollback_last_deploy" } });
+		expect(out.decision.verdict).toBe("require_approval");
+		expect(out.verification).toMatchObject({ verdict: "failed", knownErrorId });
+		expect(out.fallback?.plan).toMatchObject({ kind: "fallback", compensate: true });
+		expect(out.fallback?.compensation).toEqual({ key: "real-poison/rollback_last_deploy/undo", status: "performed", observedLines: 0 });
+		expect(out.fallback?.attempt?.proposal).toMatchObject({ source: "llama", outcome: { status: "proposed", diagnosis: { actionId: "rollback_config" } } });
+		expect(out.fallback?.attempt?.decision.verdict).toBe("auto");
+		expect(out.fallback?.attempt?.applied).toMatchObject({ status: "applied", actionId: "rollback_config" });
+		expect(out.fallback?.attempt?.verification).toMatchObject({ verdict: "verified", knownErrorId: "ke-real-poison-fallback", health: { status: "HEALTHY" } });
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+
+		const entries = await sandbox().knownErrors();
+		expect(entries.find((e) => e.id === knownErrorId)).toMatchObject({ status: "demoted", actionId: "rollback_last_deploy", failedCount: 1 });
+		expect(entries.find((e) => e.id === "ke-real-poison-fallback")).toMatchObject({ status: "active", actionId: "rollback_config", verifiedCount: 1 });
+
+		const checks = await sandbox().guardChecks("real-poison");
+		expect(checks.map((c) => `${c.phase}/${c.name}`)).toEqual(expect.arrayContaining(["verify/kedb_update", "fallback/kedb_demoted", "fallback/slow_path_fallback", "fallback/compensation", "fallback:decide/disruption_budget", "fallback:apply/permission", "fallback:verify/healing_verified"]));
+		expect(checks.find((c) => c.phase === "fallback:decide" && c.name === "disruption_budget")?.detail).toBe("1 of 2 remediations already applied to this incident");
+
+		const view = projectRun("real-poison", "complete", checks, await sandbox().runProposal("real-poison"), 0);
+		expect(view.path).toBe("llama");
+		expect(view.fallback).toMatchObject({ state: "retrying", compensation: { passed: true } });
+		expect(view.stages.find((s) => s.stage === "verify")?.state).toBe("done");
 	});
 
 	it("ends a run needs_human with the reason when the target does not answer", async () => {

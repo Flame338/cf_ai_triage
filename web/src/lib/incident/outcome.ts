@@ -6,6 +6,7 @@ const str = (value: unknown): string | null => (typeof value === "string" ? valu
 const isVerdict = (value: unknown): value is Verdict => value === "verified" || value === "failed" || value === "inconclusive";
 
 const DEMOTED = " The known error that proposed this fix was demoted, so the next run takes the slow path.";
+const DEMOTED_NOW = " The known error that proposed this fix was demoted.";
 const VERIFIED_AGAIN = "Fix verified: no warnings or errors after the fix. The known error that proposed it counts one more verified fix; its postmortem stays as it was.";
 
 export function outcomeText(output: unknown, error: string | null, fromKnownError = false): string | null {
@@ -14,6 +15,19 @@ export function outcomeText(output: unknown, error: string | null, fromKnownErro
 	if (!out) return null;
 	if (out.status === "no_incident") return "No incident: the system was healthy when the run started.";
 	if (out.status !== "diagnosed") return null;
+	const fallback = rec(rec(out.fallback)?.attempt);
+	if (fallback) {
+		const second = rec(fallback.verification);
+		if (second && isVerdict(second.verdict)) return `Fallback: ${VERDICT_TEXT[second.verdict]}`;
+		const decision = rec(fallback.decision);
+		if (str(decision?.verdict) === "deny") return `Fallback escalated to a human: ${str(decision?.reason) ?? "the policy denied the slow path's action"}.`;
+		const approval = str(rec(fallback.approval)?.status);
+		if (approval && approval !== "not_needed") return `Fallback approval ${approval}; no second fix.`;
+		const applied = rec(fallback.applied);
+		if (applied) return `Fallback apply ${str(applied.status) ?? "finished"}${str(applied.reason) ? `: ${str(applied.reason)}` : ""}.`;
+	}
+	const plan = rec(rec(out.fallback)?.plan);
+	if (str(plan?.kind) === "escalate") return `${VERDICT_TEXT.failed}${DEMOTED_NOW} No fallback: ${str(plan?.reason) ?? "the disruption budget is spent"}.`;
 	const verification = rec(out.verification);
 	if (verification) {
 		if (!isVerdict(verification.verdict)) return `Verification ${str(verification.verdict) ?? "finished"}.`;

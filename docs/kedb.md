@@ -47,6 +47,19 @@ The simulator writes 6 lines just after `appliedAtMs` and counts the lines with 
 | failed | any WARN or ERROR line | HEALING to DEGRADED | open | not retained. A fast-path entry gets `failed_count + 1` and becomes `demoted`, so later runs take the slow path. |
 | inconclusive | no lines, logs still arriving, or nothing to observe | unchanged | open | unchanged. `escalated_to_human` is written as a failed check. |
 
+## Fallback after a failed fast-path fix
+
+A failed verdict on a fast-path fix does not end the run. `plan-fallback` demotes the entry (above) and decides, from live state, what happens next (`planFallback` in `src/core/fallback.ts`):
+
+- If this incident has already used its `DISRUPTION_BUDGET` of 2 remediations, the run stops and escalates to a human.
+- Otherwise, if the failed action is `reversible`, `compensate-kedb-fix` asks the target to undo it. The simulator always can. The checkout API can undo `rollback_last_deploy` (a redeploy of the same artifact) and reports a skipped undo for anything else, which leaves the fix in place. An undo is not a remediation, so it does not spend the budget.
+- The run then searches and diagnoses once more (`luxcore-search-fallback`, `llama-diagnose-fallback`, which spends `AiBudget`), and the second proposal passes the same `decide`, `await-approval`, `apply` and `verify` gates. Its rows are keyed `<runId>-fallback` and its guard checks sit under `fallback:<phase>`, so the first attempt's stored results are never replayed and each verdict counts once. A fix verified here is retained as `ke-<runId>-fallback`.
+- If the slow path proposes nothing the policy allows, `escalate-fallback` records `escalated_to_human`. A second failed fix also stays with a human: a run makes at most two fixes.
+
+`docs/statecharts/KedbFallback.tla` models this run and TLC checks that a run makes at most two fixes, stays within the budget, demotes the entry once, never proposes it again, undoes only reversible actions, and always ends healed or escalated, including when the engine replays an apply step after a crash. `fallback.mmd` is its chart.
+
+To rehearse it, open an active entry on the KEDB page and press Poison entry (`POST /api/known-errors/<id>/poison`). The entry then proposes `rollback_last_deploy`, which the policy allows for any failure, with a human's approval, and which cannot fix a bad config.
+
 A target whose healthy state logs some WARN lines reports a control period from before the incident, and the fix is judged against that rate instead of against zero (`failingAllowance`).
 
 The `verifications` row, keyed by run id, is written in the same transaction as these changes. A retried step finds the row and returns the stored verdict, so `verified_count` and `failed_count` count each run once.

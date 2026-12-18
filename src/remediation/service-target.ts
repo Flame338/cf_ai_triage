@@ -1,7 +1,7 @@
 import type { Health } from "../core/chaos";
 import type { ChaosResult } from "../core/console";
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
-import { effectKey, type BreakResult, type Effect, type EffectReceipt, type Observation, type RemediationTarget, type Since } from "../core/effects";
+import { compensationKey, effectKey, type BreakResult, type Effect, type EffectReceipt, type Observation, type RemediationTarget, type Since } from "../core/effects";
 import { evaluateRequestsInvariants } from "../core/invariants";
 import { errorLines, isRealFailureType, type RealFailureType } from "../core/real-target";
 import type { FailureType } from "../core/seed";
@@ -86,11 +86,17 @@ export function serviceTarget(api: TargetApi, sandbox: string, ledger: ServiceSa
 				if (result.status === "superseded") return { key, status: "skipped", reason: "a reset and a newer break replaced this incident's state" };
 				return { key, status: "performed", observedLines: 0 };
 			}
+			if (effect.actionId === "rollback_last_deploy") return { key, status: "performed", observedLines: 0 };
 			return {
 				key,
 				status: "skipped",
-				reason: `${effect.actionId} has no effect on the checkout API; only rollback_config, purge_price_cache and enable_discounts_circuit_breaker do`,
+				reason: `${effect.actionId} has no effect on the checkout API; only rollback_config, purge_price_cache, enable_discounts_circuit_breaker and rollback_last_deploy do`,
 			};
+		},
+		async compensate(effect: Effect): Promise<EffectReceipt> {
+			const key = compensationKey(effect);
+			if (effect.actionId === "rollback_last_deploy") return { key, status: "performed", observedLines: 0 };
+			return { key, status: "skipped", reason: `the checkout API has no undo for ${effect.actionId}` };
 		},
 		async observe({ appliedAtMs }: Since): Promise<Observation> {
 			await sendBurst(api, sandbox);

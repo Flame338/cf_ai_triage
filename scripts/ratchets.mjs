@@ -24,6 +24,22 @@ export const WORKFLOW_STEPS = [
 	"await-approval",
 	"read-health",
 	"decide-unreachable",
+	"plan-fallback",
+	"compensate-kedb-fix",
+	"record-compensation",
+	"luxcore-search-fallback",
+	"llama-diagnose-fallback",
+	"decide-approval-fallback",
+	"await-approval-fallback",
+	"record-approval-fallback",
+	"apply-remediation-fallback",
+	"emit-post-action-fallback",
+	"stabilize-fallback",
+	"observe-healing-fallback",
+	"await-lateness-fallback",
+	"observe-late-fallback",
+	"verify-healing-fallback",
+	"escalate-fallback",
 ];
 export const RETIRED_WORKFLOW_STEPS = [];
 

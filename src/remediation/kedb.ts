@@ -1,7 +1,8 @@
 import { isActionId, type ActionId } from "../core/actions";
+import { attemptKey, attemptPhase, type Attempt } from "../core/fallback";
 import { isFailureType, isKnownErrorStatus, isVerdict } from "../core/boundaries";
 import type { Health, Verdict } from "../core/chaos";
-import { buildPostmortem, postmortemId, type DiagnosisNotes } from "../core/learn";
+import { buildPostmortem, describeKedbUpdate, postmortemId, type DiagnosisNotes } from "../core/learn";
 import { selectDocument, writeDocument } from "../store/documents";
 import { ensureOpenIncident, readHealth, resolveOpenIncidents, writeHealth } from "../store/state";
 import { selectRemediation, writeGuardChecks } from "../store/audit";
@@ -58,8 +59,8 @@ export interface Verification {
 	replayed: boolean;
 }
 
-export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest, nowMs: number): { verification: Verification; postmortem: Document | null } {
-	const done = selectVerification(sql, runId);
+export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest, nowMs: number, attempt: Attempt = 1): { verification: Verification; postmortem: Document | null } {
+	const key = attemptKey(runId, attempt), done = selectVerification(sql, key);
 	if (done !== null) return { verification: toVerification(done, readHealth(sql), true), postmortem: null };
 
 	const { verdict, lines, failing, telemetryDetail, escalation } = judge(request.observation, request.appliedAtMs);
@@ -71,12 +72,12 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 	let postmortem: Document | null = null;
 	let transition = `health stays ${before.status}`;
 	if (verdict === "verified") {
-		knownErrorId = retainNow(sql, runId, request, before, nowMs);
+		knownErrorId = retainNow(sql, key, request, before, nowMs);
 		if (selectDocument(sql, postmortemId(knownErrorId)) === null) postmortem = buildPostmortem({
-			runId,
+			runId: key,
 			failureType: before.failureType,
 			actionId: request.actionId,
-			approvedBy: selectRemediation(sql, runId)?.approvedBy ?? "policy",
+			approvedBy: selectRemediation(sql, key)?.approvedBy ?? "policy",
 			openedAtMs: incidentId === null ? request.appliedAtMs : openedAt(sql, incidentId),
 			resolvedAtMs: nowMs,
 			knownErrorId,
@@ -100,17 +101,17 @@ export function verifyNow(sql: SqlStorage, runId: string, request: VerifyRequest
 		}
 	}
 
-	const row: VerificationRow = { runId, incidentId, verdict, knownErrorId, lines, failing, createdAtMs: nowMs };
+	const row: VerificationRow = { runId: key, incidentId, verdict, knownErrorId, lines, failing, createdAtMs: nowMs };
 	insertVerification(sql, row);
 	writeGuardChecks(
 		sql,
 		runId,
-		"verify",
+		attemptPhase("verify", attempt),
 		incidentId,
 		[
 			{ name: "post_action_telemetry", passed: lines > 0, detail: telemetryDetail },
 			{ name: "healing_verified", passed: verdict === "verified", detail: `${verdict}: ${transition}` },
-			{ name: "kedb_update", passed: verdict !== "failed", detail: describeKedbUpdate(verdict, request, knownErrorId) },
+			{ name: "kedb_update", passed: verdict !== "failed", detail: describeKedbUpdate(verdict, request.actionId, request.knownErrorId, knownErrorId) },
 			{ name: "escalated_to_human", passed: verdict !== "inconclusive", detail: escalation },
 		],
 		nowMs,
@@ -135,17 +136,6 @@ function retainNow(sql: SqlStorage, runId: string, request: VerifyRequest, healt
 	addKnownErrorTemplates(sql, id, request.templates);
 	countKnownErrorVerified(sql, id, nowMs);
 	return id;
-}
-
-function describeKedbUpdate(verdict: Verdict, request: VerifyRequest, knownErrorId: string | null): string {
-	switch (verdict) {
-		case "verified":
-			return `retained ${request.actionId} as ${knownErrorId}`;
-		case "failed":
-			return request.knownErrorId === null ? `not retained: ${request.actionId} did not heal the system` : `demoted ${request.knownErrorId}: its fix did not heal the system`;
-		case "inconclusive":
-			return "unchanged: nothing to judge the fix by";
-	}
 }
 
 function toVerification(row: VerificationRow, health: Health, replayed: boolean): Verification {

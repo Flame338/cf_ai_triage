@@ -1,12 +1,15 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 test.describe.configure({ mode: "serial" });
 
+let context: BrowserContext;
 let page: Page;
 const problems: string[] = [];
+const video = process.env.E2E_VIDEO;
 
 test.beforeAll(async ({ browser }) => {
-	page = await browser.newPage();
+	context = await browser.newContext(video ? { recordVideo: { dir: video, size: { width: 1280, height: 720 } }, viewport: { width: 1280, height: 720 } } : {});
+	page = await context.newPage();
 	page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
 	page.on("console", (msg) => {
 		if (msg.type() === "error") problems.push(`console error: ${msg.text()}`);
@@ -26,7 +29,7 @@ test.afterEach(() => {
 });
 
 test.afterAll(async () => {
-	await page.close();
+	await context.close();
 });
 
 const logs = () => page.getByRole("log", { name: "Incident log lines" });
@@ -81,6 +84,35 @@ test("the same break again takes the KEDB fast path", async () => {
 	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
 });
 
+test("a poisoned known error fails on the fast path, is demoted, and the same run falls back to the slow path and heals", async () => {
+	await page.goto("/kedb");
+	await expect(page).toHaveTitle("KEDB · Triage");
+	await page.getByRole("button", { name: /bad_config_deploy/ }).first().click();
+	await page.getByRole("button", { name: "Poison entry" }).click();
+	await expect(page.getByText("rollback_last_deploy").first()).toBeVisible();
+
+	await openIncident();
+	await breakAndRemediate();
+	await expect(page.getByText("KEDB fast path")).toBeVisible();
+	const approver = page.getByRole("textbox", { name: "Approver name" });
+	await expect(approver).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByText("rollback_last_deploy").first()).toBeVisible();
+	await approver.fill("e2e");
+	await page.getByRole("button", { name: "Approve" }).click();
+
+	const fallback = page.getByRole("region", { name: "Fast-path fallback" });
+	await expect(fallback).toContainText("Fast path failed.", { timeout: 30_000 });
+	await expect(fallback).toContainText("Rolled back.");
+	await expect(fallback).toContainText("Fell back to the LuxCore + Llama slow path.");
+	await expect(page.getByText("KEDB fast path → LuxCore + Llama slow path")).toBeVisible();
+	await expect(page.getByText(/Fallback: Fix verified/)).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByText("HEALTHY").first()).toBeVisible();
+
+	await page.getByRole("link", { name: /KEDB/ }).first().click();
+	await expect(page.getByText("all (2)")).toBeVisible();
+	await expect(page.getByText("demoted (1)")).toBeVisible();
+});
+
 test("with the kill switch on, the run waits at Approve until a human approves", async () => {
 	await openIncident();
 	await page.getByRole("radio", { name: "ON" }).click();
@@ -118,7 +150,7 @@ test("poisoning the real cache triggers approval organically with the kill switc
 
 	await page.getByRole("link", { name: /KEDB/ }).first().click();
 	await expect(page).toHaveTitle("KEDB · Triage");
-	await expect(page.getByText("all (2)")).toBeVisible();
+	await expect(page.getByText("all (3)")).toBeVisible();
 });
 
 test("breaking the real upstream Worker cascades 502s, recovers via circuit breaker fallback, and enters KEDB", async () => {
@@ -137,7 +169,7 @@ test("breaking the real upstream Worker cascades 502s, recovers via circuit brea
 
 	await page.getByRole("link", { name: /KEDB/ }).first().click();
 	await expect(page).toHaveTitle("KEDB · Triage");
-	await expect(page.getByText("all (3)")).toBeVisible();
+	await expect(page.getByText("all (4)")).toBeVisible();
 });
 
 test("injecting the silent pricing bug returns 200 OK with bad totals, fails invariants, heals via rollback_config, and enters KEDB", async () => {
@@ -156,7 +188,7 @@ test("injecting the silent pricing bug returns 200 OK with bad totals, fails inv
 
 	await page.getByRole("link", { name: /KEDB/ }).first().click();
 	await expect(page).toHaveTitle("KEDB · Triage");
-	await expect(page.getByText("all (4)")).toBeVisible();
+	await expect(page.getByText("all (5)")).toBeVisible();
 });
 
 test("with live traffic and auto-triage on, a break burns the error budget and heals with no Remediate click", async () => {
