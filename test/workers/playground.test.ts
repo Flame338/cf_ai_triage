@@ -123,6 +123,7 @@ describe("Editable runbooks and custom incident playground", () => {
 				rationale: `Custom runbook recommends rollback_last_deploy [${runbook.id}].`,
 			},
 			attempts: 1,
+			neurons: 42,
 		};
 		await instance.modify(async (m) => {
 			await m.disableRetryDelays();
