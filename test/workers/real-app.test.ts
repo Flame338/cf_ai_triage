@@ -21,7 +21,7 @@ interface RunOptions {
 	sid?: typeof SID;
 }
 
-const proposed = (actionId: ActionId) => ({ status: "proposed", diagnosis: { actionId, confidence: 0.9, summary: "Checkout answers 500.", rootCause: "Config v2 stores the discount as a string.", rationale: "The errors began with the config push." }, attempts: 1 });
+const proposed = (actionId: ActionId) => ({ status: "proposed", diagnosis: { actionId, confidence: 0.9, summary: "Checkout answers 500.", rootCause: "Config v2 stores the discount as a string.", rationale: "The errors began with the config push." }, attempts: 1, neurons: 0 });
 
 async function run(id: string, { diagnosis, fallback = "down", approval, sid = SID }: RunOptions): Promise<Diagnosed> {
 	await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, id);
@@ -56,6 +56,7 @@ function deployingThrough(deploy: TargetApi["deploy"], reset: TargetApi["reset"]
 		stats: (sandboxId, sinceMs) => env.TARGET.stats(sandboxId, sinceMs),
 		recentRequests: (sandboxId, sinceMs) => env.TARGET.recentRequests(sandboxId, sinceMs),
 		capabilityToken: (sandboxId) => env.TARGET.capabilityToken(sandboxId),
+		inspectState: (sandboxId) => env.TARGET.inspectState(sandboxId),
 	};
 }
 
@@ -272,6 +273,7 @@ describe("the real app", () => {
 			stats: () => Promise.reject(new Error("unreachable")),
 			recentRequests: () => Promise.reject(new Error("unreachable")),
 			capabilityToken: () => Promise.reject(new Error("unreachable")),
+			inspectState: () => Promise.reject(new Error("unreachable")),
 		};
 		expect(await remediationTarget(sandbox(), SID, { kind: "service" }, down).break("bad_config_deploy")).toEqual({ ok: false, unavailable: "the checkout API did not answer: unreachable" });
 		expect((await sandbox().state()).health.status).toBe("HEALTHY");
@@ -372,6 +374,7 @@ describe("the real app", () => {
 				return target.recentRequests(id, since);
 			},
 			capabilityToken: (id) => target.capabilityToken(id),
+			inspectState: (id) => target.inspectState(id),
 		};
 		const { realAppRequests } = await import("../../src/http/real-app");
 		const result = await realAppRequests(spy, SID);
@@ -558,5 +561,73 @@ describe("the real app", () => {
 		const fast = await run("real-silent-fast", { diagnosis: "down" });
 		expect(fast.proposal).toMatchObject({ source: "kedb", match: { hit: true, knownErrorId: "ke-real-silent-heal", actionId: "rollback_config" } });
 		expect(fast.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0 });
+	});
+
+	it("attaches actionDiff while awaiting approval and records metrics.neurons and totalMs on completed runs", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		expect((await post("/api/kill-switch", { enabled: true })).status).toBe(200);
+
+		await using first = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "real-diff-config");
+		await first.modify(async (m) => {
+			await m.disableRetryDelays();
+			await m.disableSleeps();
+			await m.mockStepResult({ name: "llama-diagnose" }, { ...proposed("rollback_config"), neurons: 185 });
+		});
+		await createRun({ id: "real-diff-config", params: { target: "service" } });
+		await first.waitForStepResult({ name: "decide-approval" });
+
+		const waitingConfigRes = await visit(`${BASE}/api/remediations/real-diff-config`);
+		expect(waitingConfigRes.status).toBe(200);
+		const waitingConfig = (await waitingConfigRes.json()) as { awaitingApproval: boolean; actionDiff: { actionId: string; beforeLabel: string; afterLabel: string; lines: { kind: string; text: string }[] } | null };
+		expect(waitingConfig.awaitingApproval).toBe(true);
+		expect(waitingConfig.actionDiff).toMatchObject({ actionId: "rollback_config", beforeLabel: "Config v2", afterLabel: "Config v1" });
+		expect(waitingConfig.actionDiff?.lines).toContainEqual({ kind: "removed", text: '  "discount": "15%",' });
+		expect(waitingConfig.actionDiff?.lines).toContainEqual({ kind: "added", text: '  "discount": 15,' });
+
+		expect((await post("/api/remediations/real-diff-config/approval", { approved: true, by: "oncall" })).status).toBe(202);
+		await first.waitForStatus("complete");
+
+		const doneSlow = (await (await visit(`${BASE}/api/remediations/real-diff-config`)).json()) as { status: string; metrics: { neurons: number; totalMs: number | null }; actionDiff: unknown };
+		expect(doneSlow.status).toBe("complete");
+		expect(doneSlow.actionDiff).toBeNull();
+		expect(doneSlow.metrics.neurons).toBe(185);
+		expect(doneSlow.metrics.totalMs).toEqual(expect.any(Number));
+		expect((doneSlow.metrics.totalMs ?? -1) >= 0).toBe(true);
+
+		expect((await post("/api/kill-switch", { enabled: false })).status).toBe(200);
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		await using fast = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "real-diff-fast");
+		await fast.modify(async (m) => {
+			await m.disableRetryDelays();
+			await m.disableSleeps();
+			await m.mockStepError({ name: "llama-diagnose" }, new Error("Workers AI unavailable"));
+		});
+		await createRun({ id: "real-diff-fast", params: { target: "service" } });
+		await fast.waitForStatus("complete");
+		const doneFastRes = await visit(`${BASE}/api/remediations/real-diff-fast`);
+		expect(doneFastRes.status).toBe(200);
+		const doneFast = (await doneFastRes.json()) as { path: string; metrics: { neurons: number; totalMs: number | null } };
+		expect(doneFast.path).toBe("kedb");
+		expect(doneFast.metrics.neurons).toBe(0);
+		expect(doneFast.metrics.totalMs).toEqual(expect.any(Number));
+
+		expect((await post("/api/chaos/corrupted_price_cache")).status).toBe(200);
+		await using cache = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "real-diff-cache");
+		await cache.modify(async (m) => {
+			await m.disableRetryDelays();
+			await m.disableSleeps();
+			await m.mockStepResult({ name: "llama-diagnose" }, { ...proposed("purge_price_cache"), neurons: 140 });
+		});
+		await createRun({ id: "real-diff-cache", params: { target: "service" } });
+		await cache.waitForStepResult({ name: "decide-approval" });
+
+		const waitingCache = (await (await visit(`${BASE}/api/remediations/real-diff-cache`)).json()) as { awaitingApproval: boolean; actionDiff: { actionId: string; beforeLabel: string; afterLabel: string; lines: { kind: string; text: string }[] } | null };
+		expect(waitingCache.awaitingApproval).toBe(true);
+		expect(waitingCache.actionDiff).toMatchObject({ actionId: "purge_price_cache", beforeLabel: "Live price_cache", afterLabel: "Purged price_cache" });
+		expect(waitingCache.actionDiff?.lines).toContainEqual({ kind: "removed", text: '  "corrupt_rows": 4,' });
+		expect(waitingCache.actionDiff?.lines).toContainEqual({ kind: "added", text: '  "corrupt_rows": 0,' });
+
+		expect((await post("/api/remediations/real-diff-cache/approval", { approved: true, by: "oncall" })).status).toBe(202);
+		await cache.waitForStatus("complete");
 	});
 });

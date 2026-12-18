@@ -67,11 +67,12 @@ export function toProposalView(proposal: Proposal): ProposalView {
 		return { source: "kedb", knownErrorId, actionId, overlap: { jaccard: overlap.jaccard, containment: overlap.containment } };
 	}
 	const { query, evidence, outcome } = proposal;
+	const neurons = outcome.neurons;
 	if (outcome.status === "needs_human") {
-		return { source: "llama", query, evidence, outcome: { status: "needs_human", reason: outcome.reason, errors: outcome.errors, attempts: outcome.attempts } };
+		return { source: "llama", query, evidence, neurons, outcome: { status: "needs_human", reason: outcome.reason, errors: outcome.errors, attempts: outcome.attempts } };
 	}
 	const { actionId, summary, rootCause, rationale, confidence } = outcome.diagnosis;
-	return { source: "llama", query, evidence, outcome: { status: "proposed", actionId, summary, rootCause, rationale, confidence, attempts: outcome.attempts } };
+	return { source: "llama", query, evidence, neurons, outcome: { status: "proposed", actionId, summary, rootCause, rationale, confidence, attempts: outcome.attempts } };
 }
 
 export function notesFor(proposal: Proposal): DiagnosisNotes {

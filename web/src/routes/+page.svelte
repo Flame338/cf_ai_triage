@@ -7,11 +7,12 @@
 	import ApprovalGate from "#lib/incident/ApprovalGate.svelte";
 	import HowItWorks from "#lib/incident/HowItWorks.svelte";
 	import LiveLogPanel from "#lib/incident/LiveLogPanel.svelte";
+	import MttrComparison from "#lib/incident/MttrComparison.svelte";
 	import RunCard from "#lib/incident/RunCard.svelte";
 	import RealAppEvidence from "#lib/incident/RealAppEvidence.svelte";
 	import TriggerBar from "#lib/incident/TriggerBar.svelte";
 	import LiveTraffic from "#lib/incident/LiveTraffic.svelte";
-	import { SHORTCUT_TYPES, type RealFailureType } from "#lib/types.ts";
+	import { compareRuns, SHORTCUT_TYPES, type RealFailureType } from "#lib/types.ts";
 
 	const wide = new MediaQuery("min-width: 768px");
 	const roomy = "lg:grid lg:grid-cols-12 lg:gap-gutter-xl lg:items-start flex flex-col gap-gutter-lg";
@@ -23,6 +24,7 @@
 	let now = $state(serverNow());
 
 	const run = $derived(live.runs.find((r) => r.id === selectedId) ?? null);
+	const comparison = $derived(compareRuns(live.runs));
 
 	$effect(() => {
 		const target = live.waitingRun?.id ?? live.liveRun?.id;
@@ -75,5 +77,6 @@
 			<TabsPanel value="logs"><LiveLogPanel /></TabsPanel>
 		</Tabs>
 	{/if}
+	{#if live.loaded && (comparison.fast !== null || comparison.slow !== null)}<MttrComparison {comparison} />{/if}
 	{#if live.loaded}<RealAppEvidence />{/if}
 </div>

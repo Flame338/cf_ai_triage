@@ -266,6 +266,7 @@ describe("approving a run from chat", () => {
 		status: "proposed",
 		diagnosis: { actionId: "rollback_last_deploy", confidence: 0.99, summary: "Users see errors.", rootCause: "A test fault.", rationale: "Scripted for the test." },
 		attempts: 1,
+		neurons: 0,
 	};
 
 	beforeEach(async () => {

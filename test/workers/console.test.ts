@@ -20,6 +20,7 @@ const rollback: DiagnoseOutcome = {
 	status: "proposed",
 	diagnosis: { actionId: "rollback_last_deploy", confidence: 0.99, summary: "Users see errors.", rootCause: "A test fault.", rationale: "Scripted for the test." },
 	attempts: 1,
+	neurons: 0,
 };
 
 async function listen() {
@@ -112,6 +113,7 @@ describe("console state projection", () => {
 			status: "proposed",
 			diagnosis: { actionId: "cap_retries", confidence: 0.95, summary: "Upstream 502s.", rootCause: "Retry storm.", rationale: "Scripted for the test." },
 			attempts: 1,
+			neurons: 0,
 		};
 		await using instance = await introspectWorkflowInstance(env.REMEDIATION_WORKFLOW, "reconnect-1");
 		await instance.modify(async (m) => {

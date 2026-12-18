@@ -1,4 +1,6 @@
 export type { AutoTriageView, ChaosResult, ConsoleEvent, ConsoleState, DebugStats, FallbackView, GuardCheck, PhaseView, ProposalView, RunPhase, RunStage, RunStatus, RunView, SearchHit, StageState } from "../../../src/core/console";
+export type { ActionDiffPreview, DiffLine } from "../../../src/core/action-diff";
+export { compareRuns, type MttrComparison, type PathSummary, type RunMetrics } from "../../../src/core/metrics";
 export type { Health, HealthStatus, LogLine, Verdict } from "../../../src/core/chaos";
 export { CHAT_MODEL, type ChatEntry, type Grounding } from "../../../src/core/chat";
 export type { PendingCommand } from "../../../src/core/command";

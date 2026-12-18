@@ -1,7 +1,8 @@
+import { buildActionDiff } from "../core/action-diff";
 import { decodeApprovalAnswer, stabilizationWindow, type ApprovalAnswer, type RemediationParams, type RemediationRequest, type SessionId } from "../core/boundaries";
 import { targetFor } from "../core/effects";
 import { waitingRunOf, type WaitingRun } from "../core/command";
-import { projectRun, type RunView } from "../core/console";
+import { projectRun, proposedActionOf, type RunView } from "../core/console";
 import { APPROVAL_EVENT } from "../remediation/workflow";
 
 export function triage(env: Env, sid: SessionId) {
@@ -59,7 +60,12 @@ export async function viewRun(env: Env, sid: SessionId, id: string): Promise<Run
 	if (owned === null) return null;
 	const stub = triage(env, sid);
 	const [{ status, output, error }, guardChecks, proposal] = await Promise.all([owned.instance.status(), stub.guardChecks(id), stub.runProposal(id)]);
-	return projectRun(id, status, guardChecks, proposal, stabilizationWindow(env.VERIFY_STABILIZATION_SECONDS).seconds, output ?? null, error?.message ?? null, owned.startedAtMs);
+	const run = projectRun(id, status, guardChecks, proposal, stabilizationWindow(env.VERIFY_STABILIZATION_SECONDS).seconds, output ?? null, error?.message ?? null, owned.startedAtMs);
+	if (!run.awaitingApproval || run.proposal === null) return run;
+	const actionId = proposedActionOf(run.proposal);
+	if (actionId !== "rollback_config" && actionId !== "purge_price_cache" && actionId !== "enable_discounts_circuit_breaker") return run;
+	const snapshot = await env.TARGET.inspectState(sid).catch(() => null);
+	return snapshot === null ? run : { ...run, actionDiff: buildActionDiff(actionId, snapshot) };
 }
 
 /** The recent runs paused for a human, which a chat command may answer. */

@@ -83,6 +83,12 @@
 			{#if kedb}
 				<span class="{chip} bg-tertiary-container text-on-tertiary-container tabular-nums" title="Jaccard {kedb.overlap.jaccard.toFixed(2)}, containment {kedb.overlap.containment.toFixed(2)}">{percent(kedb.overlap.jaccard)} match · {shortId(kedb.knownErrorId)}</span>
 			{/if}
+			{#if run?.metrics.totalMs !== null && run?.metrics.totalMs !== undefined}
+				<span class="{chip} bg-surface-container-high text-on-surface-variant tabular-nums" title="End-to-end run duration">{seconds(run.metrics.totalMs)}</span>
+			{/if}
+			{#if run && (run.metrics.neurons > 0 || (run.status === "complete" && run.path !== null))}
+				<span class="{chip} bg-surface-container-high text-on-surface-variant tabular-nums" title="Estimated Workers AI neurons">{run.metrics.neurons} neurons</span>
+			{/if}
 			{#if run}
 				<span class="{chip} {tone(run)}">{runLabel(run)}</span>
 			{:else if live.health?.status === "DEGRADED"}
