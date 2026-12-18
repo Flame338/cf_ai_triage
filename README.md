@@ -209,4 +209,4 @@ A separate CI job runs `npm run test:e2e`, driving the built console in Chrome t
 
 ## Prompt history
 
-Prompts are captured in [PROMPTS.md](PROMPTS.md) via `.claude/hooks/log-prompt.mjs` and lightly trimmed to remove routine confirmations. Non-`chore:` commits include `Prompt: M<n>` and `Co-Authored-By` trailers validated by `.githooks/commit-msg`.
+Prompts are in [PROMPTS.md](PROMPTS.md), lightly trimmed to remove routine confirmations. Non-`chore:` commits include `Prompt: M<n>` and `Co-Authored-By` trailers validated by `.githooks/commit-msg`.

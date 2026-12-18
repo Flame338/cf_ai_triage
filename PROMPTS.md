@@ -2393,27 +2393,3 @@ Session `73de89d7-516f-4fe8-83ff-61e8b7a7e394` · commit `e6c5132`
 ```text
 Implement PSE-349 on a branch `feature/pse-349-fallback-from-failed-kedb-fast-path-to-llama` cut from `origin/main` (which carries PSE-348). When a KEDB fast-path proposal fails the Revise step of the 4R cycle (`verify-healing` returns `failed`), `RemediationWorkflow` must, within the same run: demote the entry (existing `failed_count + 1`, `demoted`), run a compensating action through the same approval gate if the applied action is `reversible`, then fall through once to `luxcore-search` + `llama-diagnose` and verify again. The fallback is a bounded retry: at most one slow-path attempt per run, charged against `DISRUPTION_BUDGET` (each applied action, the compensation included, counts as a disruption) and `AiBudget`; when either is spent, or the action is not reversible, the run escalates to a human (`escalated_to_human`) with the incident left `DEGRADED`, never loops. Give every fallback step its own static, unique Workflow step name (for example `compensate-kedb`, `luxcore-search-fallback`, `llama-diagnose-fallback`, `apply-fallback`, `verify-fallback`) so `scripts/check-architecture.mjs` passes and a replayed step returns its stored result; key the verification row so the first and second attempts count once each. Extend `docs/statecharts/KedbLifecycle.tla` with the fail -> demote -> compensate -> slow-path path, check the safety invariants (attempts <= 2, disruptions <= DISRUPTION_BUDGET, a demoted entry is never re-proposed in the same run, fence monotonic) and the liveness property that every run leads to (~>) verified or escalated under weak fairness, run TLC, and regenerate `kedb.mmd`. Show the progression (fast-path hit -> verify failed -> entry demoted -> rolled back -> slow-path diagnosis -> verdict) in the run card and decision log in `web/`, and update `docs/kedb.md`. Prove it with unit tests in `src/core/`, workerd tests that poison a KEDB entry with the `persists` scenario, and a Playwright flow in `web/e2e/console.spec.ts` (stub in `web/e2e/ai-stub.mjs`) with `video: 'on'`. Run `npm run check` and `npm run test:e2e`, fix any defect or deviation from the ticket, open a PR to `main` with the commit trailers, merge only once all required status checks pass, then attach the recorded video to PSE-349 and move it to Done.
 ```
-
-## 2026-12-19 00:53:13 +05:30
-
-Session `8b4d7b13-9e09-4535-aaf9-543c83b880d4` · commit `3386034`
-
-```text
-Thoughts on the project so far? Too overloaded for a resume?
-```
-
-## 2026-12-19 00:54:25 +05:30
-
-Session `8b4d7b13-9e09-4535-aaf9-543c83b880d4` · commit `3386034`
-
-```text
-Trim portfolio.md
-```
-
-## 2026-12-19 00:55:07 +05:30
-
-Session `8b4d7b13-9e09-4535-aaf9-543c83b880d4` · commit `3386034`
-
-```text
-Commit the working tree changes with a sensible message.
-```
