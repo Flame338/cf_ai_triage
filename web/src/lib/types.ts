@@ -30,6 +30,13 @@ import type { ActionId } from "../../../src/core/actions";
 import type { FailureType } from "../../../src/core/seed";
 import type { KnownErrorStatus } from "../../../src/core/templates";
 
+export interface McpConfig {
+	url: string;
+	serverName: string;
+	protocolVersion: string;
+	tools: { name: string; description: string }[];
+}
+
 export interface KnownError {
 	id: string;
 	failureType: FailureType | null;
