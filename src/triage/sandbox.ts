@@ -1,14 +1,30 @@
 import { CHAT_EXCERPT_CHARS, CHAT_HISTORY_ROWS, CHAT_POSTMORTEMS, CHAT_RUNBOOKS, chatSearchQuery, withNewestLearned, type ChatContext } from "../core/chat";
-import type { ConsoleEvent } from "../core/console";
+import type { ConsoleEvent, ConsoleState } from "../core/console";
+import { controlsView } from "./auto-triage";
 import type { Evidence } from "../core/diagnosis";
 import type { Kind } from "../core/seed";
 import { buildCorpus } from "../core/real-target";
-import { selectLatestRunOutcome } from "../store/audit";
+import { selectLatestRunOutcome, selectRecentRunIds } from "../store/audit";
 import { selectChatHistory } from "../store/chat";
-import { selectNewestLearnedPostmortem, writeDocument } from "../store/documents";
+import { countDocumentsByKind, selectNewestLearnedPostmortem, selectRecentChaosLogs, writeDocument } from "../store/documents";
 import { migrate } from "../store/schema";
 import { readHealth, readNewestIncidentFailureType } from "../store/state";
 import type { SearchIndex } from "./search-index";
+
+const SNAPSHOT_LOG_LINES = 60;
+const RECENT_RUNS = 8;
+
+export function consoleStateOf(sql: SqlStorage, index: SearchIndex): ConsoleState {
+	return {
+		health: readHealth(sql),
+		docCount: index.size(),
+		byKind: countDocumentsByKind(sql),
+		logs: selectRecentChaosLogs(sql, SNAPSHOT_LOG_LINES),
+		...controlsView(sql),
+		runIds: selectRecentRunIds(sql, RECENT_RUNS),
+		chat: selectChatHistory(sql, CHAT_HISTORY_ROWS),
+	};
+}
 
 export function seedSandbox(storage: DurableObjectStorage): number {
 	const sql = storage.sql;

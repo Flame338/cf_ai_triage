@@ -15,8 +15,8 @@
 	const proposal = $derived(run.proposal);
 	const actionId = $derived(proposal ? proposedActionOf(proposal) : null);
 	const action = $derived(actionId ? ACTIONS[actionId] : null);
-	const proposed = $derived(run.guardChecks.find((c) => c.phase === "decide" && c.name === "outcome_proposed"));
-	const reasons = $derived(run.guardChecks.filter((c) => c.phase === "decide" && !c.passed));
+	const proposed = $derived(run.decision.find((c) => c.name === "outcome_proposed"));
+	const reasons = $derived(run.decision.filter((c) => !c.passed));
 
 	const label = "font-label text-label-sm text-on-surface-variant";
 	const body = "font-body text-body-md text-on-surface text-pretty";

@@ -182,3 +182,6 @@ web/e2e/.report/
 
 # Local demo recordings of the live site
 .demo/
+
+# Local e2e video recordings
+web/e2e/.video/

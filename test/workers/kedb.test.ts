@@ -30,6 +30,7 @@ function proposal(actionId: ActionId): DiagnoseOutcome {
 interface RunOptions {
 	/** What llama-diagnose answers if the run reaches it; "down" fails it, so a slow-path run proposes nothing. */
 	diagnosis: ActionId | "down";
+	fallback?: ActionId | "down";
 	scenario?: PostActionScenario;
 	approval?: { approved: boolean; by: string } | "timeout";
 }
@@ -44,6 +45,8 @@ async function run(id: string, options: RunOptions): Promise<Diagnosed> {
 		await m.disableSleeps();
 		if (options.diagnosis === "down") await m.mockStepError({ name: "llama-diagnose" }, new Error("Workers AI unavailable"));
 		else await m.mockStepResult({ name: "llama-diagnose" }, proposal(options.diagnosis));
+		if (options.fallback === undefined || options.fallback === "down") await m.mockStepError({ name: "llama-diagnose-fallback" }, new Error("Workers AI unavailable"));
+		else await m.mockStepResult({ name: "llama-diagnose-fallback" }, proposal(options.fallback));
 		if (options.approval === "timeout") await m.forceEventTimeout({ name: "await-approval" });
 		else if (options.approval !== undefined) await m.mockEvent({ type: "approval", payload: options.approval });
 	});
@@ -195,10 +198,39 @@ describe("KEDB fast path and post-action verification", () => {
 		expect(await knownError(id)).toMatchObject({ status: "demoted", verifiedCount: 1, failedCount: 1 });
 		expect(await triage().guardChecks("fail-fast")).toContainEqual(expect.objectContaining({ phase: "verify", name: "kedb_update", passed: false, detail: `demoted ${id}: its fix did not heal the system` }));
 
-		// The demoted entry is off the fast path: the next run on the same incident falls back to diagnosis.
+		expect(out.fallback?.plan).toMatchObject({ kind: "fallback", compensate: true });
+		expect(out.fallback?.compensation).toMatchObject({ status: "performed" });
+		expect(out.fallback?.attempt?.decision.verdict).toBe("deny");
+		expect(out.fallback?.attempt?.applied).toBeNull();
+		expect(await triage().guardChecks("fail-fast")).toContainEqual(expect.objectContaining({ phase: "fallback", name: "escalated_to_human", passed: false }));
+
 		const next = await run("fail-next", { diagnosis: "down" });
 		expect(next.proposal).toMatchObject({ source: "llama" });
 		expect(next.proposal.source === "llama" && next.proposal.outcome.status).toBe("needs_human");
+	});
+
+	it("falls back once, then fails again and leaves the incident to a human", async () => {
+		const id = await learn("twice-learn", "upstream_502_cascade", "cap_retries");
+		await chaos("upstream_502_cascade");
+		const out = await run("twice", { diagnosis: "down", fallback: "enable_circuit_breaker", scenario: "persists" });
+		expect(out.verification).toMatchObject({ verdict: "failed", knownErrorId: id });
+		expect(out.fallback?.attempt?.applied).toMatchObject({ status: "applied", actionId: "enable_circuit_breaker" });
+		expect(out.fallback?.attempt?.verification).toMatchObject({ verdict: "failed", knownErrorId: null, health: { status: "DEGRADED" } });
+		expect(await triage().knownErrors()).toEqual([expect.objectContaining({ id, status: "demoted" })]);
+		const checks = await triage().guardChecks("twice");
+		expect(checks.filter((c) => c.phase.startsWith("fallback:verify")).map((c) => c.name)).toEqual(["post_action_telemetry", "healing_verified", "kedb_update", "escalated_to_human"]);
+	});
+
+	it("escalates without a second fix when the disruption budget is spent", async () => {
+		const id = await learn("budget-learn", "oom_memory_leak", "scale_out_lower_concurrency");
+		await chaos("oom_memory_leak");
+		expect(await triage().applyRemediation("budget-earlier", "scale_out_lower_concurrency", { kind: "policy" })).toMatchObject({ status: "applied" });
+		const out = await run("budget-fast", { diagnosis: "down", fallback: "scale_out_lower_concurrency", scenario: "persists" });
+		expect(out.verification).toMatchObject({ verdict: "failed", knownErrorId: id });
+		expect(out.fallback).toMatchObject({ plan: { kind: "escalate" }, compensation: null, attempt: null });
+		expect(await triage().guardChecks("budget-fast")).toContainEqual(
+			expect.objectContaining({ phase: "fallback", name: "slow_path_fallback", passed: false, detail: "no second attempt: 2 of 2 remediations already applied to this incident; a human must take over" }),
+		);
 	});
 
 	it("does not keep a slow-path fix that fails verification", async () => {

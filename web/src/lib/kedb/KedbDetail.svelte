@@ -3,6 +3,8 @@
 	import type { KnownError } from "#lib/types.ts";
 	import { actionLabel, stamp, successRate } from "#lib/kedb/format.ts";
 	import TemplateText from "#lib/kedb/TemplateText.svelte";
+	import { live } from "#lib/live.svelte.ts";
+	import { POISONED_ACTION } from "#lib/types.ts";
 
 	let { ke, onpostmortem }: { ke: KnownError; onpostmortem: () => void } = $props();
 
@@ -55,7 +57,7 @@
 		Verified counts runs whose logs stayed clean after this entry's fix. Failed counts fast-path runs where errors continued; the first one demotes the entry.
 	</p>
 
-	<div>
+	<div class="flex flex-wrap items-center gap-gutter-sm">
 		<button
 			type="button"
 			onclick={onpostmortem}
@@ -64,5 +66,17 @@
 			<Icon name="description" size={16} />
 			<span class="font-label text-label-lg">Postmortem</span>
 		</button>
+		{#if ke.status === "active" && ke.actionId !== POISONED_ACTION}
+			<button
+				type="button"
+				disabled={live.busy}
+				onclick={() => live.poisonKnownError(ke.id)}
+				title="Point this entry at {POISONED_ACTION}, which cannot fix it, to rehearse a stale known error"
+				class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-surface-container text-error border border-outline-variant hover:border-error active:translate-y-px disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary transition-colors duration-state-change ease-out"
+			>
+				<Icon name="bolt" size={16} />
+				<span class="font-label text-label-lg">Poison entry</span>
+			</button>
+		{/if}
 	</div>
 </div>

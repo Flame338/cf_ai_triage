@@ -172,6 +172,7 @@ All routes operate on the caller's sandbox via the `__Host-triage_sid` cookie.
 | `POST /api/remediations/:id/approval` | Sends human approval or rejection (`{"approved":true,"by":"name"}`, `202`) |
 | `POST /api/chat/stream` | Streaming AI SDK UI message endpoint grounded in retrieved docs + live state, or approval commands |
 | `GET /api/known-errors` | Active and demoted KEDB entries with templates and verification counts |
+| `POST /api/known-errors/<id>/poison` | Point an active entry at `rollback_last_deploy`, which cannot fix it, to rehearse the fast-path fallback |
 | `DELETE /api/known-errors` | Clears KEDB entries so future incidents take the slow path |
 | `GET`, `POST /api/kill-switch` | Reads or toggles the kill switch (when enabled, every action requires human approval) |
 | `GET`, `POST /api/auto-triage` | Reads or toggles auto-triage (`{"enabled":true}`); returns it with the last run it started |

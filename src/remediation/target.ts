@@ -2,7 +2,7 @@ import type { FailureType } from "../core/seed";
 import type { PostActionScenario } from "../core/chaos";
 import type { Telemetry } from "../core/diagnosis";
 import { isSimulatedFailureType } from "../core/chaos";
-import { effectKey, type BreakResult, type Effect, type EffectReceipt, type Observation, type RemediationTarget, type Since, type TargetSpec } from "../core/effects";
+import { compensationKey, effectKey, type BreakResult, type Effect, type EffectReceipt, type Observation, type RemediationTarget, type Since, type TargetSpec } from "../core/effects";
 import type { TargetApi } from "../core/target-api";
 import { serviceTarget } from "./service-target";
 
@@ -37,6 +37,7 @@ function simulatedTarget(sandbox: SandboxStub, scenario: PostActionScenario): Re
 		},
 		collectTelemetry: async (): Promise<Telemetry> => sandbox.collectTelemetry(),
 		perform: async (effect: Effect): Promise<EffectReceipt> => ({ key: effectKey(effect), status: "performed", observedLines: await sandbox.emitPostAction(effect.runId, effect.appliedAtMs, scenario) }),
+		compensate: async (effect: Effect): Promise<EffectReceipt> => ({ key: compensationKey(effect), status: "performed", observedLines: 0 }),
 		observe: async ({ appliedAtMs }: Since): Promise<Observation> => ({ status: "observed", window: await sandbox.observePostAction(appliedAtMs), control: "closed_system" }),
 	};
 }

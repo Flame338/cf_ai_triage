@@ -15,6 +15,7 @@ export default defineConfig({
 		baseURL: `http://localhost:${port}`,
 		trace: "retain-on-failure",
 		screenshot: "only-on-failure",
+		launchOptions: { slowMo: process.env.E2E_VIDEO ? 250 : 0 },
 	},
 	projects: [{ name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" } }],
 	webServer: {

@@ -46,6 +46,7 @@ export interface RemediationTarget {
 	reset(): Promise<void>;
 	collectTelemetry(): Promise<Telemetry>;
 	perform(effect: Effect): Promise<EffectReceipt>;
+	compensate(effect: Effect): Promise<EffectReceipt>;
 	observe(since: Since): Promise<Observation>;
 }
 
@@ -63,6 +64,10 @@ export function targetFor(failureType: FailureType | null): RemediationParams["t
 
 export function effectKey({ runId, actionId }: Effect): string {
 	return `${runId}/${actionId}`;
+}
+
+export function compensationKey(effect: Effect): string {
+	return `${effectKey(effect)}/undo`;
 }
 
 export interface Judgement {
