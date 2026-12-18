@@ -119,7 +119,7 @@ export function aiResponseField(output: unknown): unknown {
 	return isRecord(output) ? output.response : undefined;
 }
 
-const MAX_APPROVER_LENGTH = 64;
+export const MAX_APPROVER_LENGTH = 64;
 
 export interface ApprovalAnswer {
 	approved: boolean;

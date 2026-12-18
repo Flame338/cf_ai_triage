@@ -16,6 +16,7 @@ import { trafficTick } from "./http/traffic";
 import { specFor } from "./core/effects";
 import { remediationTarget, resetEverything } from "./remediation/target";
 import { resolveSession, withSession } from "./http/session";
+import { handleMcpConfig, handleMcpEndpoint } from "./http/mcp";
 
 import { RemediationWorkflow, type RemediationResult } from "./remediation/workflow";
 
@@ -29,11 +30,17 @@ const KNOWN_ERRORS = "/api/known-errors/";
 const POISON = "/poison";
 const DOCUMENTS = "/api/documents/";
 const APPROVAL_SUFFIX = "/approval";
+const MCP_PREFIX = "/mcp/";
 
 /** The router, with the chat stream model injected so tests can stand in for Workers AI. */
 export function createHandler(streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL)) {
 	return {
 		fetch: async (request: Request, env: Env): Promise<Response> => {
+			const { pathname } = new URL(request.url);
+			if (pathname.startsWith(MCP_PREFIX)) {
+				const token = pathname.slice(MCP_PREFIX.length);
+				return withDate(await handleMcpEndpoint(request, env, token));
+			}
 			const resolved = await resolveSession(request, env);
 			if (!resolved.ok) return resolved.response;
 			return withSession(withDate(await route(request, env, resolved.session.sid, streamModel)), resolved.session);
@@ -85,6 +92,10 @@ async function route(request: Request, env: Env, sid: SessionId, streamModel: (e
 		if (method !== "GET") return methodNotAllowed("GET");
 		const result = await realAppCapability(env.TARGET, sid, env.TARGET_PUBLIC_ORIGIN);
 		return "unavailable" in result ? json({ error: result.unavailable }, 503) : json(result);
+	}
+	if (pathname === "/api/mcp/config") {
+		if (method !== "GET") return methodNotAllowed("GET");
+		return handleMcpConfig(request, env, sid);
 	}
 	if (pathname === "/api/reset") {
 		if (method !== "POST") return methodNotAllowed("POST");

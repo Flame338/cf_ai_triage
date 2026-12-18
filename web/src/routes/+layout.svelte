@@ -5,6 +5,7 @@
 	import { live } from "#lib/live.svelte.ts";
 	import HealthBadge from "#lib/shell/HealthBadge.svelte";
 	import KillSwitch from "#lib/shell/KillSwitch.svelte";
+	import McpConnect from "#lib/shell/McpConnect.svelte";
 	import SegmentedNav from "#lib/shell/SegmentedNav.svelte";
 	import { actionKeyLabel, actionKeyOf } from "#lib/shell/nav.ts";
 	import ShortcutsDialog from "#lib/shell/ShortcutsDialog.svelte";
@@ -86,6 +87,7 @@
 					</div>
 				</div>
 				<KillSwitch />
+				<McpConnect />
 				{@render resetButton(false)}
 				<a href="https://github.com/Flame338/cf_ai_triage" target="_blank" rel="noopener" title="Source code and PROMPTS.md" class="font-label text-label-lg text-on-surface-variant underline decoration-outline-variant underline-offset-4 hover:text-on-surface hover:decoration-primary rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">GitHub</a>
 			</div>
@@ -105,6 +107,7 @@
 						</PopoverTrigger>
 						<PopoverContent class="m-0 p-gutter-md rounded-md bg-surface-container border border-outline-variant shadow-lg flex flex-col gap-gutter-sm">
 							<KillSwitch />
+							<McpConnect />
 							<span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">{live.docCount} indexed · {connectionText}</span>
 							<span class="font-label text-label-sm text-on-surface-variant">KEDB {live.activeKnownErrors} active · {live.verifiedFixes} verified</span>
 						</PopoverContent>

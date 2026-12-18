@@ -307,3 +307,15 @@ test("custom runbooks are indexed live, cited by playground incident remediation
 	await expect(page.getByText("0 / 10 custom")).toBeVisible();
 	await expect(page.getByText(/No custom runbooks yet/)).toBeVisible();
 });
+
+test("connect MCP modal shows the sandbox endpoint URL and client JSON config", async () => {
+	await openIncident();
+	await page.getByRole("button", { name: "Connect MCP" }).click();
+	const dialog = page.getByRole("dialog", { name: "Connect MCP server" });
+	await expect(dialog).toBeVisible();
+	await expect(dialog).toContainText(/\/mcp\/[A-Za-z0-9_-]+/);
+	await expect(dialog).toContainText('"mcpServers"');
+	await expect(dialog).toContainText('"cf-ai-triage"');
+	await dialog.getByRole("button", { name: "Close" }).click();
+	await expect(dialog).toBeHidden();
+});
