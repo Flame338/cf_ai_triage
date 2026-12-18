@@ -1,14 +1,21 @@
 <script lang="ts">
 	import { live } from "#lib/live.svelte.ts";
-	import type { SearchHit } from "#lib/types.ts";
+	import { CUSTOM_RUNBOOK_PREFIX, type SearchHit } from "#lib/types.ts";
 	import PostmortemDrawer from "#lib/components/PostmortemDrawer.svelte";
 	import Highlighted from "./Highlighted.svelte";
 	import { shortId } from "./text.ts";
 
-	let { hit, topScore, onforget }: { hit: SearchHit; topScore: number; onforget: (id: string) => void } = $props();
+	let { hit, topScore, onforget, onedit, ondeleteRunbook }: {
+		hit: SearchHit;
+		topScore: number;
+		onforget: (id: string) => void;
+		onedit?: (id: string) => void;
+		ondeleteRunbook?: (id: string) => void;
+	} = $props();
 
 	let open = $state(false);
 	const learned = $derived(hit.id.startsWith("pm-learned-"));
+	const customRunbook = $derived(hit.kind === "runbook" && hit.id.startsWith(CUSTOM_RUNBOOK_PREFIX));
 	const known = $derived(learned && hit.failure_type !== null ? live.knownErrors.find((ke) => ke.failureType === hit.failure_type) : undefined);
 	const bar = $derived(topScore > 0 ? Math.max(4, Math.min(100, (hit.score / topScore) * 100)) : 0);
 	const expandable = $derived(hit.kind === "postmortem");
@@ -19,6 +26,9 @@
 	<div class="flex flex-wrap items-center justify-between gap-gutter-sm">
 		<div class="flex flex-wrap items-center gap-gutter-xs min-w-0">
 			<span class="px-gutter-sm py-gutter-xs rounded-sm font-label text-label-sm {badge}">{hit.kind}</span>
+			{#if customRunbook}
+				<span class="px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container font-label text-label-sm">custom</span>
+			{/if}
 			{#if hit.collapsedCount && hit.collapsedCount > 1}
 				<span class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high font-mono text-mono-sm text-on-surface-variant tabular-nums" title="{hit.collapsedCount} matching log lines share this template">×{hit.collapsedCount} similar</span>
 			{/if}
@@ -34,7 +44,7 @@
 	</div>
 	<h2 class="font-title text-title-sm text-on-surface"><span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">{hit.rank}.</span> {hit.title}</h2>
 	<p class="font-body text-body-md text-on-surface-variant text-pretty {open ? '' : 'line-clamp-3'}"><Highlighted snippet={hit.snippet} /></p>
-	{#if expandable || known || learned}
+	{#if expandable || known || learned || (customRunbook && (onedit || ondeleteRunbook))}
 		<div class="flex flex-wrap items-center gap-gutter-md">
 			{#if expandable}
 				<button type="button" aria-haspopup="dialog" onclick={() => (open = true)} class="font-label text-label-lg text-on-surface underline hover:text-primary focus-visible:ring-2 focus-visible:ring-primary rounded-sm transition-colors duration-state-change ease-out">Show details</button>
@@ -42,8 +52,13 @@
 			{#if known}
 				<a href="/kedb?id={encodeURIComponent(known.id)}" class="font-label text-label-lg text-on-surface underline hover:text-primary focus-visible:ring-2 focus-visible:ring-primary rounded-sm transition-colors duration-state-change ease-out">View in KEDB →</a>
 			{/if}
+			{#if customRunbook && onedit}
+				<button type="button" disabled={live.busy} onclick={() => onedit(hit.id)} class="font-label text-label-lg text-on-surface underline hover:text-primary disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary rounded-sm">Edit</button>
+			{/if}
 			{#if learned}
 				<button type="button" disabled={live.busy} onclick={() => onforget(hit.id)} class="ml-auto font-label text-label-lg text-error hover:underline disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-error rounded-sm">Delete</button>
+			{:else if customRunbook && ondeleteRunbook}
+				<button type="button" disabled={live.busy} onclick={() => ondeleteRunbook(hit.id)} class="ml-auto font-label text-label-lg text-error hover:underline disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-error rounded-sm">Delete</button>
 			{/if}
 		</div>
 	{/if}

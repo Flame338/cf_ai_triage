@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from "#lib/components/Icon.svelte";
+	import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { onMount, untrack } from "svelte";
@@ -10,6 +11,8 @@
 	import DocumentDrawer from "#lib/components/DocumentDrawer.svelte";
 	import IndexStats from "#lib/search/IndexStats.svelte";
 	import KnownErrorMatches from "#lib/search/KnownErrorMatches.svelte";
+	import PlaygroundPanel from "#lib/search/PlaygroundPanel.svelte";
+	import RunbookEditor from "#lib/search/RunbookEditor.svelte";
 	import { KIND_CHIPS, MAX_QUERY_LENGTH, QUICK_QUERIES, matchKnownErrors, parseKind } from "#lib/search/text.ts";
 
 	const urlQuery = $derived(page.url.searchParams.get("q")?.trim() ?? "");
@@ -29,7 +32,13 @@
 	let error = $state("");
 	let searched = $state<{ query: string; kind: Kind | null } | null>(null);
 	let seq = 0;
+	let editSeq = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let activeTab = $state<string | null>("runbooks");
+	let editRequest = $state<{ id: string; seq: number } | null>(null);
+	let refreshKey = $state(0);
+
+	const tabClass = "flex-1 px-gutter-md py-gutter-xs rounded-sm font-label text-label-lg text-on-surface-variant transition-colors duration-state-change ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-selected:bg-primary data-selected:text-on-primary";
 
 	const topScore = $derived(hits.reduce((max, h) => Math.max(max, h.score), 0));
 	const total = $derived(live.byKind.runbook + live.byKind.postmortem + live.byKind.log);
@@ -109,6 +118,22 @@
 		if (await live.forgetPostmortem(id)) await run(urlQuery, urlKind);
 	}
 
+	function editCustomRunbook(id: string) {
+		activeTab = "runbooks";
+		editRequest = { id, seq: ++editSeq };
+	}
+
+	async function deleteCustomRunbook(id: string) {
+		await api.deleteRunbook(id);
+		refreshKey++;
+		await live.loadAll();
+		await run(urlQuery, urlKind);
+	}
+
+	async function handleRunbooksChanged() {
+		await run(urlQuery, urlKind);
+	}
+
 	function count(kind: Kind | null): number {
 		return kind === null ? total : live.byKind[kind];
 	}
@@ -159,7 +184,7 @@
 	<section aria-label="Search results" aria-busy={loading} class="flex flex-col gap-gutter-md {loading && searched ? 'opacity-60' : ''} transition-opacity duration-state-change ease-out">
 		<KnownErrorMatches matches={knownMatches} />
 		{#each hits as hit (hit.id)}
-			<HitCard {hit} {topScore} onforget={forget} />
+			<HitCard {hit} {topScore} onforget={forget} onedit={editCustomRunbook} ondeleteRunbook={deleteCustomRunbook} />
 		{:else}
 			{#if !loading && !error && urlQuery && searched && knownMatches.length === 0}
 				<div class="p-gutter-xl rounded-md bg-surface-container border border-dashed border-outline-variant text-center flex flex-col gap-gutter-xs">
@@ -174,6 +199,19 @@
 			{/if}
 		{/each}
 	</section>
+
+	<Tabs bind:value={activeTab} class="flex flex-col gap-gutter-md">
+		<TabsList aria-label="Runbook editor and incident playground" class="flex gap-gutter-xs p-gutter-xs rounded bg-surface-container border border-outline-variant">
+			<TabsTab value="runbooks" class={tabClass}>Custom runbooks</TabsTab>
+			<TabsTab value="playground" class={tabClass}>Incident playground</TabsTab>
+		</TabsList>
+		<TabsPanel value="runbooks">
+			<RunbookEditor onchanged={handleRunbooksChanged} {editRequest} {refreshKey} />
+		</TabsPanel>
+		<TabsPanel value="playground">
+			<PlaygroundPanel />
+		</TabsPanel>
+	</Tabs>
 
 	<IndexStats />
 </div>

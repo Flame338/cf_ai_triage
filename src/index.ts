@@ -10,6 +10,7 @@ import { admit } from "./http/admission";
 import { readJson } from "./http/body";
 import { streamChat } from "./http/chat-stream";
 import { listRuns, sendApproval, startRun, triage, viewRun } from "./http/runs";
+import { handlePlaygroundRoute } from "./http/playground";
 import { realAppCapability, realAppRequests } from "./http/real-app";
 import { trafficTick } from "./http/traffic";
 import { specFor } from "./core/effects";
@@ -181,6 +182,8 @@ async function route(request: Request, env: Env, sid: SessionId, streamModel: (e
 		if (run === null) return json({ error: `unknown remediation: ${id}` }, 404);
 		return json(run);
 	}
+	const pg = await handlePlaygroundRoute(request, pathname, sandbox, writes);
+	if (pg !== null) return pg;
 	if (pathname.startsWith(CHAOS_PREFIX)) {
 		const failureType = pathname.slice(CHAOS_PREFIX.length);
 		if (!isFailureType(failureType)) return json({ error: `unknown failure type: ${failureType}` }, 404);

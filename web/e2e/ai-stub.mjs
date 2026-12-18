@@ -10,24 +10,42 @@ const ACTION_FOR = {
 	oom_memory_leak: "scale_out_lower_concurrency",
 };
 
+const KNOWN_ACTION_IDS = [
+	"rollback_last_deploy",
+	"reduce_worker_concurrency",
+	"enable_circuit_breaker",
+	"cap_retries",
+	"scale_out_lower_concurrency",
+	"rollback_config",
+	"purge_price_cache",
+	"enable_discounts_circuit_breaker",
+	"terminate_idle_transactions",
+];
+
 export default class AiStub extends WorkerEntrypoint {
 	async fetch() {
 		return new Response("Workers AI stub for the console e2e tests", { status: 404 });
 	}
 
 	async run(_model, inputs) {
-		const text = (inputs?.messages ?? []).map((m) => m.content).join("\n");
-		const cited = text.match(/\[((?:rb|pm)-[\w-]+)\]/)?.[1];
+		const messages = inputs?.messages ?? [];
+		const text = messages.map((m) => m.content).join("\n");
+		const userText = messages.filter((m) => m.role !== "system").map((m) => m.content).join("\n");
+		const cited = text.match(/\[(rb-custom-[\w-]+)\]/)?.[1] ?? text.match(/\[((?:rb|pm)-[\w-]+)\]/)?.[1];
 		if (inputs?.response_format !== undefined) {
 			const failure = Object.keys(ACTION_FOR).find((f) => text.includes(`"failureType":"${f}"`));
-			if (failure === undefined) return { response: "{}" };
+			const actionId =
+				failure !== undefined
+					? ACTION_FOR[failure]
+					: (KNOWN_ACTION_IDS.find((id) => userText.includes(id)) ?? "terminate_idle_transactions");
+			const label = failure ?? "custom_incident";
 			return {
 				response: {
-					actionId: ACTION_FOR[failure],
+					actionId,
 					confidence: 0.9,
-					summary: `Stub diagnosis for ${failure}.`,
-					rootCause: `${failure} seen in the telemetry.`,
-					rationale: `The e2e stub maps ${failure} to ${ACTION_FOR[failure]}${cited ? ` [${cited}]` : ""}.`,
+					summary: `Stub diagnosis for ${label}.`,
+					rootCause: `${label} seen in the telemetry.`,
+					rationale: `The e2e stub maps ${label} to ${actionId}${cited ? ` [${cited}]` : ""}.`,
 				},
 			};
 		}

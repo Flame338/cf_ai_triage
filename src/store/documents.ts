@@ -146,3 +146,30 @@ export function countChaosLogsAfter(sql: SqlStorage, afterMs: number): LineCount
 		)
 		.one();
 }
+
+export function selectRunbooks(sql: SqlStorage): Document[] {
+	return sql
+		.exec<{ id: string; kind: string; failure_type: string | null; title: string; body: string; created_at: number }>(
+			"SELECT id, kind, failure_type, title, body, created_at FROM documents WHERE kind = 'runbook' ORDER BY created_at DESC, id ASC",
+		)
+		.toArray()
+		.map((row): Document => ({
+			id: row.id,
+			kind: "runbook",
+			failureType: isFailureType(row.failure_type) ? row.failure_type : null,
+			title: row.title,
+			body: row.body,
+			createdAtMs: row.created_at,
+		}));
+}
+
+export function countCustomRunbooks(sql: SqlStorage, prefix: string): number {
+	return sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM documents WHERE kind = 'runbook' AND id GLOB ?", `${prefix}*`).one().n;
+}
+
+export function deleteCustomRunbooks(sql: SqlStorage, prefix: string): string[] {
+	return sql
+		.exec<{ id: string }>("DELETE FROM documents WHERE kind = 'runbook' AND id GLOB ? RETURNING id", `${prefix}*`)
+		.toArray()
+		.map((row) => row.id);
+}

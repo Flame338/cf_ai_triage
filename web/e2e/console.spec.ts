@@ -233,3 +233,63 @@ test("chat without a streaming model says so and offers a retry", async () => {
 	await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 	await expect(page.getByRole("log", { name: "Conversation" }).getByText("Workers AI · drafting")).toHaveCount(0);
 });
+
+test("custom runbooks are indexed live, cited by playground incident remediation, and cleaned up", async () => {
+	await page.goto("/search");
+	await expect(page.getByText("0 / 10 custom")).toBeVisible();
+
+	await page.getByLabel("Runbook title").fill("ChronosFlux Stall Mitigation");
+	await page.getByLabel("Runbook steps and symptoms").fill("When chronosflux queue overflows, run rollback_last_deploy immediately.");
+	await page.getByRole("button", { name: "Create runbook" }).click();
+	await expect(page.getByText("1 / 10 custom")).toBeVisible();
+
+	const searchbox = page.getByRole("searchbox", { name: "Search runbooks, postmortems and logs" });
+	await searchbox.fill("chronosflux");
+	const results = page.getByRole("region", { name: "Search results" });
+	await expect(results.getByText("ChronosFlux Stall Mitigation")).toBeVisible();
+	await expect(results.getByText("custom", { exact: true }).first()).toBeVisible();
+
+	await results.getByRole("button", { name: "Edit" }).first().click();
+	await page.getByLabel("Runbook title").fill("ChronosFlux v2 Mitigation");
+	await page.getByLabel("Runbook steps and symptoms").fill("Updated chronosfluxv2 vortex stall guidance: run rollback_last_deploy to restore service.");
+	await page.getByRole("button", { name: "Save runbook" }).click();
+
+	await searchbox.fill("chronosfluxv2");
+	await expect(results.getByText("ChronosFlux v2 Mitigation")).toBeVisible();
+
+	await page.getByRole("tab", { name: "Incident playground" }).click();
+	await page.getByLabel("Service name").fill("chronos-worker");
+	await page.getByLabel(/Log lines/).fill([
+		"2026-12-18T12:00:00.000Z ERROR chronos-worker: chronosfluxv2 vortex stall after 14000ms calling 10.0.4.12:8080",
+		"2026-12-18T12:00:02.000Z ERROR chronos-worker: chronosfluxv2 vortex stall after 19500ms calling 10.0.4.19:8080",
+	].join("\n"));
+
+	await page.getByRole("button", { name: "Preview templates" }).click();
+	const preview = page.getByLabel("Template preview");
+	await expect(preview).toContainText("Extracted templates (1)");
+	await expect(preview).toContainText("vortex stall after");
+	await expect(preview).toContainText("Slow path (LuxCore + Llama)");
+
+	await page.getByRole("button", { name: "Inject custom incident" }).click();
+	await expect(page.getByRole("link", { name: /Open Incident view/ })).toBeVisible();
+	await page.getByRole("link", { name: /Open Incident view/ }).click();
+
+	await expect(page.getByText("DEGRADED").first()).toBeVisible();
+	await expect(logs()).toContainText("chronosfluxv2 vortex stall");
+	await page.getByRole("button", { name: "Remediate" }).click();
+
+	const approver = page.getByRole("textbox", { name: "Approver name" });
+	await expect(approver).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByText("rollback_last_deploy").first()).toBeVisible();
+	await approver.fill("e2e");
+	await page.getByRole("button", { name: "Approve" }).click();
+
+	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByText("HEALTHY").first()).toBeVisible();
+	await expect(page.getByText(/rb-custom-/).first()).toBeVisible();
+
+	await page.goto("/search");
+	await page.getByRole("button", { name: "Reset custom runbooks" }).click();
+	await expect(page.getByText("0 / 10 custom")).toBeVisible();
+	await expect(page.getByText(/No custom runbooks yet/)).toBeVisible();
+});
