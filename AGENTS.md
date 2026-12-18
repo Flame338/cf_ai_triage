@@ -9,6 +9,7 @@ Cloudflare Workers incident triage app backed by a SQLite Durable Object, LuxCor
 | `npm run check` | The single gate: typecheck, architecture fitness, `svelte-check` and a build of `web/`, unit tests on Node, then workers tests on `workerd`. Quiet on pass. Run before every commit. |
 | `npm run test:e2e` | Drive the built console in Chrome through break, remediate, verify, the KEDB fast path, the kill switch, live traffic with auto-triage, reset, search and chat (`web/e2e/`). Starts its own `wrangler dev --local` on 8797 with fresh state and a Workers AI stub (`web/e2e/ai-stub.mjs`). Run after changing `web/` or anything the console shows; on failure read `web/e2e/.results/` (screenshot, page snapshot, trace). Separate CI job. |
 | `npm run test:unit` | Pure-core tests on Node, under a second. Use while editing `src/core/`. |
+| `npm run eval` | Run the offline KEDB & diagnosis evaluation matrix (`--json`, `--out`, or opt-in `--live`). |
 | `npm run repomap` | Overview of every module and its exports in 60 lines or fewer. `npm run repomap -- <path>` prints full signatures for one folder or file. |
 | `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` (plus `target/` and `upstream/`) after changing bindings in any `wrangler.jsonc`. Triage's types include the target's RPC surface through `TARGET`, and `target/` includes `upstream/` through `DISCOUNTS`. |
 | `npm run dev` | Local Wrangler dev server; builds the console first. |
