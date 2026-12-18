@@ -1,13 +1,11 @@
 import { env, introspectWorkflowInstance } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionId } from "../../src/core/actions";
+import { searchQueryFor } from "../../src/core/diagnosis";
 import { priceRequest, TARGET_HEADERS, type TargetApi, type TargetRequest } from "../../src/core/target-api";
 import { remediationTarget, resetEverything } from "../../src/remediation/target";
 import type { RemediationResult } from "../../src/index";
 import { createRun, sandbox, sessionId, SID, visit } from "./session";
-
-// Both Workers run here: Triage, and the checkout API from target/ behind the TARGET service binding.
-// Nothing about the failure is simulated: config v2 makes the pricing code throw a real TypeError.
 
 const BASE = "https://triage.test";
 const OTHER = sessionId("00000000-0000-4000-8000-0000000000b2");
@@ -37,7 +35,6 @@ async function run(id: string, { diagnosis, approval, sid = SID }: RunOptions): 
 	return output;
 }
 
-/** Sends the checkout API a fresh burst straight through the binding and returns its statuses. */
 function deployingThrough(deploy: TargetApi["deploy"], reset: TargetApi["reset"] = (sandboxId, fence) => env.TARGET.reset(sandboxId, fence)): TargetApi {
 	return {
 		handle: (sandboxId, request) => env.TARGET.handle(sandboxId, request),
@@ -103,7 +100,6 @@ describe("the real app", () => {
 
 	it("goes break, diagnose, approve, rollback, verified, with a real 5xx rate of zero", async () => {
 		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
-		// rollback_config is reversible and touches one component, so the policy would apply it alone; the kill switch asks a human.
 		expect((await post("/api/kill-switch", { enabled: true })).status).toBe(200);
 		const out = await run("real-heal", { diagnosis: "rollback_config", approval: { approved: true, by: "oncall" } });
 
@@ -115,7 +111,7 @@ describe("the real app", () => {
 		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
 
 		const checks = await sandbox().guardChecks("real-heal");
-		expect(checks.find((c) => c.name === "post_action_telemetry")?.detail).toMatch(/^20 lines logged after the fix at .*, 0 WARN or ERROR$/);
+		expect(checks.find((c) => c.name === "post_action_telemetry")?.detail).toMatch(/^20 lines logged after the fix at .*, 0 WARN or ERROR; 20\/20 payload invariants satisfied$/);
 	});
 
 	it("logs the verify burst's requests after the errors, so the incident log shows the errors stop", async () => {
@@ -346,25 +342,21 @@ describe("the real app", () => {
 	});
 
 	it("corrupted_price_cache pauses for approval organically with kill switch off, heals via purge_price_cache, and stays disjoint from bad_config_deploy in KEDB", async () => {
-		// Learn bad_config_deploy first so we prove KEDB never cross-matches the new real failure.
 		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
 		const configRun = await run("real-config-first", { diagnosis: "rollback_config" });
 		expect(configRun.verification).toMatchObject({ verdict: "verified" });
 
-		// Inject corrupted_price_cache with kill switch OFF.
 		const broken = await post("/api/chaos/corrupted_price_cache");
 		expect(broken.status).toBe(200);
 		expect(await broken.json()).toMatchObject({ ok: true, lines: 20 });
 		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "corrupted_price_cache" });
 		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
 
-		// LuxCore finds rb-corrupted-price-cache.
 		const searchRes = await visit(`${BASE}/api/search?q=price_cache+corrupt+SyntaxError&limit=10`);
 		expect(searchRes.status).toBe(200);
 		const search = (await searchRes.json()) as { results: { id: string; kind: string }[] };
 		expect(search.results[0]).toMatchObject({ id: "rb-corrupted-price-cache", kind: "runbook" });
 
-		// Slow path proposes purge_price_cache; policy organically requires approval because reversible=false.
 		const out = await run("real-cache-heal", { diagnosis: "purge_price_cache", approval: { approved: true, by: "oncall" } });
 		expect(out.proposal.source).toBe("llama");
 		expect(out.decision.verdict).toBe("require_approval");
@@ -375,7 +367,6 @@ describe("the real app", () => {
 		expect(out.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0, health: { status: "HEALTHY" } });
 		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
 
-		// Second break hits KEDB fast path even with model down, and STILL requires human approval.
 		expect((await post("/api/chaos/corrupted_price_cache")).status).toBe(200);
 		const fast = await run("real-cache-fast", { diagnosis: "down", approval: { approved: true, by: "oncall" } });
 		expect(fast.proposal).toMatchObject({ source: "kedb", match: { hit: true, actionId: "purge_price_cache" } });
@@ -395,26 +386,21 @@ describe("the real app", () => {
 		expect(await target.perform(effect)).toMatchObject({ status: "skipped" });
 		expect(await probe()).toEqual([500, 500, 500, 500, 500]);
 
-		// Reset clears the poisoned cache cleanly.
 		expect((await post("/api/reset")).status).toBe(200);
 		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
 	});
 
 	it("upstream_discounts_outage cascades real 502s over the two-Worker chain, denies config rollback, recovers with fallback pricing, and learns in KEDB", async () => {
-		// Learn bad_config_deploy first so we prove KEDB keeps upstream_discounts_outage disjoint.
 		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
 		expect((await run("real-upstream-prior-config", { diagnosis: "rollback_config" })).verification).toMatchObject({ verdict: "verified" });
 
-		// Break the real upstream discounts Worker.
 		const broken = await post("/api/chaos/upstream_discounts_outage");
 		expect(broken.status).toBe(200);
 		expect(await broken.json()).toMatchObject({ ok: true, lines: 20 });
 		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "upstream_discounts_outage" });
 		expect(await probe()).toEqual([502, 502, 502, 502, 502]);
-		// Other sandbox remains unaffected (bulkhead isolation across both Workers).
 		expect(await probe(OTHER)).toEqual([200, 200, 200, 200, 200]);
 
-		// Public capability URL returns real 502 and records upstream metadata.
 		const url = await capability();
 		const pub502 = await env.TARGET.fetch(url);
 		expect(pub502.status).toBe(502);
@@ -424,19 +410,16 @@ describe("the real app", () => {
 		expect(reqs502[0]).toMatchObject({ route: "GET /price", upstreamService: "discounts", upstreamStatus: 503 });
 		expect(typeof reqs502[0].upstreamLatencyMs).toBe("number");
 
-		// LuxCore ranks the upstream outage runbook first.
 		const searchRes = await visit(`${BASE}/api/search?q=UpstreamError+discounts+503+circuit+breaker&limit=10`);
 		expect(searchRes.status).toBe(200);
 		const search = (await searchRes.json()) as { results: { id: string; kind: string }[] };
 		expect(search.results[0]).toMatchObject({ id: "rb-upstream-discounts-outage", kind: "runbook" });
 
-		// Blindly proposing rollback_config is denied by policy and leaves Checkout returning 502s.
 		const wrong = await run("real-upstream-wrong", { diagnosis: "rollback_config" });
 		expect(wrong.decision.verdict).toBe("deny");
 		expect(wrong.applied).toBeNull();
 		expect(await probe()).toEqual([502, 502, 502, 502, 502]);
 
-		// Opening the circuit breaker recovers Checkout with 200 OK fallback responses and enters KEDB.
 		const healed = await run("real-upstream-heal", { diagnosis: "enable_discounts_circuit_breaker" });
 		expect(healed.proposal.source).toBe("llama");
 		expect(healed.decision.verdict).toBe("auto");
@@ -448,13 +431,11 @@ describe("the real app", () => {
 		expect(pubFallback.headers.get(TARGET_HEADERS.pricingMode)).toBe("fallback");
 		expect(await pubFallback.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "0.00%", total: "24.00", fallback: true });
 
-		// Second upstream break hits the KEDB fast path even with Llama down.
 		expect((await post("/api/chaos/upstream_discounts_outage")).status).toBe(200);
 		const fast = await run("real-upstream-fast", { diagnosis: "down" });
 		expect(fast.proposal).toMatchObject({ source: "kedb", match: { hit: true, actionId: "enable_discounts_circuit_breaker" } });
 		expect(fast.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0 });
 
-		// Reset restores both Checkout (circuit closed) and Discounts (healthy) so live 15% pricing resumes.
 		expect((await post("/api/reset")).status).toBe(200);
 		const pubLive = await env.TARGET.fetch(url);
 		expect(pubLive.status).toBe(200);
@@ -472,5 +453,57 @@ describe("the real app", () => {
 		const effect = { runId: "real-upstream-late", actionId: "enable_discounts_circuit_breaker" as const, appliedAtMs: applied.appliedAtMs, fence: applied.fence };
 		expect(await target.perform(effect)).toMatchObject({ status: "skipped" });
 		expect(await probe()).toEqual([502, 502, 502, 502, 502]);
+	});
+
+	it("silent_pricing_bug returns 200 OK with negative totals, fails verification if invariants stay violated, heals via rollback_config, and stays disjoint in KEDB", async () => {
+		expect((await post("/api/chaos/bad_config_deploy")).status).toBe(200);
+		expect((await run("real-silent-prior-config", { diagnosis: "rollback_config" })).verification).toMatchObject({ verdict: "verified" });
+
+		const broken = await post("/api/chaos/silent_pricing_bug");
+		expect(broken.status).toBe(200);
+		expect(await broken.json()).toMatchObject({ ok: true, lines: 20 });
+		expect((await sandbox().state()).health).toMatchObject({ status: "DEGRADED", failureType: "silent_pricing_bug" });
+		expect(await probe()).toEqual([200, 200, 200, 200, 200]);
+
+		const url = await capability();
+		const badPublic = await env.TARGET.fetch(url);
+		expect(badPublic.status).toBe(200);
+		expect(badPublic.headers.get(TARGET_HEADERS.configVersion)).toBe("3");
+		expect(await badPublic.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "125.00%", total: "-6.00" });
+
+		const telemetry = await remediationTarget(sandbox(), SID, { kind: "service" }, env.TARGET).collectTelemetry();
+		const autoHits = await sandbox().search(searchQueryFor(telemetry), 3, "runbook");
+		expect(autoHits[0]).toMatchObject({ id: "rb-silent-pricing-bug", kind: "runbook" });
+
+		const searchRes = await visit(`${BASE}/api/search?q=InvariantError+pricing+invariants+total_negative+discount_out_of_range&limit=10`);
+		expect(searchRes.status).toBe(200);
+		const search = (await searchRes.json()) as { results: { id: string; kind: string }[] };
+		expect(search.results[0]).toMatchObject({ id: "rb-silent-pricing-bug", kind: "runbook" });
+
+		const burst = (await sandbox().state()).logs.at(-1)?.id.match(/^chaos-(\d+)-/)?.[1];
+		await env.TARGET.deploy(SID, 3, Number(burst ?? 99));
+		const failedRun = await run("real-silent-persists", { diagnosis: "rollback_config" });
+		expect(failedRun.proposal.source).toBe("llama");
+		expect(failedRun.verification).toMatchObject({ verdict: "failed", lines: 20, failing: 20, health: { status: "DEGRADED" } });
+		const failedChecks = await sandbox().guardChecks("real-silent-persists");
+		expect(failedChecks.find((c) => c.name === "post_action_telemetry")?.detail).toContain("20/20 payload invariants violated");
+
+		const healed = await run("real-silent-heal", { diagnosis: "rollback_config" });
+		expect(healed.proposal.source).toBe("llama");
+		expect(healed.decision.verdict).toBe("auto");
+		expect(healed.applied).toMatchObject({ status: "applied", actionId: "rollback_config" });
+		expect(healed.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0, health: { status: "HEALTHY" } });
+		const healedChecks = await sandbox().guardChecks("real-silent-heal");
+		expect(healedChecks.find((c) => c.name === "post_action_telemetry")?.detail).toMatch(/0 WARN or ERROR; 20\/20 payload invariants satisfied$/);
+
+		const fixedPublic = await env.TARGET.fetch(url);
+		expect(fixedPublic.status).toBe(200);
+		expect(fixedPublic.headers.get(TARGET_HEADERS.configVersion)).toBe("1");
+		expect(await fixedPublic.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "15.00%", total: "20.40" });
+
+		expect((await post("/api/chaos/silent_pricing_bug")).status).toBe(200);
+		const fast = await run("real-silent-fast", { diagnosis: "down" });
+		expect(fast.proposal).toMatchObject({ source: "kedb", match: { hit: true, knownErrorId: "ke-real-silent-heal", actionId: "rollback_config" } });
+		expect(fast.verification).toMatchObject({ verdict: "verified", lines: 20, failing: 0 });
 	});
 });

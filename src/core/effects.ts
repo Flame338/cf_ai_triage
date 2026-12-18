@@ -27,8 +27,14 @@ export interface LineCount {
 	failing: number;
 }
 
+export interface InvariantSummary {
+	checked: number;
+	failed: number;
+	violations: string[];
+}
+
 export type Observation =
-	| { status: "observed"; window: LineCount; control: LineCount | "closed_system" }
+	| { status: "observed"; window: LineCount; control: LineCount | "closed_system"; invariants?: InvariantSummary }
 	| { status: "not_yet"; readyAtMs: number }
 	| { status: "unavailable"; reason: string };
 
@@ -51,7 +57,6 @@ export function targetSpecOf(params: RemediationParams): TargetSpec {
 	return params.target === "service" ? { kind: "service" } : { kind: "simulated", scenario: params.scenario };
 }
 
-/** The checkout API's own failures run against the checkout API; every other incident is the simulator's. */
 export function targetFor(failureType: FailureType | null): RemediationParams["target"] {
 	return isRealFailureType(failureType) ? "service" : "simulated";
 }
@@ -88,10 +93,18 @@ export function judge(observation: Observation, appliedAtMs: number): Judgement 
 	if (observation.status === "unavailable") {
 		return { verdict: "inconclusive", lines: 0, failing: 0, telemetryDetail: observation.reason, escalation: `${observation.reason}; a human must check whether it worked` };
 	}
-	const { window, control } = observation;
+	const { window, control, invariants } = observation;
 	const allowance = failingAllowance(window.lines, control);
-	const verdict: Verdict = window.lines === 0 ? "inconclusive" : window.failing > allowance ? "failed" : "verified";
+	const invFailed = invariants?.failed ?? 0;
+	const totalFailing = window.failing + invFailed;
+	const verdict: Verdict = window.lines === 0 ? "inconclusive" : window.failing > allowance || invFailed > 0 ? "failed" : "verified";
 	const base = `${window.lines} lines logged after the fix at ${new Date(appliedAtMs).toISOString()}, ${window.failing} WARN or ERROR`;
 	const versus = control === "closed_system" ? "" : `; control ${control.failing} of ${control.lines} before the incident allows ${Math.floor(allowance)}`;
-	return { verdict, lines: window.lines, failing: window.failing, telemetryDetail: base + versus, escalation: verdict === "inconclusive" ? NO_TELEMETRY : "not needed" };
+	const invDetail =
+		invariants === undefined
+			? ""
+			: invariants.failed === 0
+				? `; ${invariants.checked}/${invariants.checked} payload invariants satisfied`
+				: `; ${invariants.failed}/${invariants.checked} payload invariants violated (${invariants.violations[0] ?? "invalid payload"})`;
+	return { verdict, lines: window.lines, failing: totalFailing, telemetryDetail: base + versus + invDetail, escalation: verdict === "inconclusive" ? NO_TELEMETRY : "not needed" };
 }

@@ -48,6 +48,45 @@ describe("judge", () => {
 		expect(failingAllowance(50, "closed_system")).toBe(0);
 	});
 
+	it("fails verification when payload invariants fail even with zero 5xx responses, and verifies when both pass", () => {
+		const passed = judge({ status: "observed", window: { lines: 20, failing: 0 }, control: "closed_system", invariants: { checked: 20, failed: 0, violations: [] } }, AT);
+		expect(passed).toEqual({
+			verdict: "verified",
+			lines: 20,
+			failing: 0,
+			telemetryDetail: "20 lines logged after the fix at 2026-12-14T12:00:00.000Z, 0 WARN or ERROR; 20/20 payload invariants satisfied",
+			escalation: "not needed",
+		});
+
+		const silentFail = judge(
+			{
+				status: "observed",
+				window: { lines: 20, failing: 0 },
+				control: "closed_system",
+				invariants: { checked: 20, failed: 20, violations: ["InvariantError: negative total"] },
+			},
+			AT,
+		);
+		expect(silentFail).toEqual({
+			verdict: "failed",
+			lines: 20,
+			failing: 20,
+			telemetryDetail: "20 lines logged after the fix at 2026-12-14T12:00:00.000Z, 0 WARN or ERROR; 20/20 payload invariants violated (InvariantError: negative total)",
+			escalation: "not needed",
+		});
+
+		const mixed = judge(
+			{
+				status: "observed",
+				window: { lines: 20, failing: 5 },
+				control: "closed_system",
+				invariants: { checked: 15, failed: 3, violations: ["InvariantError: negative total"] },
+			},
+			AT,
+		);
+		expect(mixed).toMatchObject({ verdict: "failed", lines: 20, failing: 8 });
+	});
+
 	it("is inconclusive, and escalates, while logs may still arrive or cannot be read", () => {
 		expect(judge({ status: "not_yet", readyAtMs: AT }, AT)).toEqual({
 			verdict: "inconclusive",

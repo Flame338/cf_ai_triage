@@ -140,6 +140,25 @@ test("breaking the real upstream Worker cascades 502s, recovers via circuit brea
 	await expect(page.getByText("all (3)")).toBeVisible();
 });
 
+test("injecting the silent pricing bug returns 200 OK with bad totals, fails invariants, heals via rollback_config, and enters KEDB", async () => {
+	await openIncident();
+	await page.getByRole("radio", { name: "Real silent" }).click();
+	await page.getByRole("button", { name: "Inject silent bug" }).click();
+	await expect(page.getByText("DEGRADED").first()).toBeVisible();
+	await expect(logs()).toContainText("InvariantError: HTTP 200 payload violated pricing invariants");
+	await expect(page.getByText("· invariant failed").first()).toBeVisible();
+	await page.getByRole("button", { name: "Remediate" }).click();
+
+	await expect(page.getByText("LuxCore + Llama slow path")).toBeVisible();
+	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByText("rollback_config").first()).toBeVisible();
+	await expect(page.getByText("HEALTHY").first()).toBeVisible();
+
+	await page.getByRole("link", { name: /KEDB/ }).first().click();
+	await expect(page).toHaveTitle("KEDB · Triage");
+	await expect(page.getByText("all (4)")).toBeVisible();
+});
+
 test("search finds the bad-config runbook", async () => {
 	await page.goto("/search");
 	await page.getByRole("searchbox", { name: "Search runbooks, postmortems and logs" }).fill("config discount toFixed");

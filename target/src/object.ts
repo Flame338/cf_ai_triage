@@ -7,7 +7,6 @@ const KEEP_ROWS = 500;
 const RECENT_ERRORS = 50;
 const RECENT_REQUESTS = 50;
 
-/** Columns added to `requests` after it first shipped: a sandbox made before them gets them on next use. */
 const REQUEST_COLUMNS: readonly [string, string][] = [
 	["request_id", "TEXT"],
 	["route", "TEXT"],
@@ -21,6 +20,7 @@ const REQUEST_COLUMNS: readonly [string, string][] = [
 	["upstream_status", "INTEGER"],
 	["upstream_latency_ms", "INTEGER"],
 	["pricing_mode", "TEXT"],
+	["response_body", "TEXT"],
 ];
 
 const SCHEMA = `
@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS requests (
 	upstream_service TEXT,
 	upstream_status INTEGER,
 	upstream_latency_ms INTEGER,
-	pricing_mode TEXT
+	pricing_mode TEXT,
+	response_body TEXT
 );
 CREATE TABLE IF NOT EXISTS meta (
 	key   TEXT PRIMARY KEY,
@@ -76,7 +77,6 @@ CREATE TABLE IF NOT EXISTS effects (
 );
 `;
 
-/** What the checkout API knows about one request when it records it. */
 export interface RequestRecord {
 	requestId: string;
 	route: string;
@@ -90,6 +90,7 @@ export interface RequestRecord {
 	upstreamStatus?: number | null;
 	upstreamLatencyMs?: number | null;
 	pricingMode?: PricingMode | null;
+	responseBody?: string | null;
 }
 
 export interface ActiveConfig {
@@ -117,10 +118,6 @@ function decodeCircuitBreakerReceipt(raw: string): TargetCircuitBreaker {
 	return { status: "opened", mode: "fallback", atMs };
 }
 
-/**
- * One visitor's checkout API state, named like their Triage sandbox, and deleted with it after a day of quiet.
- * An object named `capability:<token>` holds only the sandbox its token opens.
- */
 export class TargetObject extends DurableObject<object> {
 	private lease!: Lease;
 	private migrated = false;
@@ -166,7 +163,6 @@ export class TargetObject extends DurableObject<object> {
 		return { status: "deployed", version, atMs };
 	}
 
-	/** Writes corrupt JSON into `price_cache` for the active config version so `GET /price` fails deserialization. */
 	poisonCache(fence: number): TargetCachePoison {
 		const sql = this.open();
 		return this.ctx.storage.transactionSync((): TargetCachePoison => {
@@ -186,7 +182,6 @@ export class TargetObject extends DurableObject<object> {
 		});
 	}
 
-	/** Pivot transaction: irreversibly deletes every row in `price_cache`, keyed in `effects` so retries return the stored receipt without purging freshly warmed rows. */
 	purgeCache(key: string, fence: number): TargetCachePurge {
 		const sql = this.open();
 		return this.ctx.storage.transactionSync((): TargetCachePurge => {
@@ -202,7 +197,6 @@ export class TargetObject extends DurableObject<object> {
 		});
 	}
 
-	/** Closes the circuit breaker under the monotonic fence before breaking the upstream dependency. */
 	prepareUpstreamBreak(fence: number): { status: "ready" } | { status: "superseded" } {
 		const sql = this.open();
 		return this.ctx.storage.transactionSync((): { status: "ready" } | { status: "superseded" } => {
@@ -212,7 +206,6 @@ export class TargetObject extends DurableObject<object> {
 		});
 	}
 
-	/** Opens the discounts circuit breaker idempotently by effect key, gated by the monotonic fence. */
 	enableCircuitBreaker(key: string, fence: number): TargetCircuitBreaker {
 		const sql = this.open();
 		return this.ctx.storage.transactionSync((): TargetCircuitBreaker => {
@@ -227,7 +220,6 @@ export class TargetObject extends DurableObject<object> {
 		});
 	}
 
-	/** Atomically restores config v1, clears `price_cache`, and closes the circuit breaker under one fence. */
 	reset(fence: number): TargetReset {
 		const sql = this.open();
 		return this.ctx.storage.transactionSync((): TargetReset => {
@@ -241,7 +233,6 @@ export class TargetObject extends DurableObject<object> {
 		});
 	}
 
-	/** Undoes the newest live deploy. The key makes a repeat return the first answer instead of undoing one more. */
 	rollback(key: string, fence: number): TargetRollback {
 		const sql = this.open();
 		return this.ctx.storage.transactionSync((): TargetRollback => {
@@ -267,7 +258,7 @@ export class TargetObject extends DurableObject<object> {
 		const sql = this.open();
 		const at = Date.now();
 		sql.exec(
-			"INSERT INTO requests (at, status, request_id, route, latency_ms, config_version, source, error, stack, worker_version, upstream_service, upstream_status, upstream_latency_ms, pricing_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO requests (at, status, request_id, route, latency_ms, config_version, source, error, stack, worker_version, upstream_service, upstream_status, upstream_latency_ms, pricing_mode, response_body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			at,
 			request.status,
 			request.requestId,
@@ -282,6 +273,7 @@ export class TargetObject extends DurableObject<object> {
 			request.upstreamStatus ?? null,
 			request.upstreamLatencyMs ?? null,
 			request.pricingMode ?? null,
+			request.responseBody ?? null,
 		);
 		sql.exec("DELETE FROM requests WHERE id <= (SELECT MAX(id) FROM requests) - ?", KEEP_ROWS);
 		if (request.error === null || request.status < 500) return;
@@ -305,10 +297,11 @@ export class TargetObject extends DurableObject<object> {
 			upstream_status: number | null;
 			upstream_latency_ms: number | null;
 			pricing_mode: string | null;
+			response_body: string | null;
 		};
 		return this.open()
 			.exec<Row>(
-				"SELECT at, status, request_id, route, latency_ms, config_version, source, error, stack, worker_version, upstream_service, upstream_status, upstream_latency_ms, pricing_mode FROM requests WHERE at >= ? AND request_id IS NOT NULL ORDER BY id DESC LIMIT ?",
+				"SELECT at, status, request_id, route, latency_ms, config_version, source, error, stack, worker_version, upstream_service, upstream_status, upstream_latency_ms, pricing_mode, response_body FROM requests WHERE at >= ? AND request_id IS NOT NULL ORDER BY id DESC LIMIT ?",
 				sinceMs,
 				RECENT_REQUESTS,
 			)
@@ -329,10 +322,10 @@ export class TargetObject extends DurableObject<object> {
 				upstreamStatus: row.upstream_status,
 				upstreamLatencyMs: row.upstream_latency_ms,
 				pricingMode: row.pricing_mode === "fallback" ? "fallback" : row.pricing_mode === "live" ? "live" : null,
+				responseBody: row.response_body,
 			}));
 	}
 
-	/** This sandbox's capability token, made once and kept until the sandbox expires. */
 	capabilityToken(): string {
 		const sql = this.open();
 		const existing = sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'capability'").toArray()[0]?.value;
@@ -342,7 +335,6 @@ export class TargetObject extends DurableObject<object> {
 		return token;
 	}
 
-	/** On a `capability:<token>` object: remembers which sandbox the token opens, and renews its lease. */
 	bindCapability(sandbox: string): void {
 		this.prepare().exec("INSERT INTO meta (key, value) VALUES ('sandbox', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", sandbox);
 	}
@@ -372,7 +364,6 @@ export class TargetObject extends DurableObject<object> {
 			.one();
 	}
 
-	/** Creates the tables and the first deploy, v1, on first use or after expiry, and moves the expiry a day out. */
 	private open(): SqlStorage {
 		const sql = this.prepare();
 		if (sql.exec("SELECT 1 FROM deploys LIMIT 1").toArray().length === 0) {
@@ -381,7 +372,6 @@ export class TargetObject extends DurableObject<object> {
 		return sql;
 	}
 
-	/** Creates the tables, adds any request columns an older sandbox lacks, and moves the expiry a day out. */
 	private prepare(): SqlStorage {
 		const sql = this.ctx.storage.sql;
 		sql.exec(SCHEMA);

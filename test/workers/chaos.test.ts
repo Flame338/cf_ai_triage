@@ -18,12 +18,10 @@ async function getState(): Promise<ConsoleState> {
 	return res.json();
 }
 
-/** Replaces the numbers in a log message so two lines compare by template. */
 function template(message: string): string {
 	return message.replace(/[\d.]+/g, "#");
 }
 
-/** A burst body is "<timestamp> <level> <message>". */
 function bodyTemplate(body: string): string {
 	return template(body.replace(/^\S+ \S+ /, ""));
 }
@@ -56,12 +54,10 @@ describe("chaos bursts", () => {
 				expect(doc.createdAtMs).toBeLessThanOrEqual(NOW);
 				expect(doc.body.startsWith(new Date(doc.createdAtMs).toISOString())).toBe(true);
 			}
-			// Timestamps rise through the burst, and errors appear once it has escalated.
 			const times = burst.map((d) => d.createdAtMs);
 			expect(times).toEqual([...times].sort((a, b) => a - b));
 			expect(burst.slice(0, 6).some((d) => d.title.endsWith("ERROR"))).toBe(false);
 			expect(burst.some((d) => d.title.endsWith("ERROR"))).toBe(true);
-			// Every failing line uses one of the seed's log templates for the same failure type, so M4 search links it to that type.
 			for (const doc of failing) expect(seedTemplates.get(bodyTemplate(doc.body)), doc.body).toBe(failureType);
 			return new Set(failing.map((d) => bodyTemplate(d.body)));
 		});
@@ -79,11 +75,11 @@ describe("chaos, health and reset routes", () => {
 		expect((await post("/api/reset")).status).toBe(200);
 	});
 
-	it("starts HEALTHY with the 281 seed documents", async () => {
+	it("starts HEALTHY with the 282 seed documents", async () => {
 		const state = await getState();
 		expect(state.health.status).toBe("HEALTHY");
 		expect(state.health.failureType).toBeNull();
-		expect(state.docCount).toBe(281);
+		expect(state.docCount).toBe(282);
 		expect(state.logs).toEqual([]);
 	});
 
@@ -96,7 +92,7 @@ describe("chaos, health and reset routes", () => {
 			if (!result.ok) throw new Error("chaos press was refused");
 			expect(result.lines).toBe(BURST_SIZE);
 			expect(result.state.health).toMatchObject({ status: "DEGRADED", failureType });
-			expect(result.state.docCount).toBe(281 + BURST_SIZE);
+			expect(result.state.docCount).toBe(282 + BURST_SIZE);
 			expect(result.state.byKind.log).toBe(250 + BURST_SIZE);
 			const bodies = result.state.logs.map((l) => l.body).join("\n");
 			expect(seen.has(bodies)).toBe(false);
@@ -108,7 +104,7 @@ describe("chaos, health and reset routes", () => {
 		}
 	});
 
-	it("chaos logs are searchable, and Reset removes them and returns to 281 documents and HEALTHY", async () => {
+	it("chaos logs are searchable, and Reset removes them and returns to 282 documents and HEALTHY", async () => {
 		const result: ChaosResult = await post("/api/chaos/oom_memory_leak").then((r) => r.json());
 		if (!result.ok) throw new Error("chaos press was refused");
 		const stub = sandbox();
@@ -117,11 +113,11 @@ describe("chaos, health and reset routes", () => {
 
 		const reset: ConsoleState = await post("/api/reset").then((r) => r.json());
 		expect(reset.health.status).toBe("HEALTHY");
-		expect(reset.docCount).toBe(281);
-		expect(reset.byKind).toEqual({ runbook: 11, postmortem: 20, log: 250 });
+		expect(reset.docCount).toBe(282);
+		expect(reset.byKind).toEqual({ runbook: 12, postmortem: 20, log: 250 });
 		expect(reset.logs).toEqual([]);
 		expect((await stub.search("OOMKilled heap", 20, "log")).some((h) => h.id.startsWith("chaos-"))).toBe(false);
-		expect((await stub.debugStats()).docCount).toBe(281);
+		expect((await stub.debugStats()).docCount).toBe(282);
 	});
 
 	it("DEGRADED and the burst survive eviction", async () => {
@@ -132,7 +128,7 @@ describe("chaos, health and reset routes", () => {
 
 		const state = await getState();
 		expect(state.health).toMatchObject({ status: "DEGRADED", failureType: "upstream_502_cascade" });
-		expect(state.docCount).toBe(281 + BURST_SIZE);
+		expect(state.docCount).toBe(282 + BURST_SIZE);
 		expect(state.logs).toHaveLength(BURST_SIZE);
 		expect((await stub.debugStats()).hydratedAt).not.toBe(before.hydratedAt);
 		expect((await post("/api/chaos/oom_memory_leak")).status).toBe(409);
@@ -140,7 +136,6 @@ describe("chaos, health and reset routes", () => {
 
 	it("keeps only the newest 200 chaos rows", async () => {
 		const stub = sandbox();
-		// Healing arrives in M5; until then, Reset would delete the rows, so clear health directly between presses.
 		const presses = Math.ceil(200 / BURST_SIZE) + 1;
 		let lastBurst = 0;
 		for (let i = 0; i < presses; i++) {
@@ -150,7 +145,7 @@ describe("chaos, health and reset routes", () => {
 			await setHealthy(stub);
 		}
 		const stats = await stub.debugStats();
-		expect(stats.docCount).toBe(281 + 200);
+		expect(stats.docCount).toBe(282 + 200);
 		expect(stats.byKind.log).toBe(250 + 200);
 		const state = await stub.state();
 		expect(state.logs.at(-1)?.id).toBe(`chaos-${String(lastBurst).padStart(6, "0")}-${BURST_SIZE}`);
@@ -186,11 +181,11 @@ describe("console WebSocket", () => {
 		};
 
 		await waitFor(1);
-		expect(events[0]).toMatchObject({ type: "snapshot", state: { health: { status: "HEALTHY" }, docCount: 281 } });
+		expect(events[0]).toMatchObject({ type: "snapshot", state: { health: { status: "HEALTHY" }, docCount: 282 } });
 
 		await post("/api/chaos/db_pool_exhaustion");
 		await waitFor(3);
-		expect(events[1]).toMatchObject({ type: "health", health: { status: "DEGRADED", failureType: "db_pool_exhaustion" }, docCount: 281 + BURST_SIZE, byKind: { log: 250 + BURST_SIZE } });
+		expect(events[1]).toMatchObject({ type: "health", health: { status: "DEGRADED", failureType: "db_pool_exhaustion" }, docCount: 282 + BURST_SIZE, byKind: { log: 250 + BURST_SIZE } });
 		const logs = events[2];
 		if (logs.type !== "logs") throw new Error(`expected logs, got ${logs.type}`);
 		expect(logs.replace).toBe(false);
@@ -198,7 +193,7 @@ describe("console WebSocket", () => {
 
 		await post("/api/reset");
 		await waitFor(5);
-		expect(events[3]).toMatchObject({ type: "health", health: { status: "HEALTHY" }, docCount: 281 });
+		expect(events[3]).toMatchObject({ type: "health", health: { status: "HEALTHY" }, docCount: 282 });
 		expect(events[4]).toEqual({ type: "logs", replace: true, lines: [] });
 		ws.close(1000, "done");
 	});

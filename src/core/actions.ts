@@ -3,7 +3,7 @@ import type { FailureType } from "./seed";
 export type ActionScope = "component" | "service";
 
 export interface ActionSpec {
-	failureType: FailureType | null;
+	failureType: FailureType | readonly FailureType[] | null;
 	label: string;
 	reversible: boolean;
 	scope: ActionScope;
@@ -41,7 +41,7 @@ export const ACTIONS = {
 		scope: "component",
 	},
 	rollback_config: {
-		failureType: "bad_config_deploy",
+		failureType: ["bad_config_deploy", "silent_pricing_bug"],
 		label: "Roll the checkout API's pricing config back to the previous version",
 		reversible: true,
 		scope: "component",
@@ -82,4 +82,10 @@ export const ACTION_IDS: readonly ActionId[] = [
 
 export function isActionId(value: unknown): value is ActionId {
 	return typeof value === "string" && ACTION_IDS.some((id) => id === value);
+}
+
+export function actionTreats(spec: ActionSpec, failureType: FailureType | null): boolean {
+	if (spec.failureType === null) return true;
+	if (failureType === null) return false;
+	return Array.isArray(spec.failureType) ? spec.failureType.includes(failureType) : spec.failureType === failureType;
 }

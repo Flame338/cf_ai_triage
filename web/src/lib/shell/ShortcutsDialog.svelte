@@ -16,7 +16,9 @@
 						? "Poison real cache"
 						: failureType === "upstream_discounts_outage"
 							? "Break upstream"
-							: `Inject ${failureType}`,
+							: failureType === "silent_pricing_bug"
+								? "Inject silent bug"
+								: `Inject ${failureType}`,
 		})),
 		{ key: actionKeyLabel("R"), what: "Reset Sandbox" },
 		{ key: SEARCH_KEY, what: "Search" },

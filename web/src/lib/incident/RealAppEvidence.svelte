@@ -3,7 +3,7 @@
 	import Icon from "#lib/components/Icon.svelte";
 	import { api } from "#lib/api.ts";
 	import { live } from "#lib/live.svelte.ts";
-	import { TARGET_HEADERS, type TargetRequest } from "#lib/types.ts";
+	import { checkPricePayload, TARGET_HEADERS, type TargetRequest } from "#lib/types.ts";
 	import { clockMs, shortId } from "./util.ts";
 
 	let requests = $state<TargetRequest[]>([]);
@@ -87,7 +87,13 @@
 		return () => clearTimeout(timer);
 	});
 
-	const tone = (status: number) => (status >= 500 ? "text-error" : status >= 400 ? "text-on-secondary-container" : "text-tertiary");
+	const invariantIssue = (status: number, route: string, body: string | null | undefined): string | null => {
+		if (route !== "GET /price" || status < 200 || status >= 300 || body == null) return null;
+		const report = checkPricePayload(body);
+		return report.ok ? null : report.summary;
+	};
+	const lastIssue = $derived(last ? invariantIssue(last.status, "GET /price", last.body) : null);
+	const tone = (status: number, issue: string | null = null) => (status >= 500 || issue !== null ? "text-error" : status >= 400 ? "text-on-secondary-container" : "text-tertiary");
 	const shown = $derived(requests.slice(-20).reverse());
 </script>
 
@@ -124,12 +130,13 @@
 		{#if last}
 			<div class="p-gutter-sm rounded border border-outline-variant bg-surface-container-low font-mono text-mono-sm flex flex-col gap-gutter-xs">
 				<span>
-					<span class="font-medium {tone(last.status)}">HTTP {last.status}</span>
+					<span class="font-medium {tone(last.status, lastIssue)}">HTTP {last.status}{lastIssue ? " · invariant failed" : ""}</span>
 					<span class="text-on-surface-variant">
 						in {last.ms} ms · config v{last.configVersion ?? "?"}{last.pricingMode ? ` · ${last.pricingMode}` : ""} · request {last.requestId ? shortId(last.requestId) : "?"}
 					</span>
 				</span>
 				{#if last.workerVersion}<span class="text-on-surface-variant">worker version {shortId(last.workerVersion)}</span>{/if}
+				{#if lastIssue}<span class="text-error">{lastIssue}</span>{/if}
 				<code class="text-on-surface break-all">{last.body}</code>
 			</div>
 		{/if}
@@ -140,6 +147,7 @@
 		<ul class="flex flex-col divide-y divide-outline-variant border-y border-outline-variant">
 			{#each shown as r (r.requestId)}
 				{@const mine = r.requestId === last?.requestId}
+				{@const issue = invariantIssue(r.status, r.route, r.responseBody)}
 				<li>
 					<details class={["group", mine && "bg-tertiary-container/40"]}>
 						<summary class="cursor-pointer list-none py-gutter-xs px-gutter-xs grid grid-cols-[auto_auto_1fr_auto_auto] md:grid-cols-[auto_auto_auto_1fr_auto_auto_auto] items-center gap-x-gutter-sm font-mono text-mono-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">
@@ -147,10 +155,10 @@
 							<span class="text-on-surface-variant tabular-nums">{clockMs(r.atMs)}</span>
 							<span class="max-md:hidden text-on-surface-variant" title={r.requestId}>{shortId(r.requestId)}</span>
 							<span class="text-on-surface truncate">
-								{r.route}{r.configVersion !== null ? ` · v${r.configVersion}` : ""}{r.pricingMode === "fallback" ? " · fallback" : ""}
+								{r.route}{r.configVersion !== null ? ` · v${r.configVersion}` : ""}{r.pricingMode === "fallback" ? " · fallback" : ""}{issue ? " · invariant failed" : ""}
 							</span>
 							<span class="max-md:hidden text-on-surface-variant tabular-nums text-right">{r.latencyMs} ms</span>
-							<span class="font-medium tabular-nums {tone(r.status)}">{r.status}</span>
+							<span class="font-medium tabular-nums {tone(r.status, issue)}">{r.status}</span>
 							<span class={["px-gutter-xs rounded-sm font-label text-label-sm", r.source === "public" ? "bg-tertiary-container text-on-tertiary-container" : "bg-surface-container-high text-on-surface-variant"]}>{r.source === "public" ? "You" : "Triage"}</span>
 						</summary>
 						<div class="px-gutter-xs pb-gutter-sm flex flex-col gap-gutter-xs font-mono text-mono-sm text-on-surface-variant">
@@ -158,6 +166,8 @@
 							{#if r.workerVersion}<span>worker version {r.workerVersion}</span>{/if}
 							{#if r.pricingMode}<span>pricing mode {r.pricingMode}</span>{/if}
 							{#if r.upstreamService}<span>upstream {r.upstreamService} · HTTP {r.upstreamStatus ?? "?"}{r.upstreamLatencyMs != null ? ` · ${r.upstreamLatencyMs} ms` : ""}</span>{/if}
+							{#if issue}<span class="text-error">{issue}</span>{/if}
+							{#if r.responseBody}<code class="text-on-surface break-all">{r.responseBody}</code>{/if}
 							{#if r.error}<span class="text-error">{r.error}</span>{/if}
 							{#if r.stack}<pre class="whitespace-pre-wrap break-all text-on-surface">{r.stack}</pre>{/if}
 						</div>

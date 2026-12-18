@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { ACTION_IDS, ACTIONS, type ActionId } from "../../src/core/actions";
 import type { Health } from "../../src/core/chaos";
 import { CHECK_NAMES, decideApproval, DISRUPTION_BUDGET, type ApprovalContext } from "../../src/core/policy";
@@ -13,7 +13,8 @@ function context(overrides: Partial<ApprovalContext> = {}): ApprovalContext {
 }
 
 function matching(action: ActionId): Health {
-	return degraded(ACTIONS[action].failureType ?? "oom_memory_leak");
+	const ft = ACTIONS[action].failureType;
+	return degraded(Array.isArray(ft) ? ft[0] : (ft ?? "oom_memory_leak"));
 }
 
 describe("decideApproval", () => {
@@ -53,6 +54,15 @@ describe("decideApproval", () => {
 		const deny = decideApproval("rollback_config", context({ health: degraded("upstream_discounts_outage"), killSwitch: false }));
 		expect(deny.verdict).toBe("deny");
 		expect(deny.checks.find((c) => c.name === "failure_type_match")?.passed).toBe(false);
+	});
+
+	it("auto-applies rollback_config for silent_pricing_bug while still denying unrelated actions", () => {
+		const allow = decideApproval("rollback_config", context({ health: degraded("silent_pricing_bug"), killSwitch: false }));
+		expect(allow.verdict).toBe("auto");
+		const denyBreaker = decideApproval("enable_discounts_circuit_breaker", context({ health: degraded("silent_pricing_bug"), killSwitch: false }));
+		expect(denyBreaker.verdict).toBe("deny");
+		const denyPurge = decideApproval("purge_price_cache", context({ health: degraded("silent_pricing_bug"), killSwitch: false }));
+		expect(denyPurge.verdict).toBe("deny");
 	});
 
 	it.each(FAILURE_TYPES)("requires approval for a service-wide action during %s", (failureType) => {
@@ -110,8 +120,7 @@ describe("decideApproval", () => {
 	});
 
 	it("takes no model confidence", () => {
-		// @ts-expect-error confidence is not part of the context: the model's number is not calibrated.
-		const decision = decideApproval("cap_retries", { ...context(), confidence: 0.01 });
-		expect(decision.verdict).toBe("auto");
+		expectTypeOf<ApprovalContext>().not.toHaveProperty("confidence");
+		expect(decideApproval("cap_retries", context()).verdict).toBe("auto");
 	});
 });

@@ -8,6 +8,7 @@ export type { Document, FailureType, Kind } from "../../../src/core/seed";
 export type { ActionId } from "../../../src/core/actions";
 export type { TargetRequest } from "../../../src/core/target-api";
 export { TARGET_HEADERS } from "../../../src/core/target-api";
+export { checkPricePayload } from "../../../src/core/invariants";
 export { isRealFailureType, REAL_FAILURE_TYPES } from "../../../src/core/real-target";
 export { isChatCommand } from "../../../src/core/command";
 export type { KnownErrorStatus } from "../../../src/core/templates";

@@ -1,9 +1,10 @@
+import { checkPricePayload } from "./invariants";
 import { buildSeed, type Document, type FailureType, type SimulatedFailureType } from "./seed";
 import { TARGET_SERVICE, type TargetError, type TargetRequest } from "./target-api";
 
 export type RealFailureType = Exclude<FailureType, SimulatedFailureType>;
 
-export const REAL_FAILURE_TYPES: readonly RealFailureType[] = ["bad_config_deploy", "corrupted_price_cache", "upstream_discounts_outage"];
+export const REAL_FAILURE_TYPES: readonly RealFailureType[] = ["bad_config_deploy", "corrupted_price_cache", "upstream_discounts_outage", "silent_pricing_bug"];
 
 export function isRealFailureType(value: unknown): value is RealFailureType {
 	return typeof value === "string" && REAL_FAILURE_TYPES.some((f) => f === value);
@@ -13,6 +14,7 @@ export const REAL_FAILURE_LABELS: Record<RealFailureType, string> = {
 	bad_config_deploy: "bad config deploy on the checkout API",
 	corrupted_price_cache: "corrupted pricing cache on the checkout API",
 	upstream_discounts_outage: "upstream discounts outage cascading into the checkout API",
+	silent_pricing_bug: "silent pricing bug (200 OK with bad totals) on the checkout API",
 };
 
 const REAL_RUNBOOKS: readonly Omit<Document, "kind" | "createdAtMs">[] = [
@@ -49,16 +51,26 @@ const REAL_RUNBOOKS: readonly Omit<Document, "kind" | "createdAtMs">[] = [
 			"Mitigate by opening Checkout's discounts circuit breaker (enable_discounts_circuit_breaker) so GET /price skips the failing upstream and serves static fallback pricing " +
 			"(200 OK with fallback: true and x-pricing-mode: fallback), then confirm the 5xx rate returns to zero with a fresh burst of requests.",
 	},
+	{
+		id: "rb-silent-pricing-bug",
+		failureType: "silent_pricing_bug",
+		title: "Silent pricing bug: HTTP 200 payload violates pricing invariants with negative totals",
+		body:
+			"Symptoms: right after a pricing config version is deployed, the checkout API still answers HTTP 200 OK on every GET /price request with zero 5xx errors, " +
+			"but payload invariant verification logs 'GET /price failed: InvariantError: HTTP 200 payload violated pricing invariants [discount_out_of_range, total_negative]' " +
+			"(for example subtotal=24.00, discount=125.00%, total=-6.00, tagged with the new config version). The endpoint does not throw an exception; a pushed promo discount " +
+			"exceeds 100%, producing silent value failures invisible to 5xx-only monitors. " +
+			"Mitigate by rolling back the pricing config to the previous version (rollback_config), then confirm that fresh GET /price responses return 200 OK " +
+			"and satisfy all pricing invariants (finite amounts, 0 <= discount <= 100%, 0 <= total <= subtotal).",
+	},
 ];
 
-/** The simulated corpus plus the real failures' runbooks, dated after it so the seeded documents stay as they were. */
 export function buildCorpus(): Document[] {
 	const seed = buildSeed();
 	const newest = Math.max(...seed.map((d) => d.createdAtMs));
 	return [...seed, ...REAL_RUNBOOKS.map((rb, i) => ({ ...rb, kind: "runbook" as const, createdAtMs: newest + i + 1 }))];
 }
 
-/** Turns the target's error rows into log lines Triage can index, template and summarize like any burst. */
 export function errorLines(errors: readonly TargetError[], idPrefix: string, failureType: RealFailureType = "bad_config_deploy"): Document[] {
 	return errors.map((error, i) => ({
 		id: `${idPrefix}${String(i + 1).padStart(2, "0")}`,
@@ -72,14 +84,17 @@ export function errorLines(errors: readonly TargetError[], idPrefix: string, fai
 
 export function requestLines(requests: readonly TargetRequest[], idPrefix: string, failureType: FailureType | null = "bad_config_deploy"): Document[] {
 	return [...requests].sort((a, b) => a.atMs - b.atMs).map((request) => {
-		const level = request.status >= 500 ? "ERROR" : request.status >= 400 ? "WARN" : "INFO";
+		const invariant = request.route === "GET /price" && request.status >= 200 && request.status < 300 && request.responseBody !== undefined ? checkPricePayload(request.responseBody) : null;
+		const invariantFailed = invariant !== null && !invariant.ok;
+		const level = request.status >= 500 || invariantFailed ? "ERROR" : request.status >= 400 ? "WARN" : "INFO";
 		const config = request.configVersion === null ? "" : ` (config v${request.configVersion})`;
+		const detail = invariantFailed ? ` ${invariant.summary}` : "";
 		return {
 			id: `${idPrefix}${String(request.atMs).padStart(15, "0")}-${request.requestId}`,
 			kind: "log",
-			failureType: request.status >= 500 ? failureType : null,
+			failureType: request.status >= 500 || invariantFailed ? failureType : null,
 			title: `${TARGET_SERVICE} ${level}`,
-			body: `${new Date(request.atMs).toISOString()} ${level} ${request.route} ${request.status}${config}`,
+			body: `${new Date(request.atMs).toISOString()} ${level} ${request.route} ${request.status}${detail}${config}`,
 			createdAtMs: request.atMs,
 		};
 	});

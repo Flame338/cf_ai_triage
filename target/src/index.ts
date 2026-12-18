@@ -19,7 +19,7 @@ import {
 	type TargetStats,
 	type TargetUpstreamBreak,
 } from "../../src/core/target-api";
-import { FALLBACK_DISCOUNT, parseCachedPrice, quote, quoteFromCache, serializeCachedPrice, trustPushedConfig } from "./pricing";
+import { FALLBACK_DISCOUNT, parseCachedPrice, quote, quoteFromCache, serializeCachedPrice, trustPushedConfig, validatePricingInputs } from "./pricing";
 
 import type { TargetObject } from "./object";
 
@@ -44,10 +44,6 @@ const CORS = {
 	"Access-Control-Max-Age": "86400",
 };
 
-/**
- * A tiny checkout API. Triage calls `handle` over its service binding, naming the visitor's sandbox. The public `fetch`
- * serves only capability URLs, `GET /p/<token>/price`, so a visitor can call their own sandbox's API from their browser.
- */
 export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implements TargetApi {
 	async fetch(request: Request): Promise<Response> {
 		if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -122,14 +118,12 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		return this.object(sandbox).recentRequests(sinceMs);
 	}
 
-	/** Makes or reads the sandbox's token, and renews the `capability:<token>` record that points back to it. */
 	async capabilityToken(sandbox: string): Promise<string> {
 		const token = await this.object(sandbox).capabilityToken();
 		await this.env.TARGET_OBJECTS.getByName(`capability:${token}`).bindCapability(sandbox);
 		return token;
 	}
 
-	/** Answers one request for a sandbox and records it, with what a caller needs to match the record to the response. */
 	private async serve(sandbox: string, method: string, path: string, params: URLSearchParams, source: RequestSource): Promise<Response> {
 		const target = this.object(sandbox);
 		const requestId = crypto.randomUUID();
@@ -141,7 +135,7 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		let upstreamStatus: number | null = null;
 		let upstreamLatencyMs: number | null = null;
 		let pricingMode: PricingMode | null = null;
-		const finish = async (response: Response, error: { message: string; stack: string | null } | null) => {
+		const finish = async (response: Response, error: { message: string; stack: string | null } | null, responseBody: string | null = null) => {
 			await target
 				.record({
 					requestId,
@@ -156,6 +150,7 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 					upstreamStatus,
 					upstreamLatencyMs,
 					pricingMode,
+					responseBody,
 				})
 				.catch(() => undefined);
 			response.headers.set(TARGET_HEADERS.requestId, requestId);
@@ -171,16 +166,15 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 			const state = await target.readPricingState(sku);
 			configVersion = state.version;
 
-			// Validate local price_cache or pushed pricing config first so local faults fail deterministically before calling upstream.
 			const cached = state.cachedPayload !== null ? parseCachedPrice(sku, state.cachedPayload) : null;
 			const config = cached === null ? trustPushedConfig(state.config) : null;
-			const localPreview = cached !== null ? quoteFromCache(cached, sku, qty) : quote(config!, sku, qty);
-			if (localPreview === null) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
+			if (!validatePricingInputs(config, cached, sku, qty)) return await finish(Response.json({ error: "unknown sku or bad qty" }, { status: 400 }), null);
 
 			if (state.circuitBreakerOpen) {
 				pricingMode = "fallback";
 				const fallbackQuote = cached !== null ? quoteFromCache(cached, sku, qty, FALLBACK_DISCOUNT, true) : quote(config!, sku, qty, FALLBACK_DISCOUNT, true);
-				return await finish(Response.json(fallbackQuote), null);
+				const body = JSON.stringify(fallbackQuote);
+				return await finish(new Response(body, { status: 200, headers: { "content-type": "application/json" } }), null, body);
 			}
 
 			const upstreamStarted = Date.now();
@@ -213,7 +207,8 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 				const serialized = serializeCachedPrice(config, sku);
 				if (serialized !== null) await target.putCachedPrice(sku, state.version, serialized).catch(() => undefined);
 			}
-			return await finish(Response.json(priced), null);
+			const body = JSON.stringify(priced);
+			return await finish(new Response(body, { status: 200, headers: { "content-type": "application/json" } }), null, body);
 		} catch (error) {
 			const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 			const stack = error instanceof Error && error.stack ? error.stack.split("\n").slice(0, STACK_LINES).join("\n") : null;
