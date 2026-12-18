@@ -1,5 +1,6 @@
 import { ACTION_IDS, ACTIONS } from "./actions";
 import { aiResponseField, decodeDiagnosis, MAX_QUERY_LENGTH, parseAiJson, type Diagnosis } from "./boundaries";
+import { estimateNeurons } from "./budget";
 import type { Health } from "./chaos";
 import type { LogLine } from "./chaos";
 import type { FailureType, Kind } from "./seed";
@@ -32,8 +33,8 @@ export interface ChatMessage {
 export type ModelRunner = (messages: ChatMessage[]) => Promise<unknown>;
 
 export type DiagnoseOutcome =
-	| { status: "proposed"; diagnosis: Diagnosis; attempts: number }
-	| { status: "needs_human"; actionId: null; reason: string; attempts: number; errors: string[] };
+	| { status: "proposed"; diagnosis: Diagnosis; attempts: number; neurons: number }
+	| { status: "needs_human"; actionId: null; reason: string; attempts: number; errors: string[]; neurons: number };
 
 const MAX_SAMPLES = 12;
 const MAX_SAMPLE_LENGTH = 200;
@@ -109,11 +110,13 @@ export function buildDiagnosisPrompt(telemetry: Telemetry, evidence: Evidence[])
 export async function diagnose(run: ModelRunner, messages: ChatMessage[]): Promise<DiagnoseOutcome> {
 	const conversation = [...messages];
 	const errors: string[] = [];
+	let neurons = 0;
 	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+		neurons += estimateNeurons(conversation, DIAGNOSE_MAX_TOKENS);
 		const raw = await run(conversation);
 		const parsed = parseAiJson(raw, decodeDiagnosis);
 		if (parsed.ok) {
-			return { status: "proposed", diagnosis: parsed.value, attempts: attempt };
+			return { status: "proposed", diagnosis: parsed.value, attempts: attempt, neurons };
 		}
 		errors.push(parsed.error);
 		conversation.push(
@@ -121,11 +124,11 @@ export async function diagnose(run: ModelRunner, messages: ChatMessage[]): Promi
 			{ role: "user", content: `That reply was rejected: ${parsed.error}. Reply again with only the JSON object, using one of the listed actionId values.` },
 		);
 	}
-	return needsHuman(`the model gave no valid diagnosis in ${MAX_ATTEMPTS} attempts`, MAX_ATTEMPTS, errors);
+	return needsHuman(`the model gave no valid diagnosis in ${MAX_ATTEMPTS} attempts`, MAX_ATTEMPTS, errors, neurons);
 }
 
-export function needsHuman(reason: string, attempts: number, errors: string[]): DiagnoseOutcome {
-	return { status: "needs_human", actionId: null, reason, attempts, errors };
+export function needsHuman(reason: string, attempts: number, errors: string[], neurons = 0): DiagnoseOutcome {
+	return { status: "needs_human", actionId: null, reason, attempts, errors, neurons };
 }
 
 export function workersAiRunner(ai: Ai): ModelRunner {

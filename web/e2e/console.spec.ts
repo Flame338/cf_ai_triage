@@ -82,6 +82,13 @@ test("the same break again takes the KEDB fast path", async () => {
 	await breakAndRemediate();
 	await expect(page.getByText("KEDB fast path")).toBeVisible();
 	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
+
+	const comparison = page.getByRole("region", { name: "End-to-end MTTR comparison" });
+	await expect(comparison).toBeVisible();
+	await expect(comparison).toContainText("Fast path (KEDB)");
+	await expect(comparison).toContainText("Slow path (Llama)");
+	await expect(comparison).toContainText("0 neurons");
+	await expect(comparison).toContainText("neurons saved");
 });
 
 test("a poisoned known error fails on the fast path, is demoted, and the same run falls back to the slow path and heals", async () => {
@@ -119,6 +126,10 @@ test("with the kill switch on, the run waits at Approve until a human approves",
 	await breakAndRemediate();
 	const approver = page.getByRole("textbox", { name: "Approver name" });
 	await expect(approver).toBeVisible({ timeout: 30_000 });
+	const gate = page.locator("#approval-gate");
+	await expect(gate).toContainText("Planned change preview");
+	await expect(gate).toContainText("Config v2 → Config v1");
+	await expect(gate.getByRole("region", { name: "Planned change diff" })).toContainText('"discount": "15%"');
 	await approver.fill("e2e");
 	await page.getByRole("button", { name: "Approve" }).click();
 	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
@@ -143,6 +154,9 @@ test("poisoning the real cache triggers approval organically with the kill switc
 	const approver = page.getByRole("textbox", { name: "Approver name" });
 	await expect(approver).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByText("purge_price_cache").first()).toBeVisible();
+	const diff = page.locator("#approval-gate").getByRole("region", { name: "Planned change diff" });
+	await expect(diff).toContainText('"corrupt_rows": 4');
+	await expect(diff).toContainText('"corrupt_rows": 0');
 	await approver.fill("e2e");
 	await page.getByRole("button", { name: "Approve" }).click();
 	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });

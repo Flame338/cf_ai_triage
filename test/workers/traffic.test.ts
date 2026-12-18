@@ -68,7 +68,7 @@ describe("live traffic and SLO burn-rate auto-triage", () => {
 			await m.disableSleeps();
 			await m.mockStepResult(
 				{ name: "llama-diagnose" },
-				{ status: "proposed", diagnosis: { actionId: "rollback_config", confidence: 0.9, summary: "Checkout answers 500.", rootCause: "Config v2 stores the discount as a string.", rationale: "The errors began with the config push." }, attempts: 1 },
+				{ status: "proposed", diagnosis: { actionId: "rollback_config", confidence: 0.9, summary: "Checkout answers 500.", rootCause: "Config v2 stores the discount as a string.", rationale: "The errors began with the config push." }, attempts: 1, neurons: 0 },
 			);
 		});
 		await autoTriage(true);

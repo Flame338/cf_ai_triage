@@ -215,4 +215,44 @@ describe("checkout API", () => {
 		expect(healed.status).toBe(200);
 		expect(await healed.json()).toEqual({ sku: "sku-tee", qty: 1, currency: "USD", subtotal: "24.00", discount: "15.00%", total: "20.40" });
 	});
+
+	it("inspects active/rollback deploys, valid and corrupt price_cache rows, and circuit breaker state", async () => {
+		const sandbox = "00000000-0000-4000-8000-000000000011";
+		const initial = await api.inspectState(sandbox);
+		expect(initial.activeDeploy.version).toBe(1);
+		expect(initial.rollbackDeploy).toBeNull();
+		expect(initial.cacheRows).toBe(0);
+		expect(initial.corruptCacheRows).toBe(0);
+		expect(initial.circuitBreakerOpen).toBe(false);
+
+		expect((await api.handle(sandbox, priceRequest(0))).status).toBe(200);
+		expect((await api.inspectState(sandbox)).cacheRows).toBe(1);
+		expect((await api.inspectState(sandbox)).corruptCacheRows).toBe(0);
+
+		await api.deploy(sandbox, 2, 1);
+		const onV2 = await api.inspectState(sandbox);
+		expect(onV2.activeDeploy.version).toBe(2);
+		expect(onV2.rollbackDeploy?.version).toBe(1);
+		expect(JSON.parse(onV2.activeDeploy.config)).toMatchObject({ discount: "15%" });
+
+		await api.deploy(sandbox, 3, 2);
+		const onV3 = await api.inspectState(sandbox);
+		expect(onV3.activeDeploy.version).toBe(3);
+		expect(onV3.rollbackDeploy?.version).toBe(2);
+		expect(JSON.parse(onV3.activeDeploy.config)).toMatchObject({ promoDiscountPct: 110 });
+
+		await api.poisonCache(sandbox, 3);
+		const poisoned = await api.inspectState(sandbox);
+		expect(poisoned.cacheRows).toBeGreaterThanOrEqual(4);
+		expect(poisoned.corruptCacheRows).toBe(4);
+
+		await api.enableCircuitBreaker(sandbox, "inspect-breaker", 4);
+		expect((await api.inspectState(sandbox)).circuitBreakerOpen).toBe(true);
+
+		await api.rollback(sandbox, "inspect-rb-3", 5);
+		await api.rollback(sandbox, "inspect-rb-2", 6);
+		const rolledBack = await api.inspectState(sandbox);
+		expect(rolledBack.activeDeploy.version).toBe(1);
+		expect(rolledBack.rollbackDeploy).toBeNull();
+	});
 });

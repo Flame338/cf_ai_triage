@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ACTION_IDS, ACTIONS } from "../../src/core/actions";
 import { decodeDiagnosis, MAX_QUERY_LENGTH } from "../../src/core/boundaries";
+import { estimateNeurons } from "../../src/core/budget";
 import type { Health } from "../../src/core/chaos";
-import { buildDiagnosisPrompt, diagnose, searchQueryFor, summarizeTelemetry, type ChatMessage, type ModelRunner } from "../../src/core/diagnosis";
+import { buildDiagnosisPrompt, diagnose, DIAGNOSE_MAX_TOKENS, searchQueryFor, summarizeTelemetry, type ChatMessage, type ModelRunner } from "../../src/core/diagnosis";
 
 const HEALTH: Health = { status: "DEGRADED", failureType: "db_pool_exhaustion", startedAtMs: 0 };
 const VALID = {
@@ -27,18 +28,20 @@ function scripted(...replies: unknown[]): ModelRunner & { calls: ChatMessage[][]
 describe("llama-diagnose validation", () => {
 	it("accepts a valid JSON string reply on the first attempt", async () => {
 		const run = scripted(JSON.stringify(VALID));
-		expect(await diagnose(run, PROMPT)).toEqual({ status: "proposed", diagnosis: VALID, attempts: 1 });
+		expect(await diagnose(run, PROMPT)).toEqual({ status: "proposed", diagnosis: VALID, attempts: 1, neurons: estimateNeurons(PROMPT, DIAGNOSE_MAX_TOKENS) });
 		expect(run.calls).toHaveLength(1);
 	});
 
 	it("accepts an object reply, as JSON mode can return one", async () => {
 		const outcome = await diagnose(scripted({ ...VALID, extra: "ignored" }), PROMPT);
-		expect(outcome).toEqual({ status: "proposed", diagnosis: VALID, attempts: 1 });
+		expect(outcome).toEqual({ status: "proposed", diagnosis: VALID, attempts: 1, neurons: estimateNeurons(PROMPT, DIAGNOSE_MAX_TOKENS) });
 	});
 
 	it("retries once with the validation error after an unknown action, then accepts the fix", async () => {
 		const run = scripted({ ...VALID, actionId: "reboot_the_internet" }, VALID);
-		expect(await diagnose(run, PROMPT)).toEqual({ status: "proposed", diagnosis: VALID, attempts: 2 });
+		const outcome = await diagnose(run, PROMPT);
+		const expectedNeurons = estimateNeurons(run.calls[0], DIAGNOSE_MAX_TOKENS) + estimateNeurons(run.calls[1], DIAGNOSE_MAX_TOKENS);
+		expect(outcome).toEqual({ status: "proposed", diagnosis: VALID, attempts: 2, neurons: expectedNeurons });
 		const retry = run.calls[1];
 		expect(retry).toHaveLength(PROMPT.length + 2);
 		expect(retry.at(-2)).toEqual({ role: "assistant", content: JSON.stringify({ ...VALID, actionId: "reboot_the_internet" }) });
@@ -66,8 +69,10 @@ describe("llama-diagnose validation", () => {
 	});
 
 	it("recovers from broken JSON when the retry is valid", async () => {
-		const outcome = await diagnose(scripted("{not json", "```json\n" + JSON.stringify(VALID) + "\n```"), PROMPT);
-		expect(outcome).toEqual({ status: "proposed", diagnosis: VALID, attempts: 2 });
+		const run = scripted("{not json", "```json\n" + JSON.stringify(VALID) + "\n```");
+		const outcome = await diagnose(run, PROMPT);
+		const expectedNeurons = estimateNeurons(run.calls[0], DIAGNOSE_MAX_TOKENS) + estimateNeurons(run.calls[1], DIAGNOSE_MAX_TOKENS);
+		expect(outcome).toEqual({ status: "proposed", diagnosis: VALID, attempts: 2, neurons: expectedNeurons });
 	});
 
 	it("never calls the model a third time", async () => {

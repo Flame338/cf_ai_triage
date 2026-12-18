@@ -88,6 +88,19 @@ export type TargetCircuitBreaker = { status: "opened"; mode: "fallback"; atMs: n
 
 export type TargetReset = { status: "reset"; version: number; clearedCacheRows: number; atMs: number } | { status: "superseded" };
 
+export interface TargetDeploySnapshot {
+	version: number;
+	config: string;
+}
+
+export interface TargetStateSnapshot {
+	activeDeploy: TargetDeploySnapshot;
+	rollbackDeploy: TargetDeploySnapshot | null;
+	cacheRows: number;
+	corruptCacheRows: number;
+	circuitBreakerOpen: boolean;
+}
+
 export interface TargetApi {
 	handle(sandbox: string, request: Request): Promise<Response>;
 	/** Runs a burst of price requests inside Target so Triage -> Target -> Discounts stays inside the 32-invocation cap. */
@@ -107,6 +120,7 @@ export interface TargetApi {
 	stats(sandbox: string, sinceMs: number): Promise<TargetStats>;
 	recentRequests(sandbox: string, sinceMs: number): Promise<TargetRequest[]>;
 	capabilityToken(sandbox: string): Promise<string>;
+	inspectState(sandbox: string): Promise<TargetStateSnapshot>;
 }
 
 export const TARGET_SKUS = ["sku-tee", "sku-mug", "sku-cap", "sku-pin"] as const;

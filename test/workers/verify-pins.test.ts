@@ -13,7 +13,7 @@ async function run(id: string, scenario: PostActionScenario, diagnosis: "cap_ret
 		await m.disableRetryDelays();
 		await m.disableSleeps();
 		if (diagnosis === "down") await m.mockStepError({ name: "llama-diagnose" }, new Error("Workers AI unavailable"));
-		else await m.mockStepResult({ name: "llama-diagnose" }, { status: "proposed", diagnosis: { actionId: diagnosis, confidence: 0.9, summary: "s", rootCause: "r", rationale: "x" }, attempts: 1 });
+		else await m.mockStepResult({ name: "llama-diagnose" }, { status: "proposed", diagnosis: { actionId: diagnosis, confidence: 0.9, summary: "s", rootCause: "r", rationale: "x" }, attempts: 1, neurons: 0 });
 		await m.mockStepError({ name: "llama-diagnose-fallback" }, new Error("Workers AI unavailable"));
 	});
 	await createRun({ id, params: { scenario } });

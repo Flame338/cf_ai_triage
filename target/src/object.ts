@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { Lease } from "../../src/core/lease";
-import { TARGET_SKUS, type PricingMode, type RequestSource, type TargetCachePoison, type TargetCachePurge, type TargetCircuitBreaker, type TargetDeploy, type TargetError, type TargetRequest, type TargetReset, type TargetRollback, type TargetStats } from "../../src/core/target-api";
-import { CORRUPT_CACHE_PAYLOAD, RELEASES } from "./pricing";
+import { TARGET_SKUS, type PricingMode, type RequestSource, type TargetCachePoison, type TargetCachePurge, type TargetCircuitBreaker, type TargetDeploy, type TargetError, type TargetRequest, type TargetReset, type TargetRollback, type TargetStateSnapshot, type TargetStats } from "../../src/core/target-api";
+import { CORRUPT_CACHE_PAYLOAD, parseCachedPrice, RELEASES } from "./pricing";
 
 const KEEP_ROWS = 500;
 const RECENT_ERRORS = 50;
@@ -147,6 +147,28 @@ export class TargetObject extends DurableObject<object> {
 		const cached = sql.exec<{ payload: string }>("SELECT payload FROM price_cache WHERE sku = ? AND config_version = ?", sku, active.version).toArray()[0]?.payload ?? null;
 		const breaker = sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'circuit_breaker'").toArray()[0]?.value === "open";
 		return { ...active, cachedPayload: cached, circuitBreakerOpen: breaker };
+	}
+
+	inspectState(): TargetStateSnapshot {
+		const sql = this.open();
+		const deploys = sql.exec<{ version: number; config: string }>("SELECT version, config FROM deploys WHERE rolled_back_at IS NULL ORDER BY id DESC LIMIT 2").toArray();
+		const cache = sql.exec<{ sku: string; payload: string }>("SELECT sku, payload FROM price_cache").toArray();
+		let corruptCacheRows = 0;
+		for (const row of cache) {
+			try {
+				parseCachedPrice(row.sku, row.payload);
+			} catch {
+				corruptCacheRows++;
+			}
+		}
+		const circuitBreakerOpen = sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'circuit_breaker'").toArray()[0]?.value === "open";
+		return {
+			activeDeploy: deploys[0],
+			rollbackDeploy: deploys[1] ?? null,
+			cacheRows: cache.length,
+			corruptCacheRows,
+			circuitBreakerOpen,
+		};
 	}
 
 	putCachedPrice(sku: string, configVersion: number, payload: string): void {

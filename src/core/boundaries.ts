@@ -266,15 +266,16 @@ export function decodeProposalView(value: unknown): ParseResult<ProposalView> {
 	const { outcome } = value;
 	if (!isRecord(outcome) || typeof outcome.attempts !== "number") return { ok: false, error: "outcome must hold a numeric attempts" };
 	const { attempts } = outcome;
+	const neurons: { neurons?: number } = typeof value.neurons === "number" && Number.isFinite(value.neurons) && value.neurons >= 0 ? { neurons: value.neurons } : {};
 	if (outcome.status === "needs_human") {
 		const errors = stringArray(outcome.errors);
 		if (typeof outcome.reason !== "string" || errors === null) return { ok: false, error: "needs_human outcome must hold a reason string and an errors array of strings" };
-		return { ok: true, value: { source: "llama", query: value.query, evidence, outcome: { status: "needs_human", reason: outcome.reason, errors, attempts } } };
+		return { ok: true, value: { source: "llama", query: value.query, evidence, ...neurons, outcome: { status: "needs_human", reason: outcome.reason, errors, attempts } } };
 	}
 	if (outcome.status !== "proposed") return { ok: false, error: `outcome.status must be "proposed" or "needs_human", got ${JSON.stringify(outcome.status)}` };
 	const { actionId, confidence, summary, rootCause, rationale } = outcome;
 	if (!isActionId(actionId)) return { ok: false, error: `actionId ${JSON.stringify(actionId)} is not one of ${ACTION_IDS.join(", ")}` };
 	if (typeof confidence !== "number" || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) return { ok: false, error: `confidence must be a number from 0 to 1, got ${JSON.stringify(confidence)}` };
 	if (typeof summary !== "string" || typeof rootCause !== "string" || typeof rationale !== "string") return { ok: false, error: "summary, rootCause and rationale must be strings" };
-	return { ok: true, value: { source: "llama", query: value.query, evidence, outcome: { status: "proposed", actionId, summary, rootCause, rationale, confidence, attempts } } };
+	return { ok: true, value: { source: "llama", query: value.query, evidence, ...neurons, outcome: { status: "proposed", actionId, summary, rootCause, rationale, confidence, attempts } } };
 }

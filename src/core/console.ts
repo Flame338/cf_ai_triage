@@ -1,8 +1,10 @@
+import type { ActionDiffPreview } from "./action-diff";
 import type { ActionId } from "./actions";
 import type { Health, LogLine } from "./chaos";
 import type { ChatEntry } from "./chat";
 import type { Evidence } from "./diagnosis";
 import { FALLBACK_PHASE, isFallbackPhase, unprefixedPhase } from "./fallback";
+import { computeRunMetrics, type RunMetrics } from "./metrics";
 import type { FailureType, Kind } from "./seed";
 
 export interface SearchHit {
@@ -96,6 +98,7 @@ export type ProposalView =
 			source: "llama";
 			query: string;
 			evidence: string[];
+			neurons?: number;
 			outcome:
 				| { status: "proposed"; actionId: ActionId; summary: string; rootCause: string; rationale: string; confidence: number; attempts: number }
 				| { status: "needs_human"; reason: string; errors: string[]; attempts: number };
@@ -125,6 +128,8 @@ export interface RunView {
 	startedAtMs: number | null;
 	awaitingApproval: boolean;
 	proposal: ProposalView | null;
+	metrics: RunMetrics;
+	actionDiff: ActionDiffPreview | null;
 	stabilizeEndsAtMs: number | null;
 	guardChecks: GuardCheck[];
 	output: unknown;
@@ -206,6 +211,7 @@ export function projectRun(id: string, status: RunStatus, allChecks: GuardCheck[
 	const current = live ? (RUN_STAGES.find((stage) => settled[stage] === undefined) ?? null) : null;
 	const stages = RUN_STAGES.map((stage): RunView["stages"][number] => ({ stage, state: settled[stage] ?? (stage === current ? "active" : live ? "pending" : "skipped") }));
 
+	const phases = projectPhases(stages, guardChecks, startedAtMs);
 	const stabilizing = current === "stabilize" && applied?.passed === true;
 	return {
 		id,
@@ -214,11 +220,13 @@ export function projectRun(id: string, status: RunStatus, allChecks: GuardCheck[
 		fallback,
 		decision: decide,
 		stages,
-		phases: projectPhases(stages, guardChecks, startedAtMs),
+		phases,
 		startedAtMs,
 		// Not status === "waiting": the local engine reports "running" while a run waits for an event.
 		awaitingApproval: current === "approval" && decide.some((c) => !c.passed),
 		proposal,
+		metrics: computeRunMetrics(startedAtMs, phases, guardChecks, proposal),
+		actionDiff: null,
 		stabilizeEndsAtMs: stabilizing ? applied.createdAtMs + stabilizationSeconds * 1000 : null,
 		guardChecks: allChecks,
 		output,

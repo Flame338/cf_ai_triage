@@ -4,6 +4,7 @@
 	import { proposedActionOf } from "../../../../src/core/console.ts";
 	import { live } from "#lib/live.svelte.ts";
 	import type { RunView } from "#lib/types.ts";
+	import ActionDiffPreview from "./ActionDiffPreview.svelte";
 	import { APPROVAL_GATE_ID, percent, score, shortId } from "./util.ts";
 
 	let { run }: { run: RunView } = $props();
@@ -83,6 +84,10 @@
 				{/if}
 			</dl>
 		</div>
+
+		{#if run.actionDiff}
+			<ActionDiffPreview diff={run.actionDiff} />
+		{/if}
 
 		{#if actionId && action}
 			<div class="px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">

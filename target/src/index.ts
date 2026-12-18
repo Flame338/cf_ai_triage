@@ -16,6 +16,7 @@ import {
 	type TargetRequest,
 	type TargetReset,
 	type TargetRollback,
+	type TargetStateSnapshot,
 	type TargetStats,
 	type TargetUpstreamBreak,
 } from "../../src/core/target-api";
@@ -122,6 +123,10 @@ export default class TargetEntrypoint extends WorkerEntrypoint<TargetEnv> implem
 		const token = await this.object(sandbox).capabilityToken();
 		await this.env.TARGET_OBJECTS.getByName(`capability:${token}`).bindCapability(sandbox);
 		return token;
+	}
+
+	async inspectState(sandbox: string): Promise<TargetStateSnapshot> {
+		return this.object(sandbox).inspectState();
 	}
 
 	private async serve(sandbox: string, method: string, path: string, params: URLSearchParams, source: RequestSource): Promise<Response> {

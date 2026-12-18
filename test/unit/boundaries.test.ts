@@ -32,7 +32,8 @@ describe("boundary parsers", () => {
 		const needsHuman = { source: "llama", query: "", evidence: [], outcome: { status: "needs_human", reason: "no valid diagnosis", errors: ["bad json"], attempts: 2 } };
 
 		it("accepts the KEDB, proposed and needs_human arms", () => {
-			for (const view of [kedb, llama, needsHuman]) expect(decodeProposalView(JSON.parse(JSON.stringify(view)))).toEqual({ ok: true, value: view });
+			for (const view of [kedb, llama, { ...llama, neurons: 142 }, needsHuman]) expect(decodeProposalView(JSON.parse(JSON.stringify(view)))).toEqual({ ok: true, value: view });
+			expect(decodeProposalView({ ...llama, neurons: -1 })).toEqual({ ok: true, value: llama });
 		});
 
 		it("rejects an unknown action id, a confidence out of range, and a missing field", () => {

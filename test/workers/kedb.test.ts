@@ -24,6 +24,7 @@ function proposal(actionId: ActionId): DiagnoseOutcome {
 		status: "proposed",
 		diagnosis: { actionId, confidence: 0.9, summary: "Users see errors.", rootCause: "A test fault.", rationale: "Scripted for the test." },
 		attempts: 1,
+		neurons: 0,
 	};
 }
 
