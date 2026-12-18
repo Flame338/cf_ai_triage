@@ -64,6 +64,17 @@ export function evaluateSlo(requests: readonly TargetRequest[], nowMs: number): 
 	return { target: SLO_TARGET, threshold: BURN_RATE_THRESHOLD, short, long, firing };
 }
 
+/**
+ * The probe's own black-box view joined to what the API logged about itself. A probe the log lacks still counts, so an API
+ * that stops recording requests (a gray failure: healthy from the inside, failing from the outside) cannot hide an outage.
+ */
+export function withProbe(logged: readonly TargetRequest[], probe: Probe, responseBody: string): TargetRequest[] {
+	if (probe.requestId !== null && logged.some((r) => r.requestId === probe.requestId)) return [...logged];
+	const { atMs, status, latencyMs } = probe;
+	const requestId = probe.requestId ?? `probe-${atMs}`;
+	return [...logged, { requestId, atMs, route: "GET /price", status, latencyMs, configVersion: null, source: "public", error: null, stack: null, workerVersion: null, responseBody }];
+}
+
 export interface AutoTriageContext {
 	enabled: boolean;
 	firing: boolean;

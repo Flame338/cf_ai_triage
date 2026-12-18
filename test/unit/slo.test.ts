@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Health } from "../../src/core/chaos";
-import { BURN_RATE_THRESHOLD, decideAutoTriage, evaluateSlo, LONG_WINDOW_MS, SHORT_WINDOW_MS, sliVerdict, TRAFFIC_INTERVAL_MS, TRAFFIC_MAX_MS, type AutoTriageContext } from "../../src/core/slo";
+import { BURN_RATE_THRESHOLD, decideAutoTriage, evaluateSlo, LONG_WINDOW_MS, SHORT_WINDOW_MS, sliVerdict, TRAFFIC_INTERVAL_MS, withProbe, type Probe, TRAFFIC_MAX_MS, type AutoTriageContext } from "../../src/core/slo";
 import type { TargetRequest } from "../../src/core/target-api";
 
 const NOW = 1_000_000;
@@ -68,6 +68,23 @@ describe("evaluateSlo", () => {
 
 	it("ignores requests outside the long window", () => {
 		expect(evaluateSlo(every(LONG_WINDOW_MS + 30_000, LONG_WINDOW_MS + 1, 1_000, (ago) => req(ago, 500)), NOW).long.events).toBe(0);
+	});
+});
+
+describe("withProbe", () => {
+	const probe = (requestId: string | null, status: number): Probe => ({ atMs: NOW - 1_000, status, latencyMs: 4, requestId, verdict: status >= 500 ? "error" : "good" });
+
+	it("does not count a probe twice when the API logged it", () => {
+		const logged = [req(1_000, 500)];
+		expect(withProbe(logged, probe(logged[0].requestId, 500), "")).toHaveLength(1);
+	});
+
+	it("counts a probe the API never logged, so an API that stops recording cannot look healthy", () => {
+		const unlogged = withProbe([], probe(null, 500), '{"error":"internal error"}');
+		expect(unlogged).toHaveLength(1);
+		expect(sliVerdict(unlogged[0])).toBe("error");
+		expect(sliVerdict(withProbe([], probe("r-x", 200), BAD_BODY)[0])).toBe("bad_payload");
+		expect(sliVerdict(withProbe([], probe("r-y", 200), GOOD_BODY)[0])).toBe("good");
 	});
 });
 

@@ -87,8 +87,12 @@
 
 	<div class="flex flex-wrap items-center gap-x-gutter-md gap-y-gutter-xs font-mono text-mono-sm">
 		{#if slo}
-			<span role="status" aria-label="SLO alert" class={["px-gutter-xs rounded-sm font-label text-label-sm", slo.firing ? "bg-error text-on-error" : "bg-tertiary-container text-on-tertiary-container"]}>
-				{slo.firing ? "Burning error budget" : "Within SLO"}
+			<span
+				role="status"
+				aria-label="SLO alert"
+				class={["px-gutter-xs rounded-sm font-label text-label-sm", slo.firing ? "bg-error text-on-error" : slo.long.events === 0 ? "bg-surface-container-high text-on-surface-variant" : "bg-tertiary-container text-on-tertiary-container"]}
+			>
+				{slo.firing ? "Burning error budget" : slo.long.events === 0 ? "No data" : "Within SLO"}
 			</span>
 			<span class="text-on-surface-variant">burn <span class="text-on-surface tabular-nums" aria-label="Short window burn rate">{burn(slo.short.burnRate)}</span> over {slo.short.windowMs / 1000} s ({slo.short.bad}/{slo.short.events} bad)</span>
 			<span class="text-on-surface-variant">burn <span class="text-on-surface tabular-nums">{burn(slo.long.burnRate)}</span> over {slo.long.windowMs / 1000} s ({slo.long.bad}/{slo.long.events} bad)</span>
