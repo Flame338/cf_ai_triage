@@ -1,15 +1,13 @@
 import { createAI } from "agents/models/ai-sdk";
 import type { LanguageModel } from "ai";
-import { CHAT_MODEL, MODEL_UNAVAILABLE, workersAiChatRunner } from "./core/chat";
-import type { ModelRunner } from "./core/diagnosis";
-import { decodeChatRequest, decodeKillSwitch, decodeRemediationRequest, isFailureType, parseSearchQuery, type SessionId } from "./core/boundaries";
+import { CHAT_MODEL } from "./core/chat";
+import { decodeKillSwitch, decodeRemediationRequest, isFailureType, parseSearchQuery, type SessionId } from "./core/boundaries";
 import { type ChaosResult, type ConsoleEvent, type ConsoleState, type DebugStats, type RunView, type SearchHit } from "./core/console";
 import { MyDurableObject } from "./triage/durable-object";
 import { AiBudget } from "./triage/budget";
 import { admit } from "./http/admission";
 import { readJson } from "./http/body";
 import { streamChat } from "./http/chat-stream";
-import { beginChatTurn } from "./http/chat-turn";
 import { listRuns, sendApproval, startRun, triage, viewRun } from "./http/runs";
 import { realAppCapability, realAppRequests } from "./http/real-app";
 import { specFor } from "./core/effects";
@@ -27,20 +25,20 @@ const POSTMORTEMS = "/api/postmortems/";
 const DOCUMENTS = "/api/documents/";
 const APPROVAL_SUFFIX = "/approval";
 
-/** The router, with the chat models injected so tests can stand in for Workers AI: one for /api/chat, one for /api/chat/stream. */
-export function createHandler(chatRunner: (env: Env) => ModelRunner, streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL)) {
+/** The router, with the chat stream model injected so tests can stand in for Workers AI. */
+export function createHandler(streamModel: (env: Env) => LanguageModel = (env) => createAI({ binding: env.AI })(CHAT_MODEL)) {
 	return {
 		fetch: async (request: Request, env: Env): Promise<Response> => {
 			const resolved = await resolveSession(request, env);
 			if (!resolved.ok) return resolved.response;
-			return withSession(withDate(await route(request, env, resolved.session.sid, chatRunner(env), streamModel)), resolved.session);
+			return withSession(withDate(await route(request, env, resolved.session.sid, streamModel)), resolved.session);
 		},
 	} satisfies ExportedHandler<Env>;
 }
 
-export default createHandler((env) => workersAiChatRunner(env.AI));
+export default createHandler();
 
-async function route(request: Request, env: Env, sid: SessionId, chatRunner: ModelRunner, streamModel: (env: Env) => LanguageModel): Promise<Response> {
+async function route(request: Request, env: Env, sid: SessionId, streamModel: (env: Env) => LanguageModel): Promise<Response> {
 	const { pathname, searchParams } = new URL(request.url);
 	const method = request.method;
 	const sandbox = triage(env, sid);
@@ -72,14 +70,6 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		const limited = await aiCalls();
 		if (!limited.admitted) return limited.response;
 		return streamChat(request, env, sid, streamModel(env));
-	}
-	if (pathname === "/api/chat") {
-		if (method !== "POST") return methodNotAllowed("POST");
-		const limited = await aiCalls();
-		if (!limited.admitted) return limited.response;
-		const body = await readJson(request, decodeChatRequest);
-		if (!body.ok) return json({ error: body.error }, 400);
-		return chat(env, sid, chatRunner, body.value.message, body.value.approver);
 	}
 	if (pathname === "/api/real-app/requests") {
 		if (method !== "GET") return methodNotAllowed("GET");
@@ -174,19 +164,6 @@ async function route(request: Request, env: Env, sid: SessionId, chatRunner: Mod
 		return json(result);
 	}
 	return json({ error: "not found" }, 404);
-}
-
-async function chat(env: Env, sid: SessionId, run: ModelRunner, message: string, approver: string | null): Promise<Response> {
-	const turn = await beginChatTurn(env, sid, message, approver);
-	if (turn.kind === "refused") return turn.response;
-	if (turn.kind === "command") {
-		const { grounding, messages } = await turn.record();
-		return json({ reply: grounding.reply, citedIds: grounding.citedIds, droppedIds: grounding.droppedIds, sources: [], messages, sent: grounding.sent });
-	}
-	const draft = await turn.ask(run);
-	if (!draft.ok) return json({ error: MODEL_UNAVAILABLE }, 503);
-	const { grounding, messages } = await draft.record();
-	return json({ reply: grounding.reply, citedIds: grounding.citedIds, droppedIds: grounding.droppedIds, sources: grounding.sources, messages });
 }
 
 function withDate(response: Response): Response {

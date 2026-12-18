@@ -11,9 +11,8 @@
 	import DocumentDrawer from "#lib/components/DocumentDrawer.svelte";
 	import { fromEntries, groundingOf, messageText, type ChatMessage } from "#lib/chat/grounding.ts";
 	import { shortId } from "#lib/incident/util.ts";
-	import { isChatCommand, type FailureType } from "#lib/types.ts";
+	import { CHAT_MODEL, isChatCommand, type FailureType } from "#lib/types.ts";
 
-	const CHAT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 	const APPROVER_KEY = "approver";
 	const FIX_TOPIC: Record<FailureType, string> = {
 		db_pool_exhaustion: "DB pool exhaustion",

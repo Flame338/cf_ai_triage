@@ -101,16 +101,11 @@ export class MyDurableObject extends DurableObject<Env> {
 		closeQuietly(ws);
 	}
 
-	async upsertDocument(doc: Document): Promise<void> {
-		this.writes.mutate((sql) => writeDocument(sql, doc));
-		// Writes with no await between them commit as one implicit transaction; flush so abort() below cannot share it.
-		await this.ctx.storage.sync();
-		try {
-			this.index.upsert(doc);
-		} catch (error) {
-			this.ctx.abort(`index update failed for ${doc.id}: ${error}`);
-			throw error;
-		}
+	upsertDocument(doc: Document): void {
+		this.writes.mutate(
+			(sql) => writeDocument(sql, doc),
+			() => ({ index: { upsert: [doc], remove: [] } }),
+		);
 	}
 
 	chaos(failureType: FailureType): ChaosResult {

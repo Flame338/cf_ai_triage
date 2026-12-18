@@ -29,7 +29,7 @@ Imports point down this table; `scripts/layers.mjs` says which layer may import 
 | `src/store/` | SQLite DDL and migrations (`schema.ts`), and row queries for documents, health and incidents, the audit trail (including which sandbox owns which run), and chat history. |
 | `src/remediation/` | `RemediationWorkflow`, its SQLite shells (the approval guard and the Known Error Database, KEDB), and `src/remediation/target.ts`, which builds the `RemediationTarget` (break, reset, collect telemetry, perform, observe) for the simulator and for the checkout API. The router breaks and resets through it; a break opens the incident first and deploys after. |
 | `src/triage/` | `MyDurableObject`, one per visitor sandbox (RPC surface), and what it delegates to: sandbox lifecycle, broadcast and chat context (`src/triage/sandbox.ts`), the failure simulator (`src/triage/simulator.ts`), the one incident-opening routine (`src/triage/incident.ts`), and the LuxCore `SearchIndex` it rebuilds from SQLite. |
-| `src/http/` | Handlers the router shares: the Runs module in `runs.ts` (start, ownership, view, list, approve, waiting runs), chat commands, the chat turn both chat routes run (`chat-turn.ts`) and the `POST /api/chat/stream` AI SDK UI message stream. |
+| `src/http/` | Handlers the router shares: the Runs module in `runs.ts` (start, ownership, view, list, approve, waiting runs), chat commands, and the `POST /api/chat/stream` AI SDK UI message stream (`chat-stream.ts`). |
 | `src/index.ts` | HTTP router and the Worker's export surface. |
 | `web/` | SvelteKit single-page console (Svelte 5, Tailwind v4, `@ai-sdk/svelte`, and UI SDK `@ui-sdk/svelte` (beta) for headless controls), built to `web/build` and served by the Worker as static assets. Routes `/`, `/kedb`, `/search`, `/chat` share the shell in `web/src/routes/+layout.svelte` and the live store in `web/src/lib/live.svelte.ts`. Own `package.json`; imports use `#lib/…` with file extensions. |
 | `test/unit/` | Node tests of `src/core/` only. |
@@ -40,7 +40,6 @@ Imports point down this table; `scripts/layers.mjs` says which layer may import 
 ## Deeper docs (load only when needed)
 
 - KEDB fingerprints and the verify loop: `docs/kedb.md`
-- TLA+ models of break/reset/settle and remediation step replay, with the rules they check: `.claude/skills/verify-break-reset/SKILL.md`
 - Statecharts of the KEDB lifecycle and the console's live connection: `docs/statecharts/` (TLA+ models; redraw with `/statechart`)
 - Workers Free plan CPU and memory measurements: `docs/free-plan-fit.md`
 - LuxCore WASM build flags and sizes: `src/luxcore/README.md`

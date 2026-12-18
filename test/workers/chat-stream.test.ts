@@ -39,10 +39,7 @@ function failingModel() {
 
 async function ask(model: MockLanguageModelV4, body: unknown): Promise<Response> {
 	const request = new Request(`${BASE}/api/chat/stream`, { method: "POST", body: JSON.stringify(body) });
-	return createHandler(
-		() => async () => "unused",
-		() => model,
-	).fetch(await signed(request), env);
+	return createHandler(() => model).fetch(await signed(request), env);
 }
 
 function turn(text: string, extra: Record<string, unknown> = {}) {
@@ -132,7 +129,7 @@ describe("POST /api/chat/stream", () => {
 			expect(res.status, JSON.stringify(body)).toBe(400);
 			expect(await res.json()).toHaveProperty("error");
 		}
-		const wrong = await createHandler(() => async () => "unused", () => model).fetch(await signed(new Request(`${BASE}/api/chat/stream`)), env);
+		const wrong = await createHandler(() => model).fetch(await signed(new Request(`${BASE}/api/chat/stream`)), env);
 		expect(wrong.status).toBe(405);
 		expect(model.doStreamCalls).toHaveLength(0);
 	});
