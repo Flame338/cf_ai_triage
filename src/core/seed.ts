@@ -3,7 +3,7 @@ export type Kind = (typeof KINDS)[number];
 
 export const SIMULATED_FAILURE_TYPES = ["db_pool_exhaustion", "upstream_502_cascade", "oom_memory_leak"] as const;
 export type SimulatedFailureType = (typeof SIMULATED_FAILURE_TYPES)[number];
-export const FAILURE_TYPES = [...SIMULATED_FAILURE_TYPES, "bad_config_deploy", "corrupted_price_cache", "upstream_discounts_outage"] as const;
+export const FAILURE_TYPES = [...SIMULATED_FAILURE_TYPES, "bad_config_deploy", "corrupted_price_cache", "upstream_discounts_outage", "silent_pricing_bug"] as const;
 export type FailureType = (typeof FAILURE_TYPES)[number];
 
 export interface Document {
@@ -56,7 +56,7 @@ export class Pcg32 {
 
 const SEED_STATE = 0x7269616765n;
 const SEED_SEQUENCE = 54n;
-const EPOCH = Date.UTC(2026, 8, 1); // 2026-09-01T00:00:00Z
+const EPOCH = Date.parse("2026-09-01T00:00:00Z");
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const FIRST_WINDOW_DAY = 70;

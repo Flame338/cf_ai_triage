@@ -2,9 +2,10 @@ import type { Health } from "../core/chaos";
 import type { ChaosResult } from "../core/console";
 import { summarizeTelemetry, type Telemetry } from "../core/diagnosis";
 import { effectKey, type BreakResult, type Effect, type EffectReceipt, type Observation, type RemediationTarget, type Since } from "../core/effects";
+import { evaluateRequestsInvariants } from "../core/invariants";
 import { errorLines, isRealFailureType, type RealFailureType } from "../core/real-target";
 import type { FailureType } from "../core/seed";
-import { BROKEN_CONFIG_VERSION, TARGET_BURST_SIZE, type TargetApi, type TargetError, type TargetRequest } from "../core/target-api";
+import { BROKEN_CONFIG_VERSION, SEMANTIC_BUG_CONFIG_VERSION, TARGET_BURST_SIZE, type TargetApi, type TargetError, type TargetRequest } from "../core/target-api";
 
 export interface ServiceSandbox {
 	health(): Promise<Health>;
@@ -17,16 +18,16 @@ export interface ServiceSandbox {
 
 const unavailable = (error: unknown) => ({ ok: false, unavailable: `the checkout API did not answer: ${error instanceof Error ? error.message : String(error)}` }) as const;
 
-/** Runs one burst of real price requests inside Target so Triage -> Target -> Discounts stays inside the 32-invocation cap. */
 async function sendBurst(api: TargetApi, sandbox: string): Promise<void> {
 	await api.runBurst(sandbox, TARGET_BURST_SIZE);
 }
 
-/**
- * The checkout API in target/, reached through the TARGET service binding (with its upstream discounts Worker behind DISCOUNTS).
- * Telemetry is its error log since the incident began, the effect is a config rollback, an irreversible price-cache purge,
- * or opening the discounts circuit breaker, and the observation is a fresh burst judged by its 5xx count.
- */
+async function collectErrors(api: TargetApi, sandbox: string, sinceMs: number): Promise<TargetError[]> {
+	const [errors, requests] = await Promise.all([api.recentErrors(sandbox, sinceMs), api.recentRequests(sandbox, sinceMs)]);
+	const invariantErrors = evaluateRequestsInvariants(requests).errors;
+	return [...errors, ...invariantErrors].sort((a, b) => a.atMs - b.atMs);
+}
+
 export function serviceTarget(api: TargetApi, sandbox: string, ledger: ServiceSandbox): RemediationTarget {
 	const restore = (fence: number) => api.reset(sandbox, fence).then(() => undefined, () => undefined);
 	return {
@@ -38,10 +39,11 @@ export function serviceTarget(api: TargetApi, sandbox: string, ledger: ServiceSa
 			const { burst, state } = reserved;
 			try {
 				if (failureType === "bad_config_deploy") await api.deploy(sandbox, BROKEN_CONFIG_VERSION, burst);
+				else if (failureType === "silent_pricing_bug") await api.deploy(sandbox, SEMANTIC_BUG_CONFIG_VERSION, burst);
 				else if (failureType === "corrupted_price_cache") await api.poisonCache(sandbox, burst);
 				else await api.breakUpstream(sandbox, burst);
 				await sendBurst(api, sandbox);
-				const recorded = await ledger.settle(burst, await api.recentErrors(sandbox, state.health.startedAtMs));
+				const recorded = await ledger.settle(burst, await collectErrors(api, sandbox, state.health.startedAtMs));
 				if (!recorded.ok) await restore(burst);
 				return recorded;
 			} catch (error) {
@@ -57,7 +59,12 @@ export function serviceTarget(api: TargetApi, sandbox: string, ledger: ServiceSa
 		},
 		async collectTelemetry(): Promise<Telemetry> {
 			const now = await ledger.health();
-			const errors = await api.recentErrors(sandbox, now.startedAtMs);
+			if (now.status === "HEALTHY") return summarizeTelemetry(now, []);
+			let errors = await collectErrors(api, sandbox, now.startedAtMs);
+			if (errors.length === 0) {
+				await sendBurst(api, sandbox);
+				errors = await collectErrors(api, sandbox, now.startedAtMs);
+			}
 			const failureType = isRealFailureType(now.failureType) ? now.failureType : "bad_config_deploy";
 			return summarizeTelemetry(now, errorLines(errors, "target-", failureType));
 		},
@@ -87,9 +94,15 @@ export function serviceTarget(api: TargetApi, sandbox: string, ledger: ServiceSa
 		},
 		async observe({ appliedAtMs }: Since): Promise<Observation> {
 			await sendBurst(api, sandbox);
-			const stats = await api.stats(sandbox, appliedAtMs);
-			await ledger.recordRequests(await api.recentRequests(sandbox, appliedAtMs));
-			return { status: "observed", window: { lines: stats.requests, failing: stats.errors5xx }, control: "closed_system" };
+			const [stats, requests] = await Promise.all([api.stats(sandbox, appliedAtMs), api.recentRequests(sandbox, appliedAtMs)]);
+			const { checked, failed, violations } = evaluateRequestsInvariants(requests);
+			await ledger.recordRequests(requests);
+			return {
+				status: "observed",
+				window: { lines: stats.requests, failing: stats.errors5xx },
+				control: "closed_system",
+				invariants: { checked, failed, violations },
+			};
 		},
 	};
 }

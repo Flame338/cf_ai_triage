@@ -22,6 +22,7 @@
 		bad_config_deploy: "a bad config deploy",
 		corrupted_price_cache: "a corrupted price cache",
 		upstream_discounts_outage: "an upstream discounts outage",
+		silent_pricing_bug: "a silent pricing bug",
 	};
 
 	const chat = new Chat<ChatMessage>({
@@ -48,7 +49,6 @@
 	const last = $derived(chat.messages.at(-1));
 	const lastGrounding = $derived(last?.role === "assistant" ? groundingOf(last) : null);
 	const waiting = $derived(live.waitingRun);
-	// Buttons show a short run id and send the full one: a deployed id is 67 characters with nowhere to wrap.
 	const prompts = $derived(
 		[
 			"What's wrong right now?",
@@ -101,7 +101,6 @@
 		dropCard();
 	}
 
-	/** Removes the card; focus inside it moves to the message box instead of being lost with it. */
 	function dropCard() {
 		if (!card) return;
 		const hadFocus = document.activeElement?.closest("[role=alertdialog]") != null;
@@ -133,7 +132,6 @@
 			if (!idle) return;
 			if (last?.role === "assistant" && lastGrounding && lastGrounding.entryId === card.entryId) return;
 			if (lastGrounding?.sent) {
-				// The transcript's reply already records what was sent, so the card has nothing left to say.
 				dropCard();
 			} else {
 				card.state = "failed";
@@ -142,7 +140,6 @@
 			return;
 		}
 		if (card?.state === "open") {
-			// A later message cancelled it, or the run was answered elsewhere: either way nothing is left to confirm.
 			if ((idle && lastGrounding?.entryId !== card.entryId) || !run?.awaitingApproval) dropCard();
 			return;
 		}

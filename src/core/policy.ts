@@ -1,4 +1,4 @@
-import { ACTIONS, type ActionId } from "./actions";
+import { ACTIONS, actionTreats, type ActionId } from "./actions";
 import type { Health } from "./chaos";
 import type { DiagnoseOutcome } from "./diagnosis";
 
@@ -51,8 +51,9 @@ export function decideApproval(action: ActionId | null, context: ApprovalContext
 	} else if (spec.failureType === null) {
 		check("failure_type_match", true, "deny", `${action} applies to any failure, and health is ${health.status} with ${health.failureType ?? "an unknown failure"}`);
 	} else {
-		const matches = spec.failureType === health.failureType;
-		check("failure_type_match", matches, "deny", `${action} treats ${spec.failureType}; health reports ${health.failureType ?? "no failure type"}`);
+		const matches = actionTreats(spec, health.failureType);
+		const treated = Array.isArray(spec.failureType) ? spec.failureType.join(" or ") : spec.failureType;
+		check("failure_type_match", matches, "deny", `${action} treats ${treated}; health reports ${health.failureType ?? "no failure type"}`);
 	}
 
 	const left = context.disruptionBudget - context.appliedInIncident;

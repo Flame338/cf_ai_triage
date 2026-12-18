@@ -121,4 +121,26 @@ describe("template-set matching over consecutive PCG32 bursts", () => {
 			expect(overlap(upstreamOutage, burstTemplates(sim, 1))).toEqual({ jaccard: 0, containment: 0 });
 		}
 	});
+
+	it("collapses silent_pricing_bug across SKUs and amounts to one template disjoint from all other failures", () => {
+		const badConfig = templateSet(["2026-12-18T00:00:00.000Z ERROR GET /price failed: TypeError: config.discount.toFixed is not a function (config v2)"]);
+		const badCache = templateSet([
+			"2026-12-18T00:00:00.000Z ERROR GET /price failed: SyntaxError: corrupt price_cache entry for sku-tee: Expected property name or '}' in JSON at position 37 (config v1)",
+		]);
+		const upstreamOutage = templateSet([
+			"2026-12-18T00:00:00.000Z ERROR GET /price failed: UpstreamError: upstream discounts returned 503 (upstream discounts store unavailable) in 4ms (config v1)",
+		]);
+		const silentBug = templateSet([
+			"2026-12-18T00:00:00.000Z ERROR GET /price failed: InvariantError: HTTP 200 payload violated pricing invariants [discount_out_of_range, total_negative] (subtotal=24.00, discount=125.00%, total=-6.00) (config v3)",
+			"2026-12-18T00:00:01.000Z ERROR GET /price failed: InvariantError: HTTP 200 payload violated pricing invariants [discount_out_of_range, total_negative] (subtotal=29.00, discount=125.00%, total=-7.25) (config v3)",
+			"2026-12-18T00:00:02.000Z ERROR GET /price failed: InvariantError: HTTP 200 payload violated pricing invariants [discount_out_of_range, total_negative] (subtotal=12.75, discount=125.00%, total=-3.19) (config v3)",
+		]);
+		expect(silentBug).toHaveLength(1);
+		expect(overlap(silentBug, badConfig)).toEqual({ jaccard: 0, containment: 0 });
+		expect(overlap(silentBug, badCache)).toEqual({ jaccard: 0, containment: 0 });
+		expect(overlap(silentBug, upstreamOutage)).toEqual({ jaccard: 0, containment: 0 });
+		for (const sim of SIMULATED_FAILURE_TYPES) {
+			expect(overlap(silentBug, burstTemplates(sim, 1))).toEqual({ jaccard: 0, containment: 0 });
+		}
+	});
 });
