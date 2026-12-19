@@ -20,6 +20,8 @@ summary: An incident responder on Cloudflare Workers that reads incident logs, d
 
 Triage automates an on-call incident loop on Cloudflare Workers. When an alert fires, it collects error logs, searches runbooks and past postmortems using LuxCore (my C++20 search engine compiled to WebAssembly), and asks Llama 3.3 on Workers AI for a structured JSON diagnosis. A deterministic policy decides whether the proposed action can run automatically or needs human approval. After applying the fix, Triage waits for stabilization, checks fresh traffic, and records verified fixes so repeat incidents resolve without calling the model again.
 
+![Triage's loop as seven stacked steps: 01 probe the checkout API every 3 s against a 99% SLO; 02 burn-rate alert when the 15 s and 60 s windows both burn at 14.4× or faster; 03 diagnose, first by a Known Error Database fingerprint match and on a miss by LuxCore WASM search plus Llama 3.3; 04 policy gate of six deterministic checks, which runs the fix automatically, waits for human approval, or blocks it; 05 apply the fix; 06 wait 30 s, then verify fresh traffic has no 5xx and passes the pricing invariants; 07 record the verified fix in the KEDB. An arrow from step 06 back to the slow path shows that a failed remembered fix is undone and diagnosed again.](docs/portfolio/loop.svg)
+
 The [live demo](https://cf-ai-triage.outkast.workers.dev) runs Triage alongside two real target Workers—a checkout API (`target/`) and an upstream discounts service (`upstream/`)—with four live failure modes you can trigger and inspect in your own isolated sandbox:
 
 1. **Bad config deploy:** pushes a string discount (`"15%"`) that throws a `TypeError` (`500`), fixed automatically by rolling back config.
