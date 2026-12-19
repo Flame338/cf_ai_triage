@@ -6,6 +6,7 @@ status: active
 featured: true
 keywords: [cloudflare, workers, durable, objects, workflows, llama, ai, incident, on-call, observability, slo, remediation, self-healing, sqlite, tla+, typescript]
 source: https://github.com/Flame338/cf_ai_triage
+demo: https://cf-ai-triage.outkast.workers.dev
 numbers:
   - value: 37.5 s
     caption: from Remediate to a verified fix of a broken checkout deploy, including a 30 s stabilization wait.
