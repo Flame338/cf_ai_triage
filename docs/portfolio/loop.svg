@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 716" width="420" height="716" role="img" aria-labelledby="t">
+  <title id="t">Triage remediation loop</title>
+  <defs>
+    <marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0L8 4L0 8z" fill="#0f4d3a"/>
+    </marker>
+  </defs>
+  <style>
+    .r { fill: none; stroke: #0f4d3a; stroke-width: 1; }
+    .l { fill: none; stroke: #0f4d3a; stroke-width: 1; marker-end: url(#a); }
+    .t { fill: #0f4d3a; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 15px; }
+    .s { fill: #0f4d3a; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px; }
+    .m { fill: #0f4d3a; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+    .n { fill: #0f4d3a; font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+  </style>
+  <rect width="420" height="716" fill="#efede6"/>
+
+  <!-- 01 probe -->
+  <rect class="r" x="0.5" y="0.5" width="384" height="60"/>
+  <text class="n" x="12" y="25">01</text>
+  <text class="t" x="44" y="25">Probe</text>
+  <text class="m" x="44" y="46">checkout API every 3 s, 99% SLO</text>
+  <path class="l" d="M192.5 61V83"/>
+
+  <!-- 02 burn-rate alert -->
+  <rect class="r" x="0.5" y="84.5" width="384" height="60"/>
+  <text class="n" x="12" y="109">02</text>
+  <text class="t" x="44" y="109">Burn-rate alert</text>
+  <text class="m" x="44" y="130">15 s and 60 s windows both ≥ 14.4×</text>
+  <path class="l" d="M192.5 145V167"/>
+
+  <!-- 03 diagnose -->
+  <rect class="r" x="0.5" y="168.5" width="384" height="120"/>
+  <text class="n" x="12" y="193">03</text>
+  <text class="t" x="44" y="193">Diagnose</text>
+  <rect class="r" x="12.5" y="206.5" width="162" height="70"/>
+  <text class="s" x="24" y="229">KEDB fast path</text>
+  <text class="m" x="24" y="248">kedb-lookup</text>
+  <text class="m" x="24" y="266">fingerprint match</text>
+  <path class="l" d="M175 241.5H211"/>
+  <text class="m" x="179" y="235" font-size="11">miss</text>
+  <rect class="r" x="212.5" y="206.5" width="160" height="70"/>
+  <text class="s" x="224" y="229">Slow path</text>
+  <text class="m" x="224" y="248">LuxCore WASM</text>
+  <text class="m" x="224" y="266">+ Llama 3.3</text>
+  <path class="l" d="M192.5 289V311"/>
+
+  <!-- 04 policy gate -->
+  <rect class="r" x="0.5" y="312.5" width="384" height="108"/>
+  <text class="n" x="12" y="337">04</text>
+  <text class="t" x="44" y="337">Policy gate</text>
+  <text class="m" x="44" y="357">6 deterministic checks</text>
+  <rect class="r" x="12.5" y="370.5" width="112" height="38"/>
+  <text class="s" x="24" y="394">Auto</text>
+  <rect class="r" x="136.5" y="370.5" width="112" height="38"/>
+  <text class="s" x="148" y="394">Approval</text>
+  <rect class="r" x="260.5" y="370.5" width="112" height="38"/>
+  <text class="s" x="272" y="394">Blocked</text>
+  <path class="l" d="M192.5 421V443"/>
+
+  <!-- 05 apply -->
+  <rect class="r" x="0.5" y="444.5" width="384" height="60"/>
+  <text class="n" x="12" y="469">05</text>
+  <text class="t" x="44" y="469">Apply fix</text>
+  <text class="m" x="44" y="490">apply-remediation</text>
+  <path class="l" d="M192.5 505V527"/>
+
+  <!-- 06 stabilize and verify -->
+  <rect class="r" x="0.5" y="528.5" width="384" height="78"/>
+  <text class="n" x="12" y="553">06</text>
+  <text class="t" x="44" y="553">Stabilize and verify</text>
+  <text class="m" x="44" y="574">30 s wait, then fresh traffic:</text>
+  <text class="m" x="44" y="592">no 5xx, pricing invariants hold</text>
+  <path class="l" d="M192.5 607V651"/>
+  <text class="m" x="202" y="633">verified</text>
+
+  <!-- 07 record -->
+  <rect class="r" x="0.5" y="652.5" width="384" height="60"/>
+  <text class="n" x="12" y="677">07</text>
+  <text class="t" x="44" y="677">Record in KEDB</text>
+  <text class="m" x="44" y="698">repeats skip search and the LLM</text>
+
+  <!-- fallback loop: failed fast-path fix -> undo, diagnose again -->
+  <path class="l" d="M385 567.5H400.5V241.5H373"/>
+  <text class="m" transform="translate(415 562) rotate(-90)">failed KEDB fix: undo, diagnose again</text>
+</svg>
