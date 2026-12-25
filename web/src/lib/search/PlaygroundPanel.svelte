@@ -88,11 +88,11 @@
 	);
 </script>
 
-<section aria-label="Custom incident playground" class="p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
+<section aria-label="Custom incident" class="p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
 	<div class="flex flex-wrap items-center justify-between gap-gutter-sm">
 		<div class="flex flex-col gap-gutter-xs">
-			<h2 class="font-title text-title-sm text-on-surface">Custom incident playground</h2>
-			<p class="font-body text-body-md text-on-surface-variant">Paste synthetic log lines, preview the Drain-style templates and KEDB match, then inject them as an active incident.</p>
+			<h2 class="font-title text-title-sm text-on-surface">Custom incident</h2>
+			<p class="font-body text-body-md text-on-surface-variant">Paste your own log lines, preview the templates and KEDB match, then inject them as an incident.</p>
 		</div>
 		<button
 			type="button"
@@ -190,7 +190,7 @@
 			</div>
 
 			<div class="flex flex-col gap-gutter-xs">
-				<h3 class="font-label text-label-lg text-on-surface">KEDB dry-run verdict</h3>
+				<h3 class="font-label text-label-lg text-on-surface">KEDB match</h3>
 				{#if preview.match.hit}
 					<p class="font-mono text-mono-sm text-tertiary">
 						Fast-path hit: matches {preview.match.entry.id}

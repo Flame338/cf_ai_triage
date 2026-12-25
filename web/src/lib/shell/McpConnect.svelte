@@ -62,7 +62,7 @@
 			<div class="flex flex-col gap-gutter-xs">
 				<DialogTitle class="font-title text-title-sm text-on-surface">Connect MCP server</DialogTitle>
 				<DialogDescription class="font-body text-body-md text-on-surface-variant">
-					Expose this isolated visitor sandbox over Streamable HTTP MCP{config ? ` (${config.protocolVersion})` : ""}.
+					Use this sandbox from any MCP client that supports Streamable HTTP{config ? ` (${config.protocolVersion})` : ""}.
 				</DialogDescription>
 			</div>
 			<DialogClose aria-label="Close" class="shrink-0 inline-flex items-center justify-center rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -121,7 +121,7 @@
 			</div>
 
 			<p class="font-body text-body-sm text-on-surface-variant">
-				Note: <code class="font-mono text-mono-sm">approve_run</code> requires <code class="font-mono text-mono-sm">confirm: true</code> and records <code class="font-mono text-mono-sm">mcp:&lt;client&gt;</code> in the audit trail.
+				<code class="font-mono text-mono-sm">approve_run</code> requires <code class="font-mono text-mono-sm">confirm: true</code> and records <code class="font-mono text-mono-sm">mcp:&lt;client&gt;</code> in the audit trail.
 			</p>
 		{/if}
 	</DialogContent>

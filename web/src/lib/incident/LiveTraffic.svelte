@@ -62,7 +62,7 @@
 		<div class="flex flex-col gap-gutter-xs">
 			<h2 class="font-title text-title-sm text-on-surface">Live traffic and SLO</h2>
 			<p class="font-body text-body-md text-on-surface-variant text-pretty">
-				Sends a real request to your checkout API's public URL every {TRAFFIC_INTERVAL_MS / 1000} s. The SLO is 99% good requests, where good means no 5xx and a quote that passes every pricing invariant. With auto-triage on, a firing burn-rate alert starts a run without anyone pressing Remediate.
+				Sends a request to your checkout API's public URL every {TRAFFIC_INTERVAL_MS / 1000} s. The SLO is 99% good requests: no 5xx, and a quote that passes the pricing checks. With auto-triage on, a burn-rate alert starts a run for you.
 			</p>
 		</div>
 		<div class="flex items-center gap-gutter-xs md:ml-auto shrink-0">

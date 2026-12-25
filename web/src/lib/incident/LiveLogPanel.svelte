@@ -8,7 +8,7 @@
 
 	const levelTone = (level: string) =>
 		level === "ERROR" ? "text-error" : level === "WARN" ? "text-on-secondary-container" : level === "HEALED" ? "text-tertiary" : "text-on-surface-variant";
-	const connection = $derived(live.connection === "open" ? "WebSocket · stream active" : live.connection === "connecting" ? "WebSocket · connecting" : "WebSocket · reconnecting");
+	const connection = $derived(live.connection === "open" ? "Connected" : live.connection === "connecting" ? "Connecting" : "Reconnecting");
 
 	function onscroll() {
 		if (body) pinned = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
@@ -43,7 +43,7 @@
 				<span class="text-on-surface break-words min-w-0 max-md:basis-full">{line.body}</span>
 			</div>
 		{:else}
-			<p class="text-on-surface-variant">No incident logs. Inject a failure to start a burst.</p>
+			<p class="text-on-surface-variant">No logs yet. Break something to see them here.</p>
 		{/each}
 	</div>
 </section>

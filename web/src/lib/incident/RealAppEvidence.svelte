@@ -99,9 +99,9 @@
 
 <section aria-label="Checkout API requests" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
 	<div class="flex flex-col gap-gutter-xs">
-		<h2 class="font-title text-title-sm text-on-surface">Real checkout API</h2>
+		<h2 class="font-title text-title-sm text-on-surface">Checkout API</h2>
 		<p class="font-body text-body-md text-on-surface-variant text-pretty">
-			Every request your checkout API Worker served, as it recorded it. Call it yourself: the request goes from your browser straight to the API's own address, not through Triage, and its request id shows up below marked <b class="font-medium text-on-surface">You</b>.
+			Every request your checkout API served. Requests you send go straight from your browser to the API, not through Triage, and are marked <b class="font-medium text-on-surface">You</b>.
 		</p>
 	</div>
 
@@ -179,6 +179,6 @@
 	{:else if phase === "loading"}
 		<p class="font-body text-body-md text-on-surface-variant">Loading checkout API requests…</p>
 	{:else if phase === "ready"}
-		<p class="font-body text-body-md text-on-surface-variant">No requests recorded yet. Break the real app or call it yourself.</p>
+		<p class="font-body text-body-md text-on-surface-variant">No requests recorded yet. Break something or call it yourself.</p>
 	{/if}
 </section>

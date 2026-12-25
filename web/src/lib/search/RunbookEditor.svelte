@@ -164,7 +164,7 @@
 	<div class="flex flex-wrap items-center justify-between gap-gutter-sm">
 		<div class="flex flex-col gap-gutter-xs">
 			<h2 class="font-title text-title-sm text-on-surface">Custom runbooks</h2>
-			<p class="font-body text-body-md text-on-surface-variant">Create or edit sandbox runbooks indexed live in LuxCore and cited during triage.</p>
+			<p class="font-body text-body-md text-on-surface-variant">Runbooks you add are searchable right away, and Triage can cite them in a diagnosis.</p>
 		</div>
 		<span class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-low border border-outline-variant font-mono text-mono-sm text-on-surface-variant tabular-nums">
 			{customRunbooks.length} / {MAX_CUSTOM_RUNBOOKS} custom
@@ -260,7 +260,7 @@
 		{#if loading}
 			<p class="font-body text-body-md text-on-surface-variant">Loading custom runbooks…</p>
 		{:else if customRunbooks.length === 0}
-			<p class="p-gutter-md rounded bg-surface-container-low border border-dashed border-outline-variant font-body text-body-md text-on-surface-variant">No custom runbooks yet. Create one above to index it immediately in LuxCore.</p>
+			<p class="p-gutter-md rounded bg-surface-container-low border border-dashed border-outline-variant font-body text-body-md text-on-surface-variant">No custom runbooks yet.</p>
 		{:else}
 			<ul class="flex flex-col gap-gutter-sm">
 				{#each customRunbooks as rb (rb.id)}

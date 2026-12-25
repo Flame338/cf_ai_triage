@@ -72,7 +72,7 @@
 		<div class="hidden md:flex max-w-[1440px] mx-auto px-page-margin py-gutter-md flex-wrap items-center justify-between gap-gutter-lg">
 			<a href="/" class="flex flex-col">
 				<span class="font-headline text-headline-md text-on-surface tracking-tight">TRIAGE</span>
-				<span class="font-label text-label-sm text-on-surface-variant" title="Everything you see is your own isolated sandbox: no other visitor can see or change it, and it is deleted after a day unused">SYSTEM INCIDENT RESOLUTION · ISOLATED VISITOR SANDBOX</span>
+				<span class="font-label text-label-sm text-on-surface-variant" title="Other visitors can't see or change your sandbox. It is deleted after a day unused.">YOUR OWN SANDBOX</span>
 			</a>
 			<SegmentedNav />
 			<div class="flex flex-wrap items-center gap-gutter-lg">

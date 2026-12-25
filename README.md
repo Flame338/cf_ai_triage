@@ -7,11 +7,11 @@ Triage is a Cloudflare Workers incident-response demo backed by SQLite Durable O
 
 ## Quick walkthrough (3 minutes)
 
-1. Open the live demo and keep **Real app** selected. Click **Break the real app** to deploy a broken pricing config to the checkout API Worker (`target/`) and send 20 requests that fail with a `TypeError`.
+1. Open the live demo and keep **Bad config** selected. Click **Push bad config** to deploy a broken pricing config to the checkout API Worker (`target/`) and send 20 requests that fail with a `TypeError`.
 2. Click **Remediate**. The Workflow runs through Logs, Diagnose, Approve, Apply, and Verify, showing per-phase timing as it goes.
-3. Break and remediate **Real app** a second time. The error fingerprint matches the saved entry in the Known Error Database (KEDB), skipping LuxCore search and the LLM call.
-4. Try **Real cache** (**Poison real cache**). Purging the price cache is marked irreversible, so policy pauses the run for human approval even with the kill switch off. You can approve it on the Incident page or in Chat (`approve <run id>` followed by `confirm`).
-5. Try **Real upstream** (breaks the separate `upstream/` discounts Worker so checkout returns `502`, fixed by opening the circuit breaker for fallback pricing) and **Real silent** (deploys a 125% discount that returns HTTP `200` with negative totals, caught by payload invariant checks).
+3. Break and remediate **Bad config** a second time. The error fingerprint matches the saved entry in the Known Error Database (KEDB), skipping LuxCore search and the LLM call.
+4. Try **Poisoned cache** (**Poison cache**). Purging the price cache is marked irreversible, so policy pauses the run for human approval even with the kill switch off. You can approve it on the Incident page or in Chat (`approve <run id>` followed by `confirm`).
+5. Try **Upstream outage** (breaks the separate `upstream/` discounts Worker so checkout returns `502`, fixed by opening the circuit breaker for fallback pricing) and **Silent bug** (deploys a 125% discount that returns HTTP `200` with negative totals, caught by payload invariant checks).
 6. Click **Reset Sandbox** (`Alt+R` / `⌥R`) to restore healthy state while keeping learned KEDB entries. Press `Alt+/` (`⌥/`) for the keyboard shortcut list.
 
 ## Real vs. simulated failures
@@ -24,12 +24,12 @@ Four failure modes break and repair actual runtime behavior:
 
 | Mode | What breaks | How Triage fixes it | Approval |
 |---|---|---|---|
-| **Real app** (`bad_config_deploy`) | Deploys config v2 with discount `"15%"` (string), so `discount.toFixed(2)` throws a `TypeError` (`500`). | `rollback_config` restores v1, keyed by run ID and guarded by a monotonic fence. | Auto (unless kill switch is on) |
-| **Real cache** (`corrupted_price_cache`) | Writes malformed JSON into `price_cache`, causing `SyntaxError` (`500`) on `GET /price`. | `purge_price_cache` clears the cache so quotes recompute from config. | Human required (`reversible: false`) |
-| **Real upstream** (`upstream_discounts_outage`) | Puts `upstream/` into outage mode (`503`), cascading `502 Bad Gateway` responses from checkout. | `enable_discounts_circuit_breaker` switches checkout to static fallback pricing (`200`, `x-pricing-mode: fallback`). | Auto (unless kill switch is on) |
-| **Real silent** (`silent_pricing_bug`) | Deploys config v3 (125% discount) so checkout returns HTTP `200` with negative totals. | Payload invariant checks flag the bad totals; `rollback_config` restores v1. | Auto (unless kill switch is on) |
+| **Bad config** (`bad_config_deploy`) | Deploys config v2 with discount `"15%"` (string), so `discount.toFixed(2)` throws a `TypeError` (`500`). | `rollback_config` restores v1, keyed by run ID and guarded by a monotonic fence. | Auto (unless kill switch is on) |
+| **Poisoned cache** (`corrupted_price_cache`) | Writes malformed JSON into `price_cache`, causing `SyntaxError` (`500`) on `GET /price`. | `purge_price_cache` clears the cache so quotes recompute from config. | Human required (`reversible: false`) |
+| **Upstream outage** (`upstream_discounts_outage`) | Puts `upstream/` into outage mode (`503`), cascading `502 Bad Gateway` responses from checkout. | `enable_discounts_circuit_breaker` switches checkout to static fallback pricing (`200`, `x-pricing-mode: fallback`). | Auto (unless kill switch is on) |
+| **Silent bug** (`silent_pricing_bug`) | Deploys config v3 (125% discount) so checkout returns HTTP `200` with negative totals. | Payload invariant checks flag the bad totals; `rollback_config` restores v1. | Auto (unless kill switch is on) |
 
-To verify outside Triage, open **Real checkout API** on the Incident page and click **Call it yourself** (or **Copy curl**). Your browser calls the target Worker's public capability URL (`/p/<token>/price`) directly, and the request shows up in the table tagged **You** alongside `x-request-id`, `x-config-version`, `x-pricing-mode`, and `x-worker-version`. Triage itself always talks to `target/` over its `TARGET` service binding.
+To verify outside Triage, open **Checkout API** on the Incident page and click **Call it yourself** (or **Copy curl**). Your browser calls the target Worker's public capability URL (`/p/<token>/price`) directly, and the request shows up in the table tagged **You** alongside `x-request-id`, `x-config-version`, `x-pricing-mode`, and `x-worker-version`. Triage itself always talks to `target/` over its `TARGET` service binding.
 
 - **Free-plan service-binding budget:** Triage batches traffic through `runBurst` on `TARGET` to stay under the Workers Free per-request subrequest cap.
 - **Target unavailable:** If `target/` cannot be reached during break, Triage returns `503` without opening an incident. During remediation, unreachable telemetry hands off to a human (`needs_human`), and a failed fix or verification burst ends `inconclusive`.

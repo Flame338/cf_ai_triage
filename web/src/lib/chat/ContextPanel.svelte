@@ -15,10 +15,10 @@
 	]);
 </script>
 
-<section aria-label="Grounded context" class="p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
+<section aria-label="Sandbox state" class="p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
 	<div class="flex items-center justify-between">
-		<h2 class="font-label text-label-lg text-on-surface">Grounded context</h2>
-		<span class="px-gutter-sm py-gutter-xs rounded-sm bg-tertiary-container text-on-tertiary-container font-label text-label-sm">Live Durable Object</span>
+		<h2 class="font-label text-label-lg text-on-surface">Sandbox state</h2>
+		<span class="px-gutter-sm py-gutter-xs rounded-sm bg-tertiary-container text-on-tertiary-container font-label text-label-sm">Live</span>
 	</div>
 	<dl class="divide-y divide-outline-variant">
 		{#each rows as [label, value, title] (label)}

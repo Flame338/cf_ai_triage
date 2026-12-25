@@ -179,7 +179,7 @@
 			aria-controls="chat-context"
 			onclick={() => (contextOpen = !contextOpen)}
 		>
-			<span>Grounded context</span>
+			<span>Sandbox state</span>
 			<Icon name={contextOpen ? "expand_less" : "expand_more"} />
 		</button>
 		<div id="chat-context" class={[contextOpen ? "block" : "hidden", "md:block"]}>
@@ -196,7 +196,7 @@
 	<section aria-label="Triage assistant" class="md:col-span-8 rounded-md bg-surface-container border border-outline-variant flex flex-col overflow-hidden">
 		<header class="px-gutter-xl py-gutter-md bg-surface-container-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
 			<div class="flex flex-wrap items-center gap-gutter-sm">
-				<h1 class="font-title text-title-sm text-on-surface">Workers AI Triage Assistant</h1>
+				<h1 class="font-title text-title-sm text-on-surface">Ask Triage</h1>
 				<span class="font-mono text-mono-sm text-on-surface-variant break-all">{CHAT_MODEL}</span>
 			</div>
 			<a href="/kedb" class="font-label text-label-sm text-on-surface-variant hover:text-on-surface underline transition-colors duration-state-change ease-out">View KEDB</a>

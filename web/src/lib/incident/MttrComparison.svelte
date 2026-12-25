@@ -41,16 +41,16 @@
 		comparison.fast === null
 			? "Trigger the same failure again to measure the KEDB fast path against this baseline."
 			: comparison.slow === null
-				? "Complete a LuxCore + Llama slow-path run to compare end-to-end MTTR and neuron cost."
+				? "Finish a slow-path run to compare time and neuron cost."
 				: null,
 	);
 </script>
 
-<section aria-label="End-to-end MTTR comparison" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
+<section aria-label="Fast path vs slow path" class="p-gutter-md rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-md">
 	<div class="flex flex-wrap items-center justify-between gap-gutter-sm">
 		<div class="flex items-center gap-gutter-xs">
 			<Icon name="bolt" size={18} class="text-tertiary" />
-			<h2 class="font-title text-title-sm text-on-surface">End-to-end MTTR & neuron comparison</h2>
+			<h2 class="font-title text-title-sm text-on-surface">Fast path vs slow path</h2>
 		</div>
 		{#if comparison.fast && comparison.slow}
 			<div class="flex flex-wrap items-center gap-gutter-xs">
