@@ -9,14 +9,14 @@
 	import { APPROVAL_GATE_ID } from "./util.ts";
 
 	const SHORT: Record<RealFailureType, string> = {
-		bad_config_deploy: "Real app",
-		corrupted_price_cache: "Real cache",
-		upstream_discounts_outage: "Real upstream",
-		silent_pricing_bug: "Real silent",
+		bad_config_deploy: "Bad config",
+		corrupted_price_cache: "Poisoned cache",
+		upstream_discounts_outage: "Upstream outage",
+		silent_pricing_bug: "Silent bug",
 	};
 	const INJECT: Record<RealFailureType, string> = {
-		bad_config_deploy: "Break the real app",
-		corrupted_price_cache: "Poison real cache",
+		bad_config_deploy: "Push bad config",
+		corrupted_price_cache: "Poison cache",
 		upstream_discounts_outage: "Break upstream",
 		silent_pricing_bug: "Inject silent bug",
 	};
@@ -41,11 +41,11 @@
 		if (live.waitingRun) return "The run is waiting for you: approve or reject its fix below.";
 		if (live.liveRun) return "A run is in progress. Follow its phases below.";
 		if (status === "HEALING") return "A fix is being verified.";
-		if (status === "DEGRADED") return "After the fix, Triage sends fresh requests to the checkout API. Verify passes only if none return 5xx or violate pricing invariants.";
-		if (shown === "corrupted_price_cache") return "Poisons the checkout API Worker's SQLite price cache so every request fails with a SyntaxError. Purging the cache is irreversible and requires human approval.";
-		if (shown === "upstream_discounts_outage") return "Breaks the upstream discounts Worker called over a Service Binding so checkout answers 502 Bad Gateway. Mitigated by opening Checkout's circuit breaker to serve static fallback pricing.";
-		if (shown === "silent_pricing_bug") return "Pushes config v3 (125% stacked discount) so Checkout still returns HTTP 200 OK with negative totals. Triage detects and verifies payload invariants independently.";
-		return "Pushes a bad config to a real checkout API Worker, which then throws on every request.";
+		if (status === "DEGRADED") return "After the fix, Triage sends new requests to the checkout API. Verify passes only if none return 5xx or fail the pricing checks.";
+		if (shown === "corrupted_price_cache") return "Corrupts the checkout API's price cache so every request fails with a SyntaxError. Purging the cache can't be undone, so the fix needs your approval.";
+		if (shown === "upstream_discounts_outage") return "Takes down the discounts Worker that checkout calls, so checkout returns 502. The fix opens a circuit breaker and serves fallback prices.";
+		if (shown === "silent_pricing_bug") return "Pushes a 125% discount. Checkout still returns 200, but the totals are negative, so Triage has to check the prices and not just the status.";
+		return "Pushes a bad config to the checkout API, which then throws on every request.";
 	});
 
 	function reviewApproval() {

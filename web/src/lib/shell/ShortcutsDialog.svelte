@@ -7,8 +7,8 @@
 	let { open = $bindable(false) }: { open?: boolean } = $props();
 
 	const LABELS = {
-		bad_config_deploy: "Break the real app",
-		corrupted_price_cache: "Poison real cache",
+		bad_config_deploy: "Push bad config",
+		corrupted_price_cache: "Poison cache",
 		upstream_discounts_outage: "Break upstream",
 		silent_pricing_bug: "Inject silent bug",
 	} as const;

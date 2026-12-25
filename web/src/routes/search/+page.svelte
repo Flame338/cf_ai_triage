@@ -193,7 +193,7 @@
 				</div>
 			{:else if !urlQuery}
 				<div class="p-gutter-xl rounded-md bg-surface-container border border-dashed border-outline-variant text-center flex flex-col gap-gutter-xs">
-					<p class="font-title text-title-sm text-on-surface">Search the corpus</p>
+					<p class="font-title text-title-sm text-on-surface">Nothing searched yet</p>
 					<p class="font-body text-body-md text-on-surface-variant">Match words from log lines, runbook steps or postmortems. Known errors that fit your words appear above the results.</p>
 				</div>
 			{/if}
@@ -201,9 +201,9 @@
 	</section>
 
 	<Tabs bind:value={activeTab} class="flex flex-col gap-gutter-md">
-		<TabsList aria-label="Runbook editor and incident playground" class="flex gap-gutter-xs p-gutter-xs rounded bg-surface-container border border-outline-variant">
+		<TabsList aria-label="Custom runbooks and incidents" class="flex gap-gutter-xs p-gutter-xs rounded bg-surface-container border border-outline-variant">
 			<TabsTab value="runbooks" class={tabClass}>Custom runbooks</TabsTab>
-			<TabsTab value="playground" class={tabClass}>Incident playground</TabsTab>
+			<TabsTab value="playground" class={tabClass}>Custom incident</TabsTab>
 		</TabsList>
 		<TabsPanel value="runbooks">
 			<RunbookEditor onchanged={handleRunbooksChanged} {editRequest} {refreshKey} />

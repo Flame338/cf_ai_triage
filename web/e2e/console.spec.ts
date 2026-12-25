@@ -41,8 +41,8 @@ async function openIncident() {
 }
 
 async function breakAndRemediate() {
-	await page.getByRole("radio", { name: "Real app" }).click();
-	await page.getByRole("button", { name: "Break the real app" }).click();
+	await page.getByRole("radio", { name: "Bad config" }).click();
+	await page.getByRole("button", { name: "Push bad config" }).click();
 	await expect(page.getByText("DEGRADED").first()).toBeVisible();
 	await expect(logs()).toContainText("TypeError: config.discount.toFixed is not a function (config v2)");
 	await page.getByRole("button", { name: "Remediate" }).click();
@@ -53,7 +53,7 @@ test("every view loads with its heading and title", async () => {
 		["/", "Incident · Triage", "Incident"],
 		["/kedb", "KEDB · Triage", "Known Error Database"],
 		["/search", "Search · Triage", "Search runbooks, postmortems and logs"],
-		["/chat", "Chat · Triage", "Workers AI Triage Assistant"],
+		["/chat", "Chat · Triage", "Ask Triage"],
 	] as const) {
 		await page.goto(path);
 		await expect(page).toHaveTitle(title);
@@ -83,7 +83,7 @@ test("the same break again takes the KEDB fast path", async () => {
 	await expect(page.getByText("KEDB fast path")).toBeVisible();
 	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
 
-	const comparison = page.getByRole("region", { name: "End-to-end MTTR comparison" });
+	const comparison = page.getByRole("region", { name: "Fast path vs slow path" });
 	await expect(comparison).toBeVisible();
 	await expect(comparison).toContainText("Fast path (KEDB)");
 	await expect(comparison).toContainText("Slow path (Llama)");
@@ -122,18 +122,18 @@ test("a poisoned known error fails on the fast path, is demoted, and the same ru
 
 test("with the kill switch on, the run waits at Approve until a human approves", async () => {
 	await openIncident();
-	await page.getByRole("radio", { name: "ON" }).click();
+	await page.getByRole("radio", { name: "ON", exact: true }).click();
 	await breakAndRemediate();
 	const approver = page.getByRole("textbox", { name: "Approver name" });
 	await expect(approver).toBeVisible({ timeout: 30_000 });
 	const gate = page.locator("#approval-gate");
-	await expect(gate).toContainText("Planned change preview");
+	await expect(gate).toContainText("Planned change");
 	await expect(gate).toContainText("Config v2 → Config v1");
 	await expect(gate.getByRole("region", { name: "Planned change diff" })).toContainText('"discount": "15%"');
 	await approver.fill("e2e");
 	await page.getByRole("button", { name: "Approve" }).click();
 	await expect(page.getByText(/Fix verified/)).toBeVisible({ timeout: 30_000 });
-	await page.getByRole("radio", { name: "OFF" }).click();
+	await page.getByRole("radio", { name: "OFF", exact: true }).click();
 });
 
 test("reset returns the sandbox to HEALTHY and empties the live log", async () => {
@@ -145,8 +145,8 @@ test("reset returns the sandbox to HEALTHY and empties the live log", async () =
 
 test("poisoning the real cache triggers approval organically with the kill switch off, heals, and enters KEDB", async () => {
 	await openIncident();
-	await page.getByRole("radio", { name: "Real cache" }).click();
-	await page.getByRole("button", { name: "Poison real cache" }).click();
+	await page.getByRole("radio", { name: "Poisoned cache" }).click();
+	await page.getByRole("button", { name: "Poison cache" }).click();
 	await expect(page.getByText("DEGRADED").first()).toBeVisible();
 	await expect(logs()).toContainText("SyntaxError: corrupt price_cache entry for sku-");
 	await page.getByRole("button", { name: "Remediate" }).click();
@@ -169,7 +169,7 @@ test("poisoning the real cache triggers approval organically with the kill switc
 
 test("breaking the real upstream Worker cascades 502s, recovers via circuit breaker fallback, and enters KEDB", async () => {
 	await openIncident();
-	await page.getByRole("radio", { name: "Real upstream" }).click();
+	await page.getByRole("radio", { name: "Upstream outage" }).click();
 	await page.getByRole("button", { name: "Break upstream" }).click();
 	await expect(page.getByText("DEGRADED").first()).toBeVisible();
 	await expect(logs()).toContainText("UpstreamError: upstream discounts returned 503");
@@ -188,7 +188,7 @@ test("breaking the real upstream Worker cascades 502s, recovers via circuit brea
 
 test("injecting the silent pricing bug returns 200 OK with bad totals, fails invariants, heals via rollback_config, and enters KEDB", async () => {
 	await openIncident();
-	await page.getByRole("radio", { name: "Real silent" }).click();
+	await page.getByRole("radio", { name: "Silent bug" }).click();
 	await page.getByRole("button", { name: "Inject silent bug" }).click();
 	await expect(page.getByText("DEGRADED").first()).toBeVisible();
 	await expect(logs()).toContainText("InvariantError: HTTP 200 payload violated pricing invariants");
@@ -217,8 +217,8 @@ test("with live traffic and auto-triage on, a break burns the error budget and h
 	// The previous test's break may still sit in the 15 s window: the alert is right to burn until it ages out.
 	await expect(page.getByText("Within SLO")).toBeVisible({ timeout: 30_000 });
 
-	await page.getByRole("radio", { name: "Real app" }).click();
-	await page.getByRole("button", { name: "Break the real app" }).click();
+	await page.getByRole("radio", { name: "Bad config" }).click();
+	await page.getByRole("button", { name: "Push bad config" }).click();
 	await expect(page.getByText("DEGRADED").first()).toBeVisible();
 	await expect(lastStatus).toHaveText("HTTP 500");
 	await expect(page.getByText("Burning error budget")).toBeVisible();
@@ -271,7 +271,7 @@ test("custom runbooks are indexed live, cited by playground incident remediation
 	await searchbox.fill("chronosfluxv2");
 	await expect(results.getByText("ChronosFlux v2 Mitigation")).toBeVisible();
 
-	await page.getByRole("tab", { name: "Incident playground" }).click();
+	await page.getByRole("tab", { name: "Custom incident" }).click();
 	await page.getByLabel("Service name").fill("chronos-worker");
 	await page.getByLabel(/Log lines/).fill([
 		"2026-12-18T12:00:00.000Z ERROR chronos-worker: chronosfluxv2 vortex stall after 14000ms calling 10.0.4.12:8080",

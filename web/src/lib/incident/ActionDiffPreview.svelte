@@ -18,7 +18,7 @@
 
 <div class="rounded border border-outline-variant bg-surface-container-low overflow-hidden flex flex-col">
 	<div class="px-gutter-md py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-xs border-b border-outline-variant">
-		<span class="font-label text-label-sm text-on-surface-variant">Planned change preview</span>
+		<span class="font-label text-label-sm text-on-surface-variant">Planned change</span>
 		<span class="font-mono text-mono-sm text-on-surface">{diff.beforeLabel} → {diff.afterLabel}</span>
 	</div>
 	<p class="px-gutter-md py-gutter-xs font-body text-body-md text-on-surface-variant text-pretty">{diff.summary}</p>

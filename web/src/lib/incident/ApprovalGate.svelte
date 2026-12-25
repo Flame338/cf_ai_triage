@@ -109,13 +109,13 @@
 	>
 		<div class="flex flex-col gap-gutter-xs">
 			<div class="flex items-center justify-between gap-gutter-xs">
-				<span class="font-label text-label-lg text-on-surface">Operator sign-off</span>
+				<span class="font-label text-label-lg text-on-surface">Your approval</span>
 				{#if action}
 					<span class="{badge} {action.reversible ? 'bg-tertiary-container text-on-tertiary-container' : 'bg-secondary-container text-on-secondary-container'}">{action.reversible ? "Reversible" : "Non-reversible"}</span>
 				{/if}
 			</div>
 			<p class="font-body text-body-md text-on-surface-variant text-pretty">
-				{#if action}{action.label}. {action.reversible ? "Can be undone afterwards." : "Cannot be undone once executed."}{:else}Approving lets the run continue to apply.{/if}
+				{#if action}{action.label}. {action.reversible ? "Can be undone afterwards." : "Cannot be undone."}{:else}Approving lets the run continue to apply.{/if}
 			</p>
 		</div>
 
