@@ -39,15 +39,6 @@ To verify outside Triage, open **Checkout API** on the Incident page and click *
 
 The console only exposes the four real failure modes above. Three deterministic PCG32 log-burst types (`db_pool_exhaustion`, `upstream_502_cascade`, `oom_memory_leak`) remain in the backend (`POST /api/chaos/:failureType` + optional `scenario`: `heals`, `persists`, `silent`) to back the 278-document seeded search corpus and exercise failed/inconclusive verification and KEDB demotion in automated tests.
 
-## Assignment mapping
-
-| Requirement | Implementation | Where |
-|---|---|---|
-| LLM | Llama 3.3 70B on Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) with JSON schema mode constrained to `ACTION_IDS` | `src/core/diagnosis.ts`, `AI` binding |
-| Workflow & coordination | `RemediationWorkflow` runs named, replayable steps (`step.waitForEvent` for approval, `step.sleep` for stabilization) over Durable Object RPC | `src/remediation/workflow.ts`, `src/triage/durable-object.ts` |
-| User input | SvelteKit console (Incident, KEDB, Search, Chat) over HTTP + hibernatable WebSocket. Chat streams via `POST /api/chat/stream` (AI SDK), cites documents/state, and supports two-step approval commands. No voice input. | `web/`, `src/index.ts`, `src/http/` |
-| Memory & state | Durable Object SQLite tables for documents, incidents, guard checks, remediations, known errors, verifications, chat history, and health | `src/store/schema.ts` |
-
 ## Remediation loop
 
 1. **Inject:** `POST /api/chaos/:failureType` opens an incident and either breaks the target/upstream Worker and runs a 20-request burst, or writes a 30-line simulated log burst.
